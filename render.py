@@ -58,22 +58,65 @@ def file_name(m, out_dir, taken):
 WORK = os.path.join(os.path.dirname(os.path.abspath(__file__)), "work")   # app.py points this at its data folder
 
 
+def own_configs(wqd):
+    """Command-line config runs: Wolf Whisperer's look if it's there, then the user's autoexec.cfg again so their own
+    settings win over it (WolfcamQL already ran autoexec.cfg at startup, before any of these)."""
+    out = ()
+    if os.path.isfile(os.path.join(wqd, "defaultwolfwhisperer.cfg")): out += ("+exec", "defaultwolfwhisperer.cfg")
+    if out and os.path.isfile(os.path.join(wqd, "autoexec.cfg")): out += ("+exec", "autoexec.cfg")
+    return out
+
+
+def wolfcam_home(exe):
+    """WolfcamQL's home folder (fs_homepath): where its configs, autoexec.cfg, demos and videos live, under wolfcam-ql.
+    Wolf Whisperer starts it with the install folder as home; on its own WolfcamQL uses %APPDATA%\\wolfcamql."""
+    wq = os.path.dirname(exe)
+    appdata = os.path.join(os.environ.get("APPDATA") or os.path.expanduser("~"), "wolfcamql")
+    if os.path.isfile(os.path.join(wq, "wolfcam-ql", "defaultwolfwhisperer.cfg")): return wq
+    if os.path.isfile(os.path.join(appdata, "wolfcam-ql", "q3config.cfg")): return appdata
+    if any(os.path.isfile(os.path.join(wq, "wolfcam-ql", f)) for f in ("q3config.cfg", "autoexec.cfg")): return wq   # run portable
+    return appdata
+
+
+USER_FILES = ("q3config.cfg", "cgamepostinit.cfg")    # WolfcamQL files a render changes; put back exactly afterwards
+
+
 def backup_cfg(wqd):
-    cfg = os.path.join(wqd, "q3config.cfg"); backup = cfg + ".before-highlights"
-    if os.path.exists(backup) or os.path.exists(backup + ".none"): return
-    if os.path.exists(cfg): shutil.copy2(cfg, backup)
-    else: open(backup + ".none", "w").close()        # a fresh WolfcamQL has no config yet: remove ours afterwards
+    os.makedirs(wqd, exist_ok=True)
+    for name in USER_FILES:
+        cfg = os.path.join(wqd, name); backup = cfg + ".before-highlights"
+        if os.path.exists(backup) or os.path.exists(backup + ".none"): continue
+        if os.path.exists(cfg): shutil.copy2(cfg, backup)
+        else: open(backup + ".none", "w").close()    # not there before: remove ours afterwards
+
+
+def restore_hook(wqd):
+    """Between clips: the user's own cgamepostinit.cfg back (or none), keeping the backup for the next clip."""
+    cfg = os.path.join(wqd, "cgamepostinit.cfg"); backup = cfg + ".before-highlights"
+    if os.path.exists(backup): shutil.copy2(backup, cfg)
+    elif os.path.exists(cfg): os.remove(cfg)
+
+
+def user_hook(wqd):
+    """The user's own cgamepostinit.cfg, which a render runs before its own commands."""
+    for p in (os.path.join(wqd, "cgamepostinit.cfg.before-highlights"), os.path.join(wqd, "cgamepostinit.cfg")):
+        if os.path.exists(p) and not os.path.exists(os.path.join(wqd, "cgamepostinit.cfg.before-highlights.none")):
+            try: return open(p, encoding="utf-8", errors="replace").read().rstrip("\n")
+            except OSError: return ""
+    return ""
 
 
 def restore_cfg(wqd):
-    """WolfcamQL saves our +set overrides into q3config.cfg on quit; put the user's copy back."""
-    cfg = os.path.join(wqd, "q3config.cfg"); backup = cfg + ".before-highlights"
-    if os.path.exists(backup + ".none"):
-        if os.path.exists(cfg): os.remove(cfg)
-        os.remove(backup + ".none"); return
-    if not os.path.exists(backup): return
-    shutil.copy2(backup, cfg)          # exactly as it was; audio rate is passed on the command line instead
-    os.remove(backup)
+    """WolfcamQL saves our +set overrides into q3config.cfg on quit, and renders write their own cgamepostinit.cfg:
+    put the user's files back exactly as they were."""
+    for name in USER_FILES:
+        cfg = os.path.join(wqd, name); backup = cfg + ".before-highlights"
+        if os.path.exists(backup + ".none"):
+            if os.path.exists(cfg): os.remove(cfg)
+            os.remove(backup + ".none"); continue
+        if not os.path.exists(backup): continue
+        shutil.copy2(backup, cfg)
+        os.remove(backup)
 
 
 def cut_demo(dll, src, gs, start, end, out_path):
@@ -93,7 +136,7 @@ def watch(settings, src):
     """Opens a demo in WolfcamQL to watch, with the user's own settings and look (nothing is overridden or recorded)."""
     exe = settings.get("wolfcam_exe") or ""
     if not os.path.isfile(exe): raise RuntimeError("WolfcamQL isn't set up. Add it in Settings → Tools, or run setup again.")
-    wq = os.path.dirname(exe); wqd = os.path.join(wq, "wolfcam-ql"); demos = os.path.join(wqd, "demos")
+    wq = os.path.dirname(exe); home = wolfcam_home(exe); wqd = os.path.join(home, "wolfcam-ql"); demos = os.path.join(wqd, "demos")
     os.makedirs(demos, exist_ok=True)
     for f in os.listdir(demos):                          # earlier copies, unless WolfcamQL still has one open
         if f.startswith("qlh_watch"):
@@ -102,12 +145,12 @@ def watch(settings, src):
     name = f"qlh_watch_{int(time.time())}"
     shutil.copy2(src, os.path.join(demos, name + os.path.splitext(src)[1]))
     hook = os.path.join(wqd, "cgamepostinit.cfg")         # a render's leftover hook would record and quit
-    if os.path.exists(hook) and "hl_tmp" in open(hook, encoding="utf-8", errors="replace").read(): os.remove(hook)
+    if os.path.exists(hook) and "hl_tmp" in open(hook, encoding="utf-8", errors="replace").read(): restore_cfg(wqd)
     pid = os.path.join(wqd, "wolfcamql.pid")
     if os.path.exists(pid): os.remove(pid)
-    ww = ("+exec", "defaultwolfwhisperer.cfg") if os.path.isfile(os.path.join(wqd, "defaultwolfwhisperer.cfg")) else ()
+    ww = own_configs(wqd)
     # nextdemo runs when the demo ends: quit, so the window closes by itself (a temporary setting, never saved)
-    p = subprocess.Popen([exe, "+set", "fs_homepath", wq, *ww, "+set", "nextdemo", "quit", "+demo", name], cwd=wq)
+    p = subprocess.Popen([exe, "+set", "fs_homepath", home, *ww, "+set", "nextdemo", "quit", "+demo", name], cwd=wq)
     import threading
     threading.Thread(target=bring_to_front, args=(p,), daemon=True).start()
 
@@ -156,8 +199,9 @@ def bring_to_front(proc, seconds=40):
 class Renderer:
     def __init__(self, settings, log):
         self.s, self.log = settings, log
-        self.wq = os.path.dirname(settings["wolfcam_exe"])
-        self.wqd = os.path.join(self.wq, "wolfcam-ql")
+        self.wq = os.path.dirname(settings["wolfcam_exe"])                  # install folder (the program, game data)
+        self.home = wolfcam_home(settings["wolfcam_exe"])                   # configs, demos, videos
+        self.wqd = os.path.join(self.home, "wolfcam-ql")
 
     def cut(self, m, folder, out_path):
         start, end = clip_window(m, self.s)
@@ -174,21 +218,22 @@ class Renderer:
 
     def launch(self, demo_name, hook, w, h, extra=()):
         """Starts WolfcamQL windowed on a demo in its demos folder; hook = commands run once the demo loads."""
+        own = user_hook(self.wqd)                     # the user's own post-load settings run first, then ours
         with open(os.path.join(self.wqd, "cgamepostinit.cfg"), "w") as fh:
-            fh.write("\n".join(hook) + "\n")
+            fh.write((own + "\n" if own else "") + "\n".join(hook) + "\n")
         pid = os.path.join(self.wqd, "wolfcamql.pid")      # left by a force-close -> "Abnormal Exit" prompt
         if os.path.exists(pid): os.remove(pid)
-        ww = ("+exec", "defaultwolfwhisperer.cfg") if os.path.isfile(os.path.join(self.wqd, "defaultwolfwhisperer.cfg")) else ()
-        args = [self.s["wolfcam_exe"], "+set", "fs_homepath", self.wq, *ww,
+        ww = own_configs(self.wqd)
+        args = [self.s["wolfcam_exe"], "+set", "fs_homepath", self.home, *ww,
                 "+set", "r_mode", "-1", "+set", "r_customwidth", str(w), "+set", "r_customheight", str(h),
                 "+set", "r_fullscreen", "0", "+set", "cg_drawFPS", "0", "+set", "cg_drawSpeed", "0",
                 "+set", "s_sdlSpeed", "44100", *LOOKS.get(self.s.get("look", "mine"), ()), *extra, "+demo", demo_name]
         return subprocess.Popen(args, cwd=self.wq, creationflags=BELOW_NORMAL)
 
     def cleanup_wolfcam(self, clip=None):
-        for f in ("cgamepostinit.cfg", "wolfcamql.pid"):
-            p = os.path.join(self.wqd, f)
-            if os.path.exists(p): os.remove(p)
+        restore_hook(self.wqd)
+        p = os.path.join(self.wqd, "wolfcamql.pid")
+        if os.path.exists(p): os.remove(p)
         if clip:
             for p in (clip, os.path.join(self.wqd, "demos", os.path.basename(clip))):
                 if os.path.exists(p): os.remove(p)
@@ -206,7 +251,9 @@ class Renderer:
                                f"WolfcamQL, about {need / 1e9:.0f} GB needed. Free some space and render again.")
         (w, h), _ = capture_sizes(self.s)
         blur = int(self.s.get("blur", 0) or 0)
-        p = self.launch(demo_name, ["video avi name hl_tmp", f"at {clip_end_ms - 120} stopvideo", f"at {clip_end_ms - 60} quit"],
+        # unbindall: keys pressed while the window is recording (alt-tab, typing elsewhere) can't show menus or info
+        # screens in the video. Binds come back with the user's q3config.cfg when the render ends.
+        p = self.launch(demo_name, ["unbindall", "video avi name hl_tmp", f"at {clip_end_ms - 120} stopvideo", f"at {clip_end_ms - 60} quit"],
                         w, h, ("+set", "cl_aviFrameRate", str(self.s["fps"]), "+set", "cl_aviCodec", "huffyuv",
                                "+set", "cl_aviAllowLargeFiles", "1", "+set", "r_useFbo", "1",
                                "+set", "r_fboAntiAlias", str(self.s.get("aa", 4)),
@@ -234,8 +281,9 @@ class Renderer:
         clip = os.path.join(work, f"pv_{m['id']}.dm_91")
         ok, clip_s, end = self.cut(m, folder, clip)
         if not ok: return None, "Could not cut the demo."
-        shutil.copy2(clip, os.path.join(self.wqd, "demos", os.path.basename(clip)))
         backup_cfg(self.wqd)
+        os.makedirs(os.path.join(self.wqd, "demos"), exist_ok=True)
+        shutil.copy2(clip, os.path.join(self.wqd, "demos", os.path.basename(clip)))
         return self.launch(os.path.basename(clip)[:-6], [f"at {end - 60} quit"], 1280, 720), clip
 
     def encode(self, avi, clip_s, mp4, mid_=""):

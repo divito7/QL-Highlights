@@ -18,3 +18,5 @@ __pycache__/
 packaging/.venv/
 packaging/build/
 packaging/dist/
+qlhdemo/target/
+/qlhdemo.dll

@@ -4,6 +4,10 @@ UberDemoTools (UDT) 1.3.1, by myT - included (_internal\udt\UDT.dll)
   Reads Quake Live demos. Licensed under the GNU General Public License (GPL).
   Source code: https://github.com/mightycow/uberdemotools
 
+QL Highlights demo reader (qlhdemo.dll) - included
+  QL Highlights' own fast demo reader, written in Rust. GPL-3.0, source in the qlhdemo folder of the repository.
+  Built with the Rust standard library: MIT or Apache-2.0 License. https://www.rust-lang.org/
+
 Python and its standard library - included
   Python Software Foundation License. https://www.python.org/
 

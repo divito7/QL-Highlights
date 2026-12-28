@@ -1,5 +1,16 @@
 # Changelog
 
+## 0.10.7
+- Much faster slow finders and weapon stats: a new demo reader written in Rust replaces the Python one. On 150 demos
+  it gave exactly the same results, about 20x faster for weapon accuracy and LG/rail kill data and 44x for rail
+  streaks. It comes with this update; no new download needed.
+- Videos no longer show WolfcamQL's info screen when you Alt+Tab to the WolfcamQL window while it records: key binds
+  are switched off during a render (WolfcamQL binds Alt to its info screen). Your binds come back when it ends.
+- Renders and watching use WolfcamQL's real home folder, so a plain WolfcamQL install (settings in
+  %APPDATA%\wolfcamql) gets its own settings, not a blank setup.
+- "My look" includes your autoexec.cfg, also after Wolf Whisperer's settings, and your own cgamepostinit.cfg runs
+  during renders. Both are put back exactly as they were afterwards.
+
 ## 0.10.6
 - About 4× faster indexing and scanning with the usual finders: UDT now reads demos in several worker processes at once (as many as Settings → CPU use allows) instead of one.
 - Event log: a search box filters kills, chat and rounds by any words (names, weapons, messages, round numbers).

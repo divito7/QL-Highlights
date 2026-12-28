@@ -49,6 +49,7 @@ def main():
     with zipfile.ZipFile(code, "w", zipfile.ZIP_DEFLATED) as z:
         for n in build.STUDIO_MODULES + build.HELPER_MODULES + ["ui.html"]:
             z.write(os.path.join(build.SRC, n), n)
+        z.write(build.RUST_DLL, "qlhdemo.dll")             # the fast demo reader travels with code updates too
         z.writestr("manifest.json", json.dumps({"version": v, "runtime": runtime}))
     sign = ("from cryptography.hazmat.primitives import serialization as s; import sys\n"
             "k = s.load_pem_private_key(open(sys.argv[1], 'rb').read(), None)\n"

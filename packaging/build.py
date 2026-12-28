@@ -28,6 +28,20 @@ if os.path.isfile(PRIVATE_WORDS):
     FORBIDDEN += [re.compile(l.strip(), re.I) for l in open(PRIVATE_WORDS, encoding="utf-8") if l.strip() and not l.startswith("#")]
 
 
+RUST_DLL = os.path.join(STUDIO, "qlhdemo", "target", "release", "qlhdemo.dll")
+
+
+def rust_reader():
+    """Builds the Rust demo reader (qlhdemo.dll) and checks it for personal details like the rest."""
+    cargo = shutil.which("cargo") or os.path.join(os.path.expanduser("~"), ".cargo", "bin", "cargo.exe")
+    if not os.path.isfile(cargo): sys.exit("Rust (cargo) is needed to build qlhdemo.dll: install rustup.")
+    run(cargo, "build", "--release", "--quiet", cwd=os.path.join(STUDIO, "qlhdemo"))
+    text = open(RUST_DLL, "rb").read().decode("latin-1")
+    bad = [f.pattern for f in FORBIDDEN if f.search(text)]
+    if bad: sys.exit(f"qlhdemo.dll has personal details in it ({bad}); not building.")
+    return RUST_DLL
+
+
 def run(*a, **k):
     print(">", " ".join(map(str, a)), flush=True)
     subprocess.run(a, check=True, **k)
@@ -88,11 +102,12 @@ def icon():
 def pyinstaller(version, ico):
     udt = os.path.join(STUDIO, "udt", "UDT.dll")
     if not os.path.isfile(udt): sys.exit(f"Missing {udt} (UDT 1.3.1 x64, from the UDT GUI zip).")
+    reader = rust_reader()
     stage = os.path.join(BUILD, "stage")          # never build over a copy someone may be running
     shutil.rmtree(stage, ignore_errors=True)
     run(PY, "-m", "PyInstaller", "--noconfirm", "--clean", "--windowed", "--name", APP, "--icon", ico,
         "--distpath", stage, "--workpath", os.path.join(BUILD, "pyi"), "--specpath", BUILD,
-        "--paths", SRC, "--add-data", f"{os.path.join(SRC, 'ui.html')};.", "--add-data", f"{udt};udt", "--add-data", f"{os.path.join(STUDIO, 'icon.ico')};.",
+        "--paths", SRC, "--add-data", f"{os.path.join(SRC, 'ui.html')};.", "--add-data", f"{udt};udt", "--add-data", f"{reader};.", "--add-data", f"{os.path.join(STUDIO, 'icon.ico')};.",
         "--hidden-import", "weaponstats", "--hidden-import", "railstreak", "--hidden-import", "setup_tools", "--hidden-import", "updates", "--hidden-import", "bundled_version",
         "--exclude-module", "tkinter", "--exclude-module", "unittest", "--exclude-module", "pydoc",
         os.path.join(SRC, "launch.py"), cwd=SRC)      # cwd: only the cleaned copies can be found

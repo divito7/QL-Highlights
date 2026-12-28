@@ -1,7 +1,7 @@
 """Minimal Quake Live (protocol 91) .dm_91 reader: server commands + recorded player's playerState per snapshot.
 Packet entities are not decoded (snapshot entity data is skipped; it comes last in each message).
 Ported from UberDemoTools (message.cpp / parser.cpp) and ioquake3 msg.c."""
-import struct
+import os, struct
 from huff_table import T as HUFF
 
 FLOAT_INT_BITS, FLOAT_INT_BIAS = 13, 1 << 12
@@ -110,6 +110,64 @@ def read_packet_entities(m, old_ents, baselines):
     return new
 
 def read_demo(path, entities=False):
+    """The fast Rust reader (qlhdemo.dll) when it's there, else the Python one below. Same events either way, except
+    that the Rust reader leaves out snapshots in which the player data didn't change and no rail event arrived
+    (nothing that uses the reader acts on those)."""
+    lib = _rust()
+    return _read_rust(lib, path, entities) if lib else read_demo_py(path, entities)
+
+
+_LIB = None
+def _rust():
+    global _LIB
+    if _LIB is None:
+        _LIB = False
+        if not os.environ.get("QLH_PYDEMO"):
+            import ctypes, sys
+            here = os.path.dirname(os.path.abspath(__file__))
+            # next to this file first: a code update brings its own, newer reader
+            for d in (here, getattr(sys, "_MEIPASS", ""), os.path.join(here, "qlhdemo", "target", "release")):
+                p = os.path.join(d, "qlhdemo.dll") if d else ""
+                if p and os.path.isfile(p):
+                    try:
+                        lib = ctypes.CDLL(p)
+                        lib.qlh_read.restype = ctypes.c_void_p
+                        lib.qlh_read.argtypes = [ctypes.c_char_p, ctypes.c_int, ctypes.POINTER(ctypes.c_size_t)]
+                        lib.qlh_free.argtypes = [ctypes.c_void_p, ctypes.c_size_t]
+                        _LIB = lib; break
+                    except OSError: pass
+    return _LIB
+
+
+_EKEYS = ("eType", "clientNum", "weapon", "otherEntityNum", "origin2_0", "origin2_1", "origin2_2",
+          "pos.trBase0", "pos.trBase1", "pos.trBase2")
+
+def _read_rust(lib, path, entities):
+    import ctypes, json
+    n = ctypes.c_size_t()
+    ptr = lib.qlh_read(path.encode("utf-8"), 1 if entities else 0, ctypes.byref(n))
+    if not ptr: raise OSError(f"can't read {path}")
+    try: evs = json.loads(ctypes.string_at(ptr, n.value))
+    finally: lib.qlh_free(ptr, n.value)
+    for e in evs:
+        if isinstance(e, dict):
+            if "error" in e: raise ValueError(e["error"])
+            return
+        k = e[0]
+        if k == "s":
+            ps = {"ammo": e[4], "pers": e[5]}
+            if e[2] is not None: ps["clientNum"] = e[2]
+            if e[3] is not None: ps["weapon"] = e[3]
+            if entities:
+                ents = {x[0]: {key: v for key, v in zip(_EKEYS, x[1:]) if v is not None} for x in e[6]}
+                yield ("snap", e[1], ps, ents)
+            else:
+                yield ("snap", e[1], ps)
+        elif k == "c": yield ("cmd", e[1], e[2])
+        else: yield ("gamestate", {"clientNum": e[1], "cs": {661: e[2]} if e[2] is not None else {}})
+
+
+def read_demo_py(path, entities=False):
     """Yields ("gamestate", {"clientNum", "cs": {idx: str}}), ("cmd", serverTime_of_last_snap, text),
     ("snap", serverTime, playerState) - or ("snap", serverTime, playerState, {entityNum: state}) with entities=True."""
     with open(path, "rb") as fh:
