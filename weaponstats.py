@@ -34,15 +34,35 @@ def seg_dist(p, a, b):
     return math.dist(p, [a[i] + u * ab[i] for i in range(3)])
 
 
-def analyse(path):
-    """[{"me": clientNum, "lg": [(t, shots, hits)], "rail": [(t, [victim slots])], "rail_shots": [t]}] per gamestate."""
+def analyse(path, entities=True, min_streak=0):
+    """[{"me": clientNum, "lg": [(t, shots, hits)], "rail": [(t, [victim slots])], "rail_shots": [t]}] per gamestate.
+    When min_streak > 0, returns (gamestates, rail_streaks) from the same pass."""
     out, cur, prev = [], None, None
-    for ev in read_demo(path, entities=True):
-        if ev[0] == "gamestate":
+    streaks, gsi, rnd, last_rnd, s_cur = [], -1, 0, None, []
+    def close_streak():
+        nonlocal s_cur
+        if len(s_cur) >= min_streak:
+            streaks.append({"gameState": gsi, "hits": len(s_cur), "startMs": s_cur[0][0], "endMs": s_cur[-1][0],
+                            "rounds": s_cur[0][1] if s_cur[0][1] == s_cur[-1][1] else f"{s_cur[0][1]}-{s_cur[-1][1]}"})
+        s_cur = []
+    for ev in read_demo(path, entities=entities):
+        kind = ev[0]
+        if kind == "gamestate":
+            if min_streak:
+                close_streak(); gsi += 1
+                rm = re.search(r"\\round\\(\d+)", ev[1]["cs"].get(661, "")); rnd = int(rm.group(1)) if rm else 0
             cur = {"me": ev[1]["clientNum"], "lg": [], "rail": [], "rail_shots": []}; out.append(cur); prev = None
             continue
-        if ev[0] != "snap" or cur is None: continue
-        t, ps, ents = ev[1], ev[2], ev[3]
+        if kind == "cmd":
+            if min_streak:
+                m = re.match(r'cs 661 "(.*)"', ev[2])
+                if m and "\\time\\" not in m.group(1):
+                    rm = re.search(r"\\round\\(\d+)", m.group(1))
+                    if rm: rnd = int(rm.group(1))
+            continue
+        if kind != "snap" or cur is None: continue
+        t, ps = ev[1], ev[2]
+        ents = ev[3] if entities else None
         me = cur["me"]
         if prev and ps.get("clientNum", 0) == me and prev[0].get("clientNum", 0) == me:
             w, p0 = ps.get("weapon"), prev[0]
@@ -52,7 +72,12 @@ def analyse(path):
                 if shot or nh > 0: cur["lg"].append((t, shot, max(nh, 0)))
             elif w == RAIL and ps["ammo"][RAIL] == p0["ammo"][RAIL] - 1:
                 cur["rail_shots"].append(t)
-                if nh > 0:
+                if min_streak:
+                    if rnd != last_rnd: close_streak()
+                    last_rnd = rnd
+                    if nh > 0: s_cur.append((t, rnd))
+                    else: close_streak()
+                if entities and nh > 0:
                     new = [e for k, e in ents.items() if k >= 64 and (k not in prev[1] or prev[1][k] is not e)]
                     trail = next((e for e in new if e.get("eType") == ET_RAILTRAIL and e.get("clientNum") == me), None)
                     hits = [e for e in new if e.get("eType") == ET_RAILHIT and e.get("weapon") == RAIL]
@@ -62,6 +87,9 @@ def analyse(path):
                         hits = hits[:nh]
                     cur["rail"].append((t, [e.get("otherEntityNum") for e in hits]))
         prev = (ps, ents)
+    if min_streak:
+        close_streak()
+        return out, streaks
     return out
 
 
