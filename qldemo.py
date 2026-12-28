@@ -139,6 +139,98 @@ def _rust():
     return _LIB
 
 
+# UDT's names for Quake Live's causes of death (protocol 91), by number. UDT leaves out ones it doesn't know (33+).
+MODS = ["unknown", "shotgun", "gauntlet", "machine gun", "grenade", "grenade splash", "rocket", "rocket splash", "plasma",
+        "plasma splash", "railgun", "lightning", "BFG", "BFG splash", "water", "slime", "lava", "crush", "telefrag", "fall",
+        "suicide", "target laser", "trigger hurt", "nailgun", "chaingun", "proximity mine", "kamikaze", "juiced", "grapple",
+        "team switch", "thaw", "lightning discharge", "heavy machine gun"]
+_NAME = __import__("re").compile(r"(?:^|\\)n\\([^\\]*)")
+
+
+PAT_MIDAIR, PAT_FLICK = 2, 5                    # UDT's pattern type numbers (engine.PAT_*)
+
+def can_find_patterns():
+    """Whether the Rust reader can also do UDT's mid-air and flick-rail searches (reader version 2 and up)."""
+    lib = _rust()
+    return bool(lib) and getattr(lib, "qlh_read_ex", None) is not None
+
+
+def _merge_hits(hits, ptype):
+    """UDT's cut ranges for pattern hits: each hit padded by 1 s either side, touching ranges joined, then the padding
+    taken off again (as engine._patterns does): [(gs, start, end, ptype)]."""
+    out = []
+    for gs, t in hits:                              # in the order found, which is game state then time
+        if out and out[-1][0] == gs and out[-1][2] + 1000 >= t - 1000:
+            out[-1][2] = max(out[-1][2], t)
+        else: out.append([gs, t, t])
+    return [(gs, s, e, ptype) for gs, s, e in out]
+
+
+def records(path, cfg=None, want_records=True):
+    """What the scan needs from a demo, in the form UDT's obituary + raw command + configstring plug-ins give it:
+    {"obits": [(gs, t, attacker, target, mod name, attacker name, target name)], "cmds": [(t, gs, text)],
+    "cs": [(index, gs, text)], "pats": [(gs, start, end, pattern type)]}. Same values as UDT (checked on 400 demos),
+    except that names are whole (UDT keeps the last word). With cfg (the scan's finder settings), "pats" holds UDT's
+    mid-air and flick-rail search results from the same read (checked on 600 demos). None when the Rust reader
+    isn't there."""
+    import ctypes, json, re
+    lib = _rust()
+    if not lib: return None
+    n = ctypes.c_size_t()
+    flags = (2 if want_records else 0) | 4
+    mid = cfg and cfg.get("midair", {}).get("on") and can_find_patterns()
+    flk = cfg and cfg.get("flick", {}).get("on") and can_find_patterns()
+    if mid or flk:
+        f = lib.qlh_read_ex
+        f.restype = ctypes.c_void_p
+        f.argtypes = [ctypes.c_char_p, ctypes.c_int, ctypes.c_uint32, ctypes.c_uint32, ctypes.c_float, ctypes.c_uint32,
+                      ctypes.c_float, ctypes.c_uint32, ctypes.POINTER(ctypes.c_size_t)]
+        m, fl = cfg.get("midair", {}), cfg.get("flick", {})
+        ptr = f(path.encode("utf-8"), flags | (8 if mid else 0) | (16 if flk else 0),
+                int(m.get("distance", 0)) if mid else 0, int(m.get("airms", 0)) if mid else 0,
+                (fl.get("speed", 0) * 3.14159265 / 180) if flk else 0.0, 2,
+                (fl.get("angle", 0) * 3.14159265 / 180) if flk else 0.0, 2, ctypes.byref(n))
+    else:
+        ptr = lib.qlh_read(path.encode("utf-8"), flags, ctypes.byref(n))
+    if not ptr: raise OSError(f"can't read {path}")
+    try: evs = json.loads(ctypes.string_at(ptr, n.value))
+    finally: lib.qlh_free(ptr, n.value)
+    clean = lambda s: re.sub(r"\^.", "", s)
+    def name_of(s):
+        m = _NAME.search(s); return clean(m.group(1)) if m else ""
+    rec = {"obits": [], "cmds": [], "cs": [], "pats": []}; names = {}; pend = {}; hits = {"F": [], "M": []}
+    for e in evs:
+        if isinstance(e, dict):
+            if "error" in e: raise ValueError(e["error"])
+            break
+        k = e[0]
+        if k == "G":
+            names = {}
+            for idx, s in e[3]:
+                rec["cs"].append((idx, e[1], s))
+                if 529 <= idx < 593: names[idx - 529] = name_of(s)
+        elif k == "C":
+            text = e[3]
+            mb = re.match(r'bcs([012]) (\d+) "(.*)"\s*$', text, re.S)
+            if mb:                                  # a long configstring in pieces: UDT joins them into one cs
+                part, ci, chunk = mb.groups()
+                if part == "0": pend[ci] = chunk; continue
+                if part == "1": pend[ci] = pend.get(ci, "") + chunk; continue
+                text = f'cs {ci} "{pend.pop(ci, "")}{chunk}"'
+            rec["cmds"].append((e[1], e[2], text))
+            m = re.match(r'cs (\d+) "', text)
+            if m and 529 <= int(m.group(1)) < 593: names[int(m.group(1)) - 529] = name_of(text[m.end():])
+        elif k == "M" or k == "F":
+            hits[k].append((e[1], e[2]))
+        elif k == "K":
+            _, t, gs, a, v, mod = e
+            if mod >= len(MODS): continue
+            if a >= 64: a = -1                      # the world
+            rec["obits"].append((gs, t, a, v, MODS[mod], names.get(a, "world") if a >= 0 else "world", names.get(v, "")))
+    rec["pats"] = _merge_hits(hits["F"], PAT_FLICK) + _merge_hits(hits["M"], PAT_MIDAIR)   # UDT's order: flick search first
+    return rec
+
+
 _EKEYS = ("eType", "clientNum", "weapon", "otherEntityNum", "origin2_0", "origin2_1", "origin2_2",
           "pos.trBase0", "pos.trBase1", "pos.trBase2")
 

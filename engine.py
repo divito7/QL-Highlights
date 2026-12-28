@@ -119,9 +119,7 @@ def _patterns(u, paths, cfg):
     if cfg["midair"]["on"]:
         keep.append(MidAirArg((1 << 3) | (1 << 4) | (1 << 8), cfg["midair"]["distance"], cfg["midair"]["airms"], 0))
         want.append(PatternInfo(C.cast(C.pointer(keep[-1]), C.c_void_p), None, PAT_MIDAIR, 0))
-    if cfg["multirail"]["on"]:
-        keep.append(MultiRailArg(max(2, cfg["multirail"]["min"]), 0))
-        want.append(PatternInfo(C.cast(C.pointer(keep[-1]), C.c_void_p), None, PAT_MULTIRAIL, 0))
+    # multi-rails come from the kill feed in find(): same results as UDT's search, without another read of the demo
     if not want: return {}
     # Search all enabled patterns in one UDT pass; only re-run separately for demos where two patterns overlap.
     out, overlap = {}, set()
@@ -290,6 +288,12 @@ def find(demo, rec, pats, cfg, tl=None):
                 if r["impressives"] >= cfg["impressive"]["min"]:
                     add("impressive", r["gameState"], r["startMs"], r["endMs"], f"{r['impressives']} Impressives",
                         f"impressive{r['impressives']}", f"{r['kills']} kills · {r['damage']} damage", r["rounds"], r["impressives"])
+    if rec and cfg["multirail"]["on"]:     # one rail shot = your rail kills at the same server time
+        shots = {}
+        for gs, t, a, v, mod, *_ in tl:
+            if a == me and mod == "railgun": shots[(gs, t)] = shots.get((gs, t), 0) + 1
+        for (gs, t), n in sorted(shots.items()):
+            if n >= max(2, cfg["multirail"]["min"]): pats = pats + [(gs, t, t, PAT_MULTIRAIL)]
     names = {PAT_FLICK: ("flick", "Flick rail"), PAT_MIDAIR: ("midair", "Mid-air"), PAT_MULTIRAIL: ("multirail", "Multi-kill rail")}
     for gs, s, e, typ in pats:
         f, title = names[typ]
@@ -306,8 +310,7 @@ def _streak_moments(fn, st):
 
 def rail_streaks(path, cfg):
     import railstreak
-    railstreak.MIN_STREAK = cfg["railstreak"]["min"]
-    st, _ = railstreak.scan(path)
+    st, _ = railstreak.scan(path, cfg["railstreak"]["min"], cfg["railstreak"].get("split", True))
     return _streak_moments(os.path.basename(path), st)
 
 
@@ -357,11 +360,34 @@ def stop_pool():
     except Exception: pass
 
 
+def _records(u, paths):
+    """The kill feed + commands + configstrings: from the Rust reader (one fast read), else from UDT."""
+    import qldemo
+    if not qldemo._rust(): return _parse(u, paths)
+    out = {}
+    for i, p in enumerate(paths):
+        try: out[i] = qldemo.records(p)
+        except Exception: pass                      # unreadable demo: no moments from it, as with UDT
+    return out
+
+
 def _udt_part(dll, paths, cfg, needs_parse):
-    """The UDT half of a scan for some demos: (kill feed records, pattern hits), keyed by index into paths."""
+    """The demo-reading half of a scan for some demos: (kill feed records, pattern hits), keyed by index into paths.
+    With the Rust reader both come from one read of each demo; else from UDT."""
+    import qldemo
+    pats_on = cfg["flick"]["on"] or cfg["midair"]["on"]
+    if qldemo.can_find_patterns():
+        recs, pats = {}, {}
+        if needs_parse or pats_on:
+            for i, p in enumerate(paths):
+                try: r = qldemo.records(p, cfg, want_records=needs_parse)
+                except Exception: continue          # unreadable demo: no moments from it, as with UDT
+                if r["pats"]: pats[i] = r["pats"]
+                if needs_parse: recs[i] = r
+        return recs, pats
     with _lock:
         u = udt(dll)
-        return (_parse(u, paths) if needs_parse else {}), _patterns(u, paths, cfg)
+        return (_records(u, paths) if needs_parse else {}), _patterns(u, paths, cfg)
 
 
 def split(items, n):
@@ -385,19 +411,17 @@ def parallel_udt(fn, items, min_each=4):
 
 
 def _scan_part(dll, folder, files, cfg):
-    """Runs UDT + all enabled finders on a slice of demos inside one worker process."""
+    """Reads a slice of demos and runs all enabled finders on them, inside one worker process."""
     paths = [os.path.join(folder, f) for f in files]
     needs_parse = any(cfg[k]["on"] for k in FINDERS)
-    with _lock:
-        u = udt(dll)
-        recs = _parse(u, paths) if needs_parse else {}
-        pats = _patterns(u, paths, cfg)
+    recs, pats = _udt_part(dll, paths, cfg, needs_parse)
     tls = {i: _timeline(r) for i, r in recs.items()}
     me = cfg["me"].strip()
     want_ws = any(cfg[k]["on"] for k in WEAPON_FINDERS)
     want_rs = cfg["railstreak"]["on"]
     need_ents = cfg["railkills"]["on"] or cfg["kills"]["on"]
     min_streak = cfg["railstreak"]["min"] if want_rs else 0
+    split_streaks = cfg["railstreak"].get("split", True)
     if want_ws:
         import weaponstats
     out = {}
@@ -407,7 +431,7 @@ def _scan_part(dll, folder, files, cfg):
         st_ms = None
         if want_ws and any(x[2] == me and x[4] in ("lightning", "railgun") for x in tl):
             if min_streak:
-                ws_i, st = weaponstats.analyse(paths[i], entities=need_ents, min_streak=min_streak)
+                ws_i, st = weaponstats.analyse(paths[i], entities=need_ents, min_streak=min_streak, split_streaks=split_streaks)
                 st_ms = _streak_moments(f, st)
             else:
                 ws_i = weaponstats.analyse(paths[i], entities=need_ents)

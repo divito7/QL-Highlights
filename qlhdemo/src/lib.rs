@@ -11,15 +11,25 @@
 //!                                                         [num, eType, clientNum, weapon, otherEntityNum,
 //!                                                          origin2 x3, pos.trBase x3] (null = never set)
 //!
+//! With flag 2 (records), also what UDT's analysis gives the scan, for each game state:
+//!   ["G", gs, clientNum, [[index, configstring], ...]]   a gamestate with all its configstrings
+//!   ["C", time, gs, text]                                 each new server command (time: the last snapshot's, or
+//!                                                         i32::MIN before the first one, as UDT stamps them)
+//!   ["K", time, gs, attacker, target, cause]              a kill, by UDT's rules (new event, valid cause of death;
+//!                                                         attacker -1 = the world)
+//! and with flags 8 / 16 (qlh_read_ex), UDT 1.3.1's mid-air and flick-rail searches for the demo taker (pat.rs):
+//!   ["M", gs, time] / ["F", gs, time]                     one per qualifying kill
+//!
 //! Snapshots whose player data didn't change and that carry no such entity are left out: every user of the reader
 //! only acts on changes between consecutive snapshots. The output ends with {"error": text} where the Python reader
 //! would have raised an exception.
 
 mod fields;
 mod huff;
+mod pat;
 use fields::*;
 use huff::HUFF;
-use std::collections::{BTreeMap, HashMap};
+use std::collections::BTreeMap;
 use std::ffi::CStr;
 use std::os::raw::c_char;
 
@@ -30,7 +40,15 @@ const SVC_BASELINE: i64 = 4;
 const SVC_SERVERCOMMAND: i64 = 5;
 const SVC_SNAPSHOT: i64 = 7;
 const SVC_EOF: i64 = 8;
-const N_KEEP: usize = 10;
+pub(crate) const N_KEEP: usize = 25;
+pub(crate) const N_PKEEP: usize = 12;
+const N_OUT: usize = 10;          // fields sent with rail events (the first ten kept)
+// flags for qlh_read
+const F_ENTS: i32 = 1;            // rail events in the snapshots
+const F_RECORDS: i32 = 2;         // gamestates with all configstrings, every new server command, kill events
+const F_NO_SNAPS: i32 = 4;        // no snapshot lines
+const F_MIDAIR: i32 = 8;          // UDT's mid-air search ("M" lines)
+const F_FLICK: i32 = 16;          // UDT's flick-rail search ("F" lines)
 
 struct Msg<'a> {
     d: &'a [u8],
@@ -79,6 +97,15 @@ impl<'a> Msg<'a> {
         }
         out
     }
+    /// A field and whether it came as a full 32-bit float (else a float field holds a small whole number).
+    fn field_f(&mut self, n: i32) -> (i64, bool) {
+        if n == 0 {
+            if self.bit() { return (self.bits(32), true); }
+            return (self.bits(13) - 4096, false);
+        }
+        (self.bits(n), false)
+    }
+    #[allow(dead_code)]
     fn field(&mut self, n: i32) -> i64 {
         if n == 0 {
             if self.bit() { return self.bits(32); }        // raw float bits
@@ -88,40 +115,62 @@ impl<'a> Msg<'a> {
     }
 }
 
+#[derive(Clone, Copy)]
+pub(crate) struct Ent { pub id: u64, pub set: u32, pub fl: u32, pub v: [i64; N_KEEP] }   // id: new for every new state; fl: full floats
+impl Ent {
+    #[inline] pub fn i(&self, k: usize) -> i64 { self.v[k] }
+    /// A float field's value, as the game (and UDT) sees it.
+    #[inline] pub fn f(&self, k: usize) -> f32 { if self.fl & (1 << k) != 0 { f32::from_bits(self.v[k] as u32) } else { self.v[k] as f32 } }
+}
+
 #[derive(Clone)]
-struct Ent { id: u64, set: u16, v: [i64; N_KEEP] }   // id: a new one for every new state (Python object identity)
+pub(crate) struct Ps { client: Option<i64>, weapon: Option<i64>, ammo: [i64; 16], pers: [i64; 16], pub x: [i64; N_PKEEP], pub xfl: u32 }
+impl PartialEq for Ps {   // the snapshot lines only carry these: compare only them
+    fn eq(&self, o: &Ps) -> bool { self.client == o.client && self.weapon == o.weapon && self.ammo == o.ammo && self.pers == o.pers }
+}
+impl Ps {
+    #[inline] pub fn i(&self, k: usize) -> i64 { self.x[k] }
+    #[inline] pub fn f(&self, k: usize) -> f32 { if self.xfl & (1 << k) != 0 { f32::from_bits(self.x[k] as u32) } else { self.x[k] as f32 } }
+    #[inline] pub fn client_num(&self) -> i64 { self.client.unwrap_or(0) }
+    #[inline] pub fn weapon_num(&self) -> i64 { self.weapon.unwrap_or(0) }
+}
 
-#[derive(Clone, PartialEq)]
-struct Ps { client: Option<i64>, weapon: Option<i64>, ammo: [i64; 16], pers: [i64; 16] }
-
-struct Reader { next_id: u64, keep_of: [i8; 64] }
+struct Reader { next_id: u64, keep_of: [i8; 64], pkeep_of: [i8; 64] }
 
 impl Reader {
     fn delta_entity(&mut self, m: &mut Msg, frm: Option<&Ent>) -> Result<Option<Ent>, String> {
         if m.bit() { return Ok(None); }                    // removed
         if !m.bit() { return Ok(frm.cloned()); }           // unchanged: the very same state
         let lc = m.byte() as usize;
-        let mut to = match frm { Some(e) => e.clone(), None => Ent { id: 0, set: 0, v: [0; N_KEEP] } };
+        let mut to = match frm { Some(e) => e.clone(), None => Ent { id: 0, set: 0, fl: 0, v: [0; N_KEEP] } };
         self.next_id += 1; to.id = self.next_id;
         for i in 0..lc {
             if m.bit() {
                 if i >= ENT_BITS.len() { return Err("list index out of range".into()); }
-                let val = if !m.bit() { 0 } else { m.field(ENT_BITS[i]) };
+                let (val, full) = if !m.bit() { (0, false) } else { m.field_f(ENT_BITS[i]) };
                 let k = self.keep_of[i];
-                if k >= 0 { to.v[k as usize] = val; to.set |= 1 << k; }
+                if k >= 0 {
+                    let k = k as usize; to.v[k] = val; to.set |= 1 << k;
+                    if full { to.fl |= 1 << k; } else { to.fl &= !(1 << k); }
+                }
             }
         }
         Ok(Some(to))
     }
 
     fn delta_player(&mut self, m: &mut Msg, frm: Option<&Ps>) -> Result<Ps, String> {
-        let mut to = match frm { Some(p) => p.clone(), None => Ps { client: None, weapon: None, ammo: [0; 16], pers: [0; 16] } };
+        let mut to = match frm { Some(p) => p.clone(), None => Ps { client: None, weapon: None, ammo: [0; 16], pers: [0; 16], x: [0; N_PKEEP], xfl: 0 } };
         let lc = m.byte() as usize;
         if lc > PS_BITS.len() { return Err(format!("bad ps field count {}", lc)); }
         for i in 0..lc {
             if m.bit() {
-                let v = m.field(PS_BITS[i]);
+                let (v, full) = m.field_f(PS_BITS[i]);
                 if i == PS_CLIENTNUM { to.client = Some(v); } else if i == PS_WEAPON { to.weapon = Some(v); }
+                let k = self.pkeep_of[i];
+                if k >= 0 {
+                    let k = k as usize; to.x[k] = v;
+                    if full { to.xfl |= 1 << k; } else { to.xfl &= !(1 << k); }
+                }
             }
         }
         if m.bit() {
@@ -140,24 +189,24 @@ impl Reader {
         Ok(to)
     }
 
-    fn packet_entities(&mut self, m: &mut Msg, old: &BTreeMap<u32, Ent>, base: &HashMap<u32, Option<Ent>>)
-        -> Result<BTreeMap<u32, Ent>, String> {
-        let mut new = BTreeMap::new();
-        let olds: Vec<(&u32, &Ent)> = old.iter().collect();
+    // entity lists are kept sorted by number in flat vectors: copying the unchanged runs is a plain memcpy
+    fn packet_entities(&mut self, m: &mut Msg, olds: &[(u32, Ent)], base: &[Option<Ent>]) -> Result<Vec<(u32, Ent)>, String> {
+        let mut new: Vec<(u32, Ent)> = Vec::with_capacity(olds.len() + 8);
         let mut oi = 0;
         loop {
             let num = m.bits(10) as u32;
             if num == 1023 || m.pos > m.end { break; }
-            while oi < olds.len() && *olds[oi].0 < num { new.insert(*olds[oi].0, olds[oi].1.clone()); oi += 1; }
-            let st = if oi < olds.len() && *olds[oi].0 == num {
-                let s = self.delta_entity(m, Some(olds[oi].1))?; oi += 1; s
+            let run = oi + olds[oi..].iter().take_while(|e| e.0 < num).count();
+            new.extend_from_slice(&olds[oi..run]); oi = run;
+            let st = if oi < olds.len() && olds[oi].0 == num {
+                let s = self.delta_entity(m, Some(&olds[oi].1))?; oi += 1; s
             } else {
-                let b = base.get(&num).and_then(|x| x.as_ref());
+                let b = base.get(num as usize).and_then(|x| x.as_ref());
                 self.delta_entity(m, b)?
             };
-            if let Some(s) = st { new.insert(num, s); }
+            if let Some(s) = st { new.push((num, s)); }
         }
-        while oi < olds.len() { new.insert(*olds[oi].0, olds[oi].1.clone()); oi += 1; }
+        new.extend_from_slice(&olds[oi..]);
         Ok(new)
     }
 }
@@ -178,16 +227,27 @@ fn jstr(out: &mut Vec<u8>, s: &[u8]) {
     out.push(b'"');
 }
 
-fn read(data: &[u8], entities: bool, out: &mut Vec<u8>) -> Result<(), String> {
-    let mut r = Reader { next_id: 0, keep_of: [-1; 64] };
+fn read(data: &[u8], flags: i32, args: pat::Args, out: &mut Vec<u8>) -> Result<(), String> {
+    let rails = flags & F_ENTS != 0;
+    let records = flags & F_RECORDS != 0;
+    let patterns = args.midair || args.flick;
+    let mut pt = pat::Pat::new(args);
+    let entities = rails || records || patterns;       // entity states must be decoded for any of these
+    let mut event_times: Vec<i32> = vec![i32::MIN; 1024];  // UDT: last time each entity number fired a new event
+    let snap_lines = flags & F_NO_SNAPS == 0;
+    let mut gs: i64 = -1;                              // game state number (0-based)
+    let mut last_seq: i64 = i64::MIN;
+    let mut rec_t: i64 = i32::MIN as i64;              // time of the last snapshot in this game state (UDT: INT_MIN before one)
+    let mut r = Reader { next_id: 0, keep_of: [-1; 64], pkeep_of: [-1; 64] };
     for (k, &i) in ENT_KEEP.iter().enumerate() { r.keep_of[i] = k as i8; }
+    for (k, &i) in PS_KEEP.iter().enumerate() { r.pkeep_of[i] = k as i8; }
     let mut off = 0usize;
-    let mut snaps: BTreeMap<i64, (Ps, BTreeMap<u32, Ent>)> = BTreeMap::new();
-    let mut base: HashMap<u32, Option<Ent>> = HashMap::new();
+    let mut snaps: BTreeMap<i64, (Ps, Vec<(u32, Ent)>)> = BTreeMap::new();
+    let mut base: Vec<Option<Ent>> = vec![None; 1024];
     let mut last_t: i64 = 0;
     let mut prev_ps: Option<Ps> = None;                    // last snapshot written
-    let mut prev_ids: HashMap<u32, u64> = HashMap::new();   // entity states of the previous snapshot
-    let empty = BTreeMap::new();
+    let mut prev_ids: Vec<u64> = vec![0; 1024];                // entity state ids of the previous snapshot (0 = none)
+    let mut prev_nums: Vec<u32> = Vec::new();
     while off + 8 <= data.len() {
         let seq = i32::from_le_bytes(data[off..off + 4].try_into().unwrap()) as i64;
         let ln = i32::from_le_bytes(data[off + 4..off + 8].try_into().unwrap());
@@ -201,29 +261,45 @@ fn read(data: &[u8], entities: bool, out: &mut Vec<u8>) -> Result<(), String> {
             if cmd == SVC_EOF { break; }
             if cmd == SVC_NOP { continue; }
             if cmd == SVC_SERVERCOMMAND {
-                m.long();
+                let seq_c = m.long();
                 let s = m.string();
+                if records && seq_c > last_seq {
+                    last_seq = seq_c;
+                    out.extend_from_slice(format!("[\"C\",{},{},", rec_t, gs).as_bytes()); jstr(out, &s); out.extend_from_slice(b"],\n");
+                }
                 if s.starts_with(b"cs 661 ") {
                     out.extend_from_slice(format!("[\"c\",{},", last_t).as_bytes()); jstr(out, &s); out.extend_from_slice(b"],\n");
                 }
             } else if cmd == SVC_GAMESTATE {
-                m.long();
+                last_seq = m.long();
+                gs += 1; rec_t = i32::MIN as i64;
                 let mut cs661: Option<Vec<u8>> = None;
-                base.clear();
+                let mut all_cs: Vec<(i64, Vec<u8>)> = Vec::new();
+                base.iter_mut().for_each(|b| *b = None);
                 loop {
                     let c = m.byte();
                     if c == SVC_EOF { break; }
                     if c == SVC_CONFIGSTRING {
                         let idx = m.short(); let s = m.string();
+                        if records { all_cs.push((idx, s.clone())); }
                         if idx == 661 { cs661 = Some(s); }
                     } else if c == SVC_BASELINE {
                         let n = m.bits(10) as u32;
                         let b = r.delta_entity(&mut m, None)?;
-                        base.insert(n, b);
+                        base[n as usize] = b;
                     } else { return Err(format!("bad gamestate cmd {}", c)); }
                 }
                 let cn = m.long(); m.long();
-                snaps.clear(); prev_ps = None; prev_ids.clear();
+                if patterns { pt.gamestate(cn); }
+                snaps.clear(); prev_ps = None; for n in prev_nums.drain(..) { prev_ids[n as usize] = 0; }
+                if records {
+                    out.extend_from_slice(format!("[\"G\",{},{},[", gs, cn).as_bytes());
+                    for (j, (idx, s)) in all_cs.iter().enumerate() {
+                        if j > 0 { out.push(b','); }
+                        out.extend_from_slice(format!("[{},", idx).as_bytes()); jstr(out, s); out.push(b']');
+                    }
+                    out.extend_from_slice(b"]],\n");
+                }
                 out.extend_from_slice(format!("[\"g\",{},", cn).as_bytes());
                 match &cs661 { Some(s) => jstr(out, s), None => out.extend_from_slice(b"null") }
                 out.extend_from_slice(b"],\n");
@@ -234,25 +310,41 @@ fn read(data: &[u8], entities: bool, out: &mut Vec<u8>) -> Result<(), String> {
                 let old = if dn != 0 { snaps.get(&(seq - dn)) } else { None };
                 if dn != 0 && old.is_none() { break; }                  // can't delta: skip the message
                 let ps = r.delta_player(&mut m, old.map(|o| &o.0))?;
-                let ents = if entities { r.packet_entities(&mut m, old.map(|o| &o.1).unwrap_or(&empty), &base)? } else { BTreeMap::new() };
+                let id_mark = r.next_id;                          // states with a higher id were sent changed in this snapshot
+                let ents = if entities { r.packet_entities(&mut m, old.map(|o| o.1.as_slice()).unwrap_or(&[]), &base)? } else { Vec::new() };
                 // rail trails / hits that are new in this snapshot compared with the previous one
                 let mut fresh = Vec::new();
                 if entities {
+                    // changed entities and UDT's "new event" test (event type, and not fired in the last 300 ms)
+                    let mut changed: Vec<(&Ent, bool)> = Vec::new();
                     for (num, e) in ents.iter() {
-                        if *num >= 64 && prev_ids.get(num) != Some(&e.id) && e.set & 1 != 0 && (e.v[E_TYPE] == 60 || e.v[E_TYPE] == 63) {
-                            fresh.push((*num, e.clone()));
+                        if e.id <= id_mark { continue; }
+                        let n = *num as usize;
+                        let new_event = e.v[E_TYPE] >= 13 && (t as i32) > event_times[n].wrapping_add(300);
+                        if new_event { event_times[n] = t as i32; }
+                        changed.push((e, new_event));
+                        if records && new_event {
+                            if let Some((a, v, md)) = pat::obituary(e) {
+                                out.extend_from_slice(format!("[\"K\",{},{},{},{},{}],\n", t, gs, a, v, md).as_bytes());
+                            }
                         }
                     }
-                    prev_ids = ents.iter().map(|(k, e)| (*k, e.id)).collect();
+                    if patterns { pt.snapshot(t as i32, &ps, &changed, out); }
+                    for (num, e) in ents.iter() {
+                        if *num < 64 || e.set & 1 == 0 { continue; }
+                        if rails && prev_ids[*num as usize] != e.id && (e.v[E_TYPE] == 60 || e.v[E_TYPE] == 63) { fresh.push((*num, *e)); }
+                    }
+                    for n in prev_nums.drain(..) { prev_ids[n as usize] = 0; }
+                    for (num, e) in ents.iter() { prev_ids[*num as usize] = e.id; prev_nums.push(*num); }
                 }
-                if prev_ps.as_ref() != Some(&ps) || !fresh.is_empty() {
+                if snap_lines && (prev_ps.as_ref() != Some(&ps) || !fresh.is_empty()) {
                     out.extend_from_slice(format!("[\"s\",{},", t).as_bytes());
                     opt(out, ps.client); out.push(b','); opt(out, ps.weapon);
                     out.extend_from_slice(format!(",{:?},{:?},[", ps.ammo, ps.pers).replace(' ', "").as_bytes());
                     for (j, (num, e)) in fresh.iter().enumerate() {
                         if j > 0 { out.push(b','); }
                         out.extend_from_slice(format!("[{}", num).as_bytes());
-                        for k in 0..N_KEEP { out.push(b','); opt(out, if e.set & (1 << k) != 0 { Some(e.v[k]) } else { None }); }
+                        for k in 0..N_OUT { out.push(b','); opt(out, if e.set & (1 << k) != 0 { Some(e.v[k]) } else { None }); }
                         out.push(b']');
                     }
                     out.extend_from_slice(b"]],\n");
@@ -260,7 +352,7 @@ fn read(data: &[u8], entities: bool, out: &mut Vec<u8>) -> Result<(), String> {
                 }
                 snaps.insert(seq, (ps, ents));
                 if snaps.len() > 64 { let k = *snaps.keys().next().unwrap(); snaps.remove(&k); }
-                last_t = t;
+                last_t = t; rec_t = t;
                 break;
             } else { break; }                                         // download / unknown: skip the rest
         }
@@ -272,12 +364,22 @@ fn read(data: &[u8], entities: bool, out: &mut Vec<u8>) -> Result<(), String> {
 /// file can't be read. The array's last element is {"error": text} if decoding failed partway, else {"ok": 1}.
 #[no_mangle]
 pub extern "C" fn qlh_read(path: *const c_char, entities: i32, len: *mut usize) -> *mut u8 {
+    qlh_read_ex(path, entities, 0, 0, 0.0, 0, 0.0, 0, len)
+}
+
+/// qlh_read with UDT's mid-air (flag 8: min distance, min air time ms) and flick-rail (flag 16: min speed and min
+/// angle in radians, with their snapshot counts) searches; their hits come as ["M", gs, t] and ["F", gs, t].
+#[no_mangle]
+pub extern "C" fn qlh_read_ex(path: *const c_char, flags: i32, min_dist: u32, min_air: u32, min_speed: f32, speed_snaps: u32,
+                              min_angle: f32, angle_snaps: u32, len: *mut usize) -> *mut u8 {
     let res = std::panic::catch_unwind(|| {
+        let args = pat::Args { midair: flags & F_MIDAIR != 0, min_dist, min_air, flick: flags & F_FLICK != 0,
+                               min_speed, speed_snaps, min_angle, angle_snaps };
         let p = unsafe { CStr::from_ptr(path) }.to_string_lossy().into_owned();
         let data = std::fs::read(&p).ok()?;
         let mut out = Vec::with_capacity(data.len() / 4);
         out.extend_from_slice(b"[\n");
-        match read(&data, entities != 0, &mut out) {
+        match read(&data, flags, args, &mut out) {
             Ok(()) => out.extend_from_slice(b"{\"ok\":1}]"),
             Err(e) => { out.extend_from_slice(b"{\"error\":"); jstr(&mut out, e.as_bytes()); out.extend_from_slice(b"}]"); }
         }
@@ -299,4 +401,4 @@ pub extern "C" fn qlh_free(p: *mut u8, len: usize) {
 }
 
 #[no_mangle]
-pub extern "C" fn qlh_version() -> i32 { 1 }
+pub extern "C" fn qlh_version() -> i32 { 2 }

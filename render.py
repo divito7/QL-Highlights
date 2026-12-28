@@ -1,6 +1,6 @@
 """Turns moments into MP4s: UDT cuts a short demo, WolfcamQL plays and records it, ffmpeg encodes.
 Same pipeline as qlstats/render_kills_vs.py, made reusable."""
-import ctypes as C, os, re, shutil, subprocess, time
+import ctypes as C, os, re, shutil, subprocess, threading, time
 
 NO_WINDOW, BELOW_NORMAL = 0x08000000, 0x00004000      # process flags: no console; below-normal priority
 FFMPEG_TIMEOUT = 3600                                 # seconds; a stuck encode can't hold a job forever
@@ -284,7 +284,9 @@ class Renderer:
         backup_cfg(self.wqd)
         os.makedirs(os.path.join(self.wqd, "demos"), exist_ok=True)
         shutil.copy2(clip, os.path.join(self.wqd, "demos", os.path.basename(clip)))
-        return self.launch(os.path.basename(clip)[:-6], [f"at {end - 60} quit"], 1280, 720), clip
+        p = self.launch(os.path.basename(clip)[:-6], [f"at {end - 60} quit"], 1280, 720)
+        threading.Thread(target=bring_to_front, args=(p,), daemon=True).start()     # it's for watching: show it
+        return p, clip
 
     def encode(self, avi, clip_s, mp4, mid_=""):
         part = mp4 + ".part"

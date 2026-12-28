@@ -1,5 +1,22 @@
 # Changelog
 
+## 0.10.8
+- Much faster scans: about 3x faster than 0.10.7 with every finder on (300 demos: 42 s before, about 14 s now), with the
+  same moments.
+  - Scanning reads each demo once. The Rust reader now also gives the kill feed, chat and game info, and does UDT's
+    mid-air and flick-rail searches itself (identical results to UDT's on 1,200 demos), so UDT is no longer used to
+    scan. Multi-kill rails come from the kill feed (identical to UDT's search on 1,200 demos).
+  - Each worker handles whole demos from start to finish, demos are shared out by size, and weapon stats and rail
+    streaks come from the same pass. Thanks to a tester for this part (pull request #1).
+- Rail streaks have a "One life" option, on by default: a streak ends when you die or respawn, or a new round
+  starts, so it never runs across lives or rounds. Untick it to let only a miss end a streak. (Before, streaks
+  ended at a new CA round but could run across deaths in other game types.)
+- Opponent names in moments are the players' whole names (UDT kept only the last word of a name with spaces).
+- Delete videos on the Videos tab: a bin icon on each row, or tick several and press Delete selected. Videos go to the
+  Recycle Bin, so a mistake can be undone, and their saved demo clips go with them unless you untick "with demo clips".
+- Watching a moment from the Moments tab brings WolfcamQL to the front, like the event log's watch links (it opened
+  minimized).
+
 ## 0.10.7
 - Much faster slow finders and weapon stats: a new demo reader written in Rust replaces the Python one. On 150 demos
   it gave exactly the same results, about 20x faster for weapon accuracy and LG/rail kill data and 44x for rail

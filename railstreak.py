@@ -11,51 +11,80 @@ from qldemo import read_demo
 from udt_patterns import DEMOS, HERE
 
 RAIL, PERS_HITS, PERS_IMP = 7, 1, 8
+PERS_SPAWNS, PERS_DEATHS = 4, 7        # Quake Live: spawn count (each life, and each CA round), times killed
 MIN_STREAK = int(os.environ.get("MIN_STREAK", 3))
-CROSS_ROUNDS = bool(int(os.environ.get("CROSS_ROUNDS", 0)))  # 1 = let streaks carry over between rounds
+CROSS_ROUNDS = bool(int(os.environ.get("CROSS_ROUNDS", 0)))  # 1 = let streaks carry over rounds and deaths
 
-def scan(fname):
+
+class Streaks:
+    """Rail hits in a row without a miss, fed one rail shot at a time; the one set of streak rules for every scan.
+    split: a streak also ends when the round changes, or when the player died or respawned since their last rail
+    shot (any game type), so a streak never spans two lives or two rounds. Without it, only a miss ends a streak."""
+    def __init__(self, min_streak, split=True):
+        self.min, self.split, self.out, self.best = min_streak, split, [], 0
+        self.gs, self.rnd, self.cur, self.last = -1, 0, [], None
+
+    def close(self):
+        if len(self.cur) >= self.min:
+            c = self.cur
+            self.out.append({"gameState": self.gs, "hits": len(c), "startMs": c[0][0], "endMs": c[-1][0],
+                             "rounds": c[0][1] if c[0][1] == c[-1][1] else f"{c[0][1]}-{c[-1][1]}"})
+        self.best = max(self.best, len(self.cur)); self.cur = []
+
+    def gamestate(self, cs661):
+        self.close(); self.gs += 1; self.last = None
+        rm = re.search(r"\\round\\(\d+)", cs661 or ""); self.rnd = int(rm.group(1)) if rm else 0
+
+    def command(self, text):
+        m = re.match(r'cs 661 "(.*)"', text)
+        if m and "\\time\\" not in m.group(1):
+            rm = re.search(r"\\round\\(\d+)", m.group(1))
+            if rm: self.rnd = int(rm.group(1))
+
+    def shot(self, t, pers, hits):
+        """One rail shot by the player at time t; pers: their persistant stats then; hits: players it hit."""
+        life = (self.rnd, pers[PERS_SPAWNS], pers[PERS_DEATHS])
+        if self.split and self.last is not None and life != self.last: self.close()
+        self.last = life
+        if hits > 0: self.cur.append((t, self.rnd))
+        else: self.close()
+
+    def finish(self):
+        self.close(); return self.out
+
+
+def scan(fname, min_streak=None, split=None):
+    """(streaks, summary) for one demo (a name in DEMOS, or a full path)."""
     path = os.path.join(DEMOS, fname)
+    st = Streaks(MIN_STREAK if min_streak is None else min_streak, (not CROSS_ROUNDS) if split is None else split)
     streaks, summ = [], {"demo": fname, "shots": 0, "hits": 0, "imp_actual": 0, "imp_model": 0, "best": 0, "error": ""}
     try:
-        me = gsi = -1; prev = None; rnd = 0; in_round = False
-        cur = []  # current streak shots: (t, round)
+        me = -1; prev = None; rnd = 0
         acc = 0; last_rnd = None
-        def close():
-            nonlocal cur
-            if len(cur) >= MIN_STREAK:
-                streaks.append({"demo": fname, "gameState": gsi, "hits": len(cur), "startMs": cur[0][0], "endMs": cur[-1][0],
-                                "rounds": cur[0][1] if cur[0][1] == cur[-1][1] else f"{cur[0][1]}-{cur[-1][1]}"})
-            summ["best"] = max(summ["best"], len(cur)); cur = []
         for ev in read_demo(path):
             kind = ev[0]
             if kind == "gamestate":
-                close(); gsi += 1; me = ev[1]["clientNum"]; prev = None; acc = 0
-                rm = re.search(r"\\round\\(\d+)", ev[1]["cs"].get(661, "")); rnd = int(rm.group(1)) if rm else 0
+                st.gamestate(ev[1]["cs"].get(661, "")); me = ev[1]["clientNum"]; prev = None; acc = 0; rnd = st.rnd
             elif kind == "cmd":
-                m = re.match(r'cs 661 "(.*)"', ev[2])
-                if m and "\\time\\" not in m.group(1):
-                    rm = re.search(r"\\round\\(\d+)", m.group(1))
-                    if rm: rnd = int(rm.group(1))
+                st.command(ev[2]); rnd = st.rnd
             else:
                 t, ps = ev[1], ev[2]
                 if prev is not None and ps.get("clientNum") == me and prev.get("clientNum") == me:
                     if ps.get("weapon") == RAIL and ps["ammo"][RAIL] == prev["ammo"][RAIL] - 1:
-                        if rnd != last_rnd:  # QL resets its rail counter each round (verified vs Impressive counter)
-                            acc = 0
-                            if not CROSS_ROUNDS: close()
+                        if rnd != last_rnd: acc = 0     # QL resets its rail counter each round (verified vs Impressive counter)
                         last_rnd = rnd
                         nh = ps["pers"][PERS_HITS] - prev["pers"][PERS_HITS]
                         di = ps["pers"][PERS_IMP] - prev["pers"][PERS_IMP]
                         summ["shots"] += 1; summ["imp_actual"] += max(di, 0)
+                        st.shot(t, ps["pers"], nh)
                         if nh > 0:
-                            summ["hits"] += 1; cur.append((t, rnd))
+                            summ["hits"] += 1
                             acc += nh
                             while acc >= 2: acc -= 2; summ["imp_model"] += 1
-                        else:
-                            close(); acc = 0
+                        else: acc = 0
                 prev = ps
-        close()
+        streaks = [dict(demo=fname, **s) for s in st.finish()]
+        summ["best"] = st.best
     except Exception as e:
         summ["error"] = f"{type(e).__name__}: {e}"
     return streaks, summ

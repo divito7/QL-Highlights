@@ -8,7 +8,7 @@ HERE = os.path.dirname(os.path.abspath(__file__))
 sys.path.insert(0, HERE)
 import engine, render, demoindex, setup_tools, updates                 # noqa: E402
 
-VERSION = "0.10.7"
+VERSION = "0.10.8"
 FROZEN = getattr(sys, "frozen", False)                  # running as the packaged QL Highlights.exe
 RES = getattr(sys, "_MEIPASS", HERE)                    # read-only files that ship with the app (page, UDT.dll)
 CODE = os.environ.get("QLH_CODE") or RES                # the page comes from an installed code update when there is one
@@ -48,7 +48,7 @@ DEFAULTS = {
     "finders": {"kills": {"on": True}, "deaths": {"on": False}, "fragrun": {"on": True, "min": 3, "gap": 3},
                 "impressive": {"on": True, "min": 4}, "flick": {"on": False, "speed": 800, "angle": 40},
                 "midair": {"on": True, "distance": 300, "airms": 300}, "multirail": {"on": True, "min": 2},
-                "railstreak": {"on": False, "min": 5},
+                "railstreak": {"on": False, "min": 5, "split": True},
                 "lgkills": {"on": False, "min": 50, "shots": 10}, "railkills": {"on": False, "min": 1}},
     "lead": 5, "tail": 5, "handle": 2,
     "output_dir": os.path.join(os.path.expanduser("~"), "Videos", "Wolfcam", "highlights"),
@@ -620,6 +620,30 @@ class State:
                         "demo": demo if demo and os.path.isfile(os.path.join(d, demo)) else ""})
         return out
 
+    def delete_videos(self, names, with_demo):
+        """Moves videos (and their demo clips) to the Recycle Bin and forgets them. Only files in the video folder."""
+        d = os.path.realpath(self.settings["output_dir"])
+        if self.job.get("running") and self.job.get("kind") == "render":
+            return {"error": "A render is running. Delete videos when it has finished."}
+        by_file = {r["file"]: k for k, r in self.renders.items()}
+        paths, gone = [], []
+        for n in names:
+            p = os.path.realpath(os.path.join(d, n))
+            if os.path.dirname(p) != d or not p.lower().endswith(".mp4") or not os.path.isfile(p): continue
+            paths.append(p); gone.append(n)
+            k = by_file.get(n)
+            demo = self.renders.get(k, {}).get("demo", "") if k else ""
+            if with_demo and demo:
+                q = os.path.realpath(os.path.join(d, demo))
+                if q.startswith(os.path.join(d, "demo-clips") + os.sep) and os.path.isfile(q): paths.append(q)
+        if not paths: return {"error": "Nothing to delete."}
+        if not recycle(paths): return {"error": "Windows could not move the files to the Recycle Bin (is one open in a player?)."}
+        for n in gone:
+            if not os.path.exists(os.path.join(d, n)) and by_file.get(n): self.renders.pop(by_file[n], None)
+        self.save_renders()
+        self.log(f"Moved {len(gone)} video(s) to the Recycle Bin.")
+        return {"ok": True, "deleted": len(gone)}
+
     def check(self):
         s, out = self.settings, []
         for k, label in (("udt_dll", "UDT.dll"), ("wolfcam_exe", "WolfcamQL"), ("ffmpeg_exe", "FFmpeg")):
@@ -861,6 +885,8 @@ def handler(st, key, port):
                 return self._send(200, {"ok": True})
             if p == "/api/cancel":
                 st.cancel = True; return self._send(200, {"ok": True})
+            if p == "/api/videos/delete":
+                return self._send(200, st.delete_videos(list(body.get("files", []))[:500], bool(body.get("demo", True))))
             if p == "/api/open":
                 d = os.path.realpath(st.settings["output_dir"]); f = body.get("file", "")
                 target = os.path.realpath(os.path.join(d, f)) if f else d
@@ -870,6 +896,20 @@ def handler(st, key, port):
                 return self._send(200, {"ok": True})
             self._send(404, {"error": "not found"})
     return H
+
+
+def recycle(paths):
+    """Moves files to the Recycle Bin (so a mistake can be undone). True if Windows did it."""
+    import ctypes
+    from ctypes import wintypes
+    class OP(ctypes.Structure):
+        _fields_ = [("hwnd", wintypes.HWND), ("wFunc", ctypes.c_uint), ("pFrom", wintypes.LPCWSTR),
+                    ("pTo", wintypes.LPCWSTR), ("fFlags", ctypes.c_ushort), ("aborted", wintypes.BOOL),
+                    ("maps", ctypes.c_void_p), ("title", wintypes.LPCWSTR)]
+    FO_DELETE, FOF_ALLOWUNDO, FOF_NOCONFIRMATION, FOF_SILENT, FOF_NOERRORUI = 3, 0x40, 0x10, 0x4, 0x400
+    op = OP(None, FO_DELETE, "\0".join(paths) + "\0\0", None,
+            FOF_ALLOWUNDO | FOF_NOCONFIRMATION | FOF_SILENT | FOF_NOERRORUI, False, None, None)
+    return ctypes.windll.shell32.SHFileOperationW(ctypes.byref(op)) == 0 and not op.aborted
 
 
 def quit_app():
