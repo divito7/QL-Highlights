@@ -599,7 +599,8 @@
       <div class="help">With Wolf Whisperer, its WolfcamQL and its look are used; your WolfcamQL settings are put back after every render.</div>
       <div class="row" style="margin:14px 0 0"><button class="btn" id="rerunSetup">Run setup again</button>
         <span class="dim" style="font-size:13px">Finds your demos, SteamID and tools again, and can download WolfcamQL and FFmpeg.</span>
-        <button class="btn" id="quitBtn" style="margin-left:auto" title="Stops QL Highlights. Start it again from its shortcut.">Quit QL Highlights</button></div>
+        <button class="btn" id="checkUpd" style="margin-left:auto">Check for updates</button><span class="dim" id="updMsg" style="font-size:13px"></span>
+        <button class="btn" id="quitBtn" title="Stops QL Highlights. Start it again from its shortcut.">Quit QL Highlights</button></div>
     </div>
     <div class="row"><button class="main btn" id="saveBtn">Save settings</button> <span id="saved" class="ok"></span></div>
   </section>
@@ -1427,6 +1428,13 @@ $("wzNext").onclick = async () => {
 $("wzBack").onclick = () => { if (!wzBusy && wzStep) { wzStep--; wzDraw(); } };
 $("wzClose").onclick = () => { if (!wzBusy) $("wizard").classList.remove("on"); };
 $("rerunSetup").onclick = () => wizard();
+$("checkUpd").onclick = async () => {
+  $("updMsg").textContent = "Checking…";
+  const u = await checkUpdate(true);
+  $("updMsg").textContent = !u ? "Couldn't check." : u.source ? "Running from source: update with git." : u.error ? "Couldn't reach GitHub." :
+    u.available ? `Version ${u.available.version} is available.` : `You have the latest version (${u.current}).`;
+  if (u && u.available) updDialog();
+};
 $("quitBtn").onclick = async () => {
   if (!confirm("Quit QL Highlights? Anything running stops. Start it again from its shortcut.")) return;
   await api("/api/quit", {}); window.close(); document.body.innerHTML = '<p style="padding:40px;color:#9aa1ad;font:15px Segoe UI">QL Highlights has quit. You can close this tab.</p>';
@@ -1475,6 +1483,7 @@ function updDialog() {
 }
 $("updBtn").onclick = updDialog;
 setTimeout(() => checkUpdate(false), 4000);
+setInterval(() => checkUpdate(false), 3600 * 1000);       // the server asks GitHub at most once an hour
 
 async function poll() {
   try {

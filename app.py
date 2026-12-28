@@ -8,7 +8,7 @@ HERE = os.path.dirname(os.path.abspath(__file__))
 sys.path.insert(0, HERE)
 import engine, render, demoindex, setup_tools, updates                 # noqa: E402
 
-VERSION = "0.10.2"
+VERSION = "0.10.3"
 FROZEN = getattr(sys, "frozen", False)                  # running as the packaged QL Highlights.exe
 RES = getattr(sys, "_MEIPASS", HERE)                    # read-only files that ship with the app (page, UDT.dll)
 CODE = os.environ.get("QLH_CODE") or RES                # the page comes from an installed code update when there is one
@@ -572,7 +572,7 @@ class State:
     # ---------- updates (packaged app only) ----------
     def update_info(self, force=False):
         u = self.update
-        if RUNTIME and (force or time.time() - u["checked"] > 6 * 3600):
+        if RUNTIME and (force or time.time() - u["checked"] > 3600):
             u["checked"] = time.time()
             try: u["info"] = updates.check(VERSION, RUNTIME); u["error"] = ""
             except Exception as ex: u["error"] = str(ex)[:200]

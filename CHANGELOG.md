@@ -1,5 +1,8 @@
 # Changelog
 
+## 0.10.3
+- Settings → Check for updates. The app also looks for updates every hour while open (it used to be once every 6 hours).
+
 ## 0.10.2
 - Weapon accuracy now matches the game: a rail through two players, or a rocket splashing two, counts as one hit, as in Quake Live. Use "Refresh old games" on the Matches tab to re-count games already indexed (no full re-read).
 - Accuracy percentages drop the decimal like the in-game scoreboard (54.5% shows as 54%).
