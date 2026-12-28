@@ -76,6 +76,39 @@ def restore_cfg(wqd):
     os.remove(backup)
 
 
+def cut_demo(dll, src, gs, start, end, out_path):
+    """Cuts [start, end] ms (server time) of game state gs (0-based) of src into out_path. True if it worked."""
+    with engine._lock:
+        u = engine.udt(dll)
+        u.udtCreateContext.restype = C.c_void_p
+        ctx = C.c_void_p(u.udtCreateContext())
+        arr = (Cut * 1)(Cut(out_path.encode("utf-8"), None, int(start), int(end), int(gs), 0))
+        pa = ParseArg(OutputFolderPath=os.path.dirname(out_path).encode("utf-8"))
+        rc = u.udtCutDemoFileByTime(ctx, C.byref(pa), C.byref(CutByTimeArg(arr, None, 1, 0)), src.encode("utf-8"))
+        u.udtDestroyContext(ctx)
+    return rc == 0 and os.path.isfile(out_path)
+
+
+def watch(settings, src):
+    """Opens a demo in WolfcamQL to watch, with the user's own settings and look (nothing is overridden or recorded)."""
+    exe = settings.get("wolfcam_exe") or ""
+    if not os.path.isfile(exe): raise RuntimeError("WolfcamQL isn't set up. Add it in Settings → Tools, or run setup again.")
+    wq = os.path.dirname(exe); wqd = os.path.join(wq, "wolfcam-ql"); demos = os.path.join(wqd, "demos")
+    os.makedirs(demos, exist_ok=True)
+    for f in os.listdir(demos):                          # earlier copies, unless WolfcamQL still has one open
+        if f.startswith("qlh_watch"):
+            try: os.remove(os.path.join(demos, f))
+            except OSError: pass
+    name = f"qlh_watch_{int(time.time())}"
+    shutil.copy2(src, os.path.join(demos, name + os.path.splitext(src)[1]))
+    hook = os.path.join(wqd, "cgamepostinit.cfg")         # a render's leftover hook would record and quit
+    if os.path.exists(hook) and "hl_tmp" in open(hook, encoding="utf-8", errors="replace").read(): os.remove(hook)
+    pid = os.path.join(wqd, "wolfcamql.pid")
+    if os.path.exists(pid): os.remove(pid)
+    ww = ("+exec", "defaultwolfwhisperer.cfg") if os.path.isfile(os.path.join(wqd, "defaultwolfwhisperer.cfg")) else ()
+    subprocess.Popen([exe, "+set", "fs_homepath", wq, *ww, "+demo", name], cwd=wq)
+
+
 class Renderer:
     def __init__(self, settings, log):
         self.s, self.log = settings, log

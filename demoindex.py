@@ -176,6 +176,58 @@ def index_batch(dll, folder, files, me, tmp):
     return out
 
 
+# ------------------------------------------------------------------------------------------------ event log
+def events(dll, path, me, tmp):
+    """Chat, kills and CA rounds of one demo (the match you played in, else the longest), for the event log.
+    Times: t = server time in ms (what cuts use), c = seconds since the match started (negative in warm-up)."""
+    os.makedirs(tmp, exist_ok=True)
+    for f in os.listdir(tmp): os.remove(os.path.join(tmp, f))
+    pl = (0, 1, 2, 3, 4, 5)
+    with engine._lock:
+        u = engine.udt(dll)
+        plugins = (C.c_uint32 * len(pl))(*pl)
+        paths = (C.c_char_p * 1)(path.encode("utf-8")); errs = (C.c_int32 * 1)()
+        pa = _ParseArg(PlugIns=plugins, OutputFolderPath=tmp.encode("utf-8"), PlugInCount=len(pl), GameStateIndex=-1)
+        u.udtSaveDemoFilesAnalysisDataToJSON(C.byref(pa), C.byref(_MultiParseArg(paths, errs, 1, 1)), C.byref(_JSONArg(0, 0)))
+    jp = os.path.join(tmp, os.path.splitext(os.path.basename(path))[0] + ".json")
+    j = json.load(open(jp, encoding="utf-8", errors="replace"))
+    shutil.rmtree(tmp, ignore_errors=True)
+    rec = record(os.path.basename(path), j, me)
+    if rec.get("window"): gsn, t0, t1 = rec["window"]
+    else:
+        ms = sorted(j.get("matchStats") or [], key=lambda m: -m.get("duration", 0))
+        gsn, t0, t1 = (ms[0].get("gameStateIndex", 0) + 1, ms[0].get("startTime", 0), ms[0].get("endTime", 0)) if ms else (1, 0, 0)
+    hist = _slot_history(j).get(gsn, [])
+    starts = sorted(c["serverTime"] for c in j.get("rawCommands", []) if c["gameStateNumber"] == gsn
+                    and re.match(r'cs 661 "\\round\\\d+"', c["rawCommand"]))
+    rnd = lambda t: sum(1 for s in starts if s <= t) if starts else 0
+    clock = lambda t: round((t - t0) / 1000) if t0 else None
+    name = lambda slot, t, clean: (_slots_at(hist, t).get(slot, (None, ""))[1] or clean or "")
+    sid = lambda slot, t: _slots_at(hist, t).get(slot, (None,))[0]
+    kills = []
+    for o in j.get("obituaries", []):
+        if o["gameStateNumber"] != gsn or o["causeOfDeath"] == "team switch": continue
+        t, a, v = o["serverTime"], o["attackerClientNumber"], o["targetClientNumber"]
+        world = a < 0 or a >= 64 or a == v
+        asid, vsid = (None if world else sid(a, t)), sid(v, t)
+        kills.append({"t": t, "c": clock(t), "r": rnd(t), "a": "" if world else name(a, t, o.get("attackerCleanName")),
+                      "at": "" if world else o.get("attackerTeam", ""), "v": name(v, t, o.get("targetCleanName")),
+                      "vt": o.get("targetTeam", ""), "w": weapon_of(o["causeOfDeath"]), "how": o["causeOfDeath"],
+                      "me": "k" if asid == me and vsid != me else "d" if vsid == me else ""})
+    chat = [{"t": c["serverTime"], "c": clock(c["serverTime"]), "r": rnd(c["serverTime"]),
+             "n": name(c["clientNumber"], c["serverTime"], c.get("cleanPlayerName")) if 0 <= c.get("clientNumber", -1) < 64 else c.get("cleanPlayerName", ""),
+             "team": bool(c.get("teamChat")), "me": sid(c.get("clientNumber", -1), c["serverTime"]) == me, "msg": c.get("cleanMessage", "")}
+            for c in j.get("chat", []) if c["gameStateNumber"] == gsn]
+    rounds = []
+    for i, s in enumerate(starts):
+        e = starts[i + 1] if i + 1 < len(starts) else (t1 or s)
+        ks = [k for k in kills if s <= k["t"] < e]
+        rounds.append({"n": i + 1, "t": s, "te": e, "c": clock(s), "ce": clock(e), "kills": len(ks),
+                       "mine": sum(k["me"] == "k" for k in ks), "died": any(k["me"] == "d" for k in ks)})
+    return {"gs": gsn - 1, "start": t0, "end": t1, "kills": kills, "chat": chat, "rounds": rounds,
+            "first": min([k["t"] for k in kills] + [c["t"] for c in chat] + [t0 or 0]), "last": max([k["t"] for k in kills] + [t1 or 0])}
+
+
 # ------------------------------------------------------------------------------------------------ screenshots
 def shot_index(shots_dir):
     """{(type, map): sorted [(datetime, file)]} of QL's end-of-match screenshots."""

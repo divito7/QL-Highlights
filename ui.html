@@ -278,6 +278,22 @@
   .modal.on { display: flex; }
   .modal .box { background: var(--panel); border: 1px solid var(--line); border-radius: 12px; width: min(1100px, 100%); padding: 18px 22px; }
   .modal .shot { width: 100%; border-radius: 8px; display: block; background: #0b0c0e; }
+  #settings > .card > .card-head, #settings > .card > h2 { cursor: pointer; user-select: none; }
+  #settings > .card > .card-head h2::before, #settings > .card > h2::before { content: "▸"; display: inline-block; width: 16px; color: var(--dim); transition: transform .15s; }
+  #settings > .card.open > .card-head h2::before, #settings > .card.open > h2::before { transform: rotate(90deg); }
+  #settings > .card:not(.open) > :not(.card-head):not(h2) { display: none; }
+  #settings > .card:not(.open) { padding-bottom: 14px; }
+  #settings > .card:not(.open) > .card-head { margin-bottom: 0; }
+  #mtPD { min-width: 440px; right: auto; }
+  #settings > .card > h2 { margin-bottom: 0; } #settings > .card.open > h2 { margin-bottom: 14px; }
+  .setfoot { flex-wrap: wrap; gap: 10px; }
+  .evbox { max-height: min(56vh, 600px); overflow: auto; border: 1px solid var(--line); border-radius: 8px; }
+  .evbox table { width: 100%; } .evbox thead th { position: sticky; top: 0; background: var(--panel); z-index: 1; }
+  .evbox tr[data-t], .evbox tr[data-r] { cursor: pointer; } .evbox tr.sel td { background: #24303f; }
+  .evbox tr.died td { background: #2a1717; } .evbox td a { color: var(--accent); text-decoration: none; }
+  .tm.red { color: #ff7b72; } .tm.blue { color: #79b8ff; }
+  .clipbar { display: flex; align-items: center; gap: 10px; flex-wrap: wrap; margin-top: 12px; padding: 10px 12px; background: var(--panel2); border: 1px solid var(--line); border-radius: 8px; }
+  .clipbar .field { flex-direction: row; align-items: center; gap: 6px; margin: 0; }
   .mstrip { display: flex; gap: 8px; margin: 0 0 12px; }
   .mstrip > div { flex: 1; min-width: 0; background: var(--panel2); border: 1px solid var(--line); border-radius: 8px; padding: 6px 11px 7px; }
   .mstrip b { display: block; font-size: 18px; font-weight: 700; line-height: 1.2; font-variant-numeric: tabular-nums; white-space: nowrap; }
@@ -458,7 +474,9 @@
         <label class="field"><span class="lbl">Game type</span><select id="mtType"></select></label>
         <label class="field"><span class="lbl">Map</span><select id="mtMap"></select></label>
         <label class="field"><span class="lbl">Result</span><select id="mtRes"><option value="">All</option><option value="W">Wins</option><option value="L">Losses</option></select></label>
-        <label class="field pfilter" id="mtPWrap"><span class="lbl">Player</span><span class="chip" id="mtPlayer"></span></label>
+        <label class="field" id="mtPWrap" style="position:relative"><span class="lbl">Player</span>
+          <input type="text" id="mtPS" placeholder="Search any player…" autocomplete="off" style="width:200px"><span class="chip" id="mtPlayer" title="Show all players again"></span>
+          <div class="pdrop" id="mtPD"></div></label>
         <div class="mf-end"><span class="dim" id="mtInfo"></span><button class="btn" id="mtUse" title="Switch the Scan tab to Pick demos with exactly these games">Scan these games</button></div>
       </div>
     </div>
@@ -597,12 +615,12 @@
       <div class="field-row"><span class="lbl">WolfcamQL</span><input type="text" class="wide" id="wolfcam_exe"><button class="btn" data-browse="wolfcam_exe" data-filter="wolfcamql.exe|wolfcamql.exe|Programs|*.exe">Browse…</button></div>
       <div class="field-row"><span class="lbl">FFmpeg</span><input type="text" class="wide" id="ffmpeg_exe"><button class="btn" data-browse="ffmpeg_exe" data-filter="ffmpeg.exe|ffmpeg.exe|Programs|*.exe">Browse…</button></div>
       <div class="help">With Wolf Whisperer, its WolfcamQL and its look are used; your WolfcamQL settings are put back after every render.</div>
-      <div class="row" style="margin:14px 0 0"><button class="btn" id="rerunSetup">Run setup again</button>
-        <span class="dim" style="font-size:13px">Finds your demos, SteamID and tools again, and can download WolfcamQL and FFmpeg.</span>
-        <button class="btn" id="checkUpd" style="margin-left:auto">Check for updates</button><span class="dim" id="updMsg" style="font-size:13px"></span>
-        <button class="btn" id="quitBtn" title="Stops QL Highlights. Start it again from its shortcut.">Quit QL Highlights</button></div>
     </div>
-    <div class="row"><button class="main btn" id="saveBtn">Save settings</button> <span id="saved" class="ok"></span></div>
+    <div class="row setfoot"><button class="main btn" id="saveBtn">Save settings</button> <span id="saved" class="ok"></span>
+      <span class="dim" id="updMsg" style="font-size:13px;margin-left:auto"></span>
+      <button class="btn" id="rerunSetup" title="Finds your demos, SteamID and tools again, and can download WolfcamQL and FFmpeg">Run setup again</button>
+      <button class="btn" id="checkUpd">Check for updates</button>
+      <button class="btn" id="quitBtn" title="Stops QL Highlights. Start it again from its shortcut.">Quit QL Highlights</button></div>
   </section>
 </main>
 
@@ -899,7 +917,33 @@ function drawMtPills() {
   $("mtCustom").style.display = mtRange === "custom" ? "flex" : "none";
 }
 ["mtFrom", "mtTo", "mtType", "mtMap", "mtRes"].forEach(id => $(id).onchange = () => { mtPage = 1; mtFilter(); });
-$("mtPlayer").onclick = () => { mtPlayer = ""; mtPage = 1; mtFilter(); };
+$("mtPlayer").onclick = () => { mtPlayer = ""; mtPage = 1; mtFilter(); setTimeout(() => $("mtPS").focus(), 0); };
+let mtPHits = [], mtPHl = 0;
+function mtPSearch() {
+  const q = $("mtPS").value.trim().toLowerCase(), d = $("mtPD");
+  if (!q) { d.classList.remove("on"); mtPHits = []; return; }
+  const by = {};
+  for (const [sid, p] of Object.entries(MT.people || {})) {
+    const c = canon(sid), hay = [pName(c), ...(p.aliases || []), sid].join(" ").toLowerCase();
+    if (hay.includes(q)) by[c] = (by[c] || 0) + (p.games || 0);
+  }
+  mtPHits = Object.entries(by).sort((a, b) => b[1] - a[1]).slice(0, 12); mtPHl = 0;
+  d.innerHTML = mtPHits.length ? mtPHits.map(([c, g], i) => `<div class="opt ${i === mtPHl ? "hl" : ""}" data-i="${i}"><b>${esc(pName(c))}</b>
+      <span class="dim" style="flex:1;min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap">${esc(pAliases(c))}</span><span class="dim">${fmtN(g)} games</span></div>`).join("")
+    : '<div class="opt dim">Nobody by that name in your indexed games.</div>';
+  d.classList.add("on");
+  d.querySelectorAll("[data-i]").forEach(el => el.onmousedown = ev => { ev.preventDefault(); mtPPick(+el.dataset.i); });
+}
+function mtPPick(i) { const h = mtPHits[i]; if (!h) return; mtPlayer = h[0]; $("mtPS").value = ""; $("mtPD").classList.remove("on"); mtPage = 1; mtFilter(); }
+$("mtPS").oninput = mtPSearch;
+$("mtPS").onblur = () => setTimeout(() => $("mtPD").classList.remove("on"), 150);
+$("mtPS").onkeydown = ev => {
+  if (ev.key === "ArrowDown" || ev.key === "ArrowUp") { ev.preventDefault(); if (!mtPHits.length) return;
+    mtPHl = (mtPHl + (ev.key === "ArrowDown" ? 1 : mtPHits.length - 1)) % mtPHits.length;
+    $("mtPD").querySelectorAll("[data-i]").forEach(el => el.classList.toggle("hl", +el.dataset.i === mtPHl)); }
+  else if (ev.key === "Enter") { ev.preventDefault(); mtPPick(mtPHl); }
+  else if (ev.key === "Escape") { $("mtPS").value = ""; $("mtPD").classList.remove("on"); }
+};
 $("mtIndex").onclick = async () => { const r = await api("/api/index", {}); if (!r.ok) alert("Something is already running."); };
 
 function mtFilter() {
@@ -911,14 +955,16 @@ function mtFilter() {
   $("mtMap").innerHTML = '<option value="">All maps</option>' + maps.map(x => `<option ${x === keepM ? "selected" : ""}>${esc(x)}</option>`).join("");
   const map = $("mtMap").value;
   MTF = inRange.filter(m => (!map || m.map === map) && (!res || m.result === res)
-    && (!mtPlayer || [...Object.keys(m.killed || {}), ...Object.keys(m.killedBy || {})].some(s => canon(s) === mtPlayer)));
+    && (!mtPlayer || (m.ps ? m.ps.some(i => canon(MT.pids[i]) === mtPlayer)
+                           : [...Object.keys(m.killed || {}), ...Object.keys(m.killedBy || {})].some(s => canon(s) === mtPlayer))));
   MTF.sort((x, y) => x.when < y.when ? -1 : 1);
   const all = MT.indexed + MT.unindexed;
   $("mtIdx").innerHTML = (MT.unindexed ? `<b>${fmtN(MT.indexed)}</b> of ${fmtN(all)} demos indexed` : `All ${fmtN(all)} demos indexed`)
     + (MT.stale ? ` · <span title="Games read by an older version: player names (e.g. 'Wai Chang' shown as 'Chang') or weapon accuracy counted the old way. A quick re-read fixes them.">${fmtN(MT.stale)} need a quick refresh</span>` : "");
   $("mtIndex").style.display = MT.unindexed || MT.stale ? "" : "none";
   $("mtIndex").textContent = MT.unindexed ? "Index new demos" : "Refresh old games";
-  $("mtPWrap").style.display = mtPlayer ? "flex" : "none";
+  $("mtPS").style.display = mtPlayer ? "none" : "";
+  $("mtPlayer").style.display = mtPlayer ? "" : "none";
   $("mtPlayer").innerHTML = mtPlayer ? `${esc(pName(mtPlayer))} &nbsp;✕` : "";
   $("mtInfo").textContent = `${MTF.length} game${MTF.length === 1 ? "" : "s"}`;
   const none = !MT.indexed ? "No demos indexed yet. Press <b>Index new demos</b> to read the match stats from every demo (about a tenth of a second each, plus a moment for weapon accuracy)."
@@ -1205,6 +1251,101 @@ $("mtUse").onclick = async () => {
   await save(); drawRange(); countDemos(); tab("scan");
 };
 
+// ---- one game: event log, watching and cutting your own demo clip
+let EV = null, evTab = "kills", evMine = false, CLIP = null;
+const clk = c => c == null ? "" : `${c < 0 ? "-" : ""}${Math.floor(Math.abs(c) / 60)}:${String(Math.abs(c) % 60).padStart(2, "0")}`;
+const unclk = s => { s = (s || "").trim(); if (!s) return null; const neg = s.startsWith("-"), p = s.replace("-", "").split(":").map(Number);
+  if (p.some(isNaN)) return null; const v = p.length > 1 ? p[0] * 60 + p[1] : p[0]; return neg ? -v : v; };
+async function demoAct(url, body, msg) {
+  $("mdMsg").textContent = msg;
+  const r = await api(url, body).catch(e => ({error: String(e)}));
+  if (r.error) { $("mdMsg").textContent = ""; return alert(r.error); }
+  $("mdMsg").innerHTML = r.file ? `Saved <b>${esc(r.file.split("/").pop())}</b> · <a href="#" id="mdShow">show in folder</a>` : "Opened in WolfcamQL.";
+  if (r.file) $("mdShow").onclick = ev => { ev.preventDefault(); api("/api/open", {file: r.file}); };
+}
+async function toggleLog(file) {
+  const show = $("mdLog").style.display === "none";
+  $("mdMain").style.display = show ? "none" : ""; $("mdLog").style.display = show ? "" : "none";
+  $("mdLogBtn").textContent = show ? "Back to summary" : "Event log";
+  if (!show) return;
+  if (!EV || EV.file !== file) {
+    $("mdLog").innerHTML = '<div class="dim" style="padding:30px 0">Reading the demo…</div>';
+    const e = await api("/api/events?f=" + encodeURIComponent(file));
+    if (e.error) { $("mdLog").innerHTML = `<div class="dim" style="padding:30px 0">${esc(e.error)}</div>`; return; }
+    EV = Object.assign(e, {file}); CLIP = null;
+  }
+  drawLog();
+}
+function setClip(t0, t1) {
+  CLIP = {t0: Math.max(EV.first - 3000, Math.round(t0)), t1: Math.round(t1)};
+  $("clFrom").value = clk(Math.round((CLIP.t0 - EV.start) / 1000)); $("clTo").value = clk(Math.round((CLIP.t1 - EV.start) / 1000));
+  $("clR0").value = $("clR1").value = "";
+}
+function clipFromInputs() {
+  const r0 = +$("clR0").value, r1 = +$("clR1").value || r0;
+  if (r0 && EV.rounds.length) {
+    const a = EV.rounds[r0 - 1], b = EV.rounds[Math.min(r1, EV.rounds.length) - 1];
+    if (!a || !b || r1 < r0) return null;
+    return {t0: a.t - 2000, t1: b.te + 1000};
+  }
+  const f = unclk($("clFrom").value), to = unclk($("clTo").value);
+  if (f == null || to == null) return CLIP;
+  return {t0: EV.start + f * 1000, t1: EV.start + to * 1000};
+}
+function drawLog() {
+  const e = EV, kills = e.kills.filter(k => !evMine || k.me), R = e.rounds.length;
+  const who = (n, team) => `<span class="tm ${esc(team || "")}">${esc(n || "")}</span>`;
+  const rows = {
+    kills: `<table><thead><tr><th class="num">Time</th>${R ? '<th class="num">Rnd</th>' : ""}<th>Killer</th><th>Weapon</th><th>Victim</th><th></th></tr></thead><tbody>${
+      kills.map((k, i) => `<tr class="${k.me === "k" ? "me" : k.me === "d" ? "died" : ""}" data-t="${k.t}" title="Click to make this the clip">
+        <td class="num">${clk(k.c)}</td>${R ? `<td class="num">${k.r || ""}</td>` : ""}<td>${k.a ? who(k.a, k.at) : '<span class="dim">world</span>'}</td>
+        <td><span class="legend"><span>${WCOL[k.w] ? `<i class="sw" style="background:${WCOL[k.w]}"></i>` : ""}${esc(k.w === "Other" ? k.how : k.w)}</span></span></td>
+        <td>${who(k.v, k.vt)}</td><td class="num"><a href="#" data-watch="${k.t}" title="Watch from 5 s before to 5 s after">watch</a></td></tr>`).join("")
+      || '<tr><td colspan="6" class="dim">No kills.</td></tr>'}</tbody></table>`,
+    chat: `<table><thead><tr><th class="num">Time</th>${R ? '<th class="num">Rnd</th>' : ""}<th>Player</th><th>Message</th></tr></thead><tbody>${
+      e.chat.map(c => `<tr class="${c.me ? "me" : ""}" data-t="${c.t}"><td class="num">${clk(c.c)}</td>${R ? `<td class="num">${c.r || ""}</td>` : ""}
+        <td style="white-space:nowrap">${esc(c.n)}${c.team ? ' <span class="dim">(team)</span>' : ""}</td><td>${esc(c.msg)}</td></tr>`).join("")
+      || '<tr><td colspan="4" class="dim">Nobody said anything.</td></tr>'}</tbody></table>`,
+    rounds: `<table><thead><tr><th class="num">Round</th><th class="num">Start</th><th class="num">End</th><th class="num">Length</th><th class="num">Kills</th><th class="num">Yours</th><th>You</th><th></th></tr></thead><tbody>${
+      e.rounds.map(r => `<tr data-r="${r.n}" title="Click to make this round the clip"><td class="num">${r.n}</td><td class="num">${clk(r.c)}</td><td class="num">${clk(r.ce)}</td>
+        <td class="num">${clk(r.ce - r.c)}</td><td class="num">${r.kills}</td><td class="num">${r.mine || ""}</td><td>${r.died ? '<span class="dim">died</span>' : "survived"}</td>
+        <td class="num"><a href="#" data-wr="${r.n}">watch</a></td></tr>`).join("")}</tbody></table>`,
+  };
+  const tabs = [["kills", `Kills <span class="dim">${e.kills.length}</span>`], ["chat", `Chat <span class="dim">${e.chat.length}</span>`], ...(R ? [["rounds", `Rounds <span class="dim">${R}</span>`]] : [])];
+  if (!R && evTab === "rounds") evTab = "kills";
+  $("mdLog").innerHTML = `<div class="row" style="gap:6px;margin:0 0 8px">${tabs.map(([k, l]) => `<button class="btn ${k === evTab ? "on" : ""}" data-tab="${k}">${l}</button>`).join("")}
+      ${evTab === "kills" ? `<label style="margin-left:12px"><input type="checkbox" id="evMine" ${evMine ? "checked" : ""}> Only my kills and deaths</label>` : ""}
+      <span class="dim" style="margin-left:auto;font-size:13px">Times are game time; minus means warm-up. Click a row to make it the clip.</span></div>
+    <div class="evbox">${rows[evTab]}</div>
+    <div class="clipbar"><b>Your own clip</b>
+      <label class="field"><span class="lbl">From</span><input type="text" id="clFrom" placeholder="m:ss" style="width:72px"></label>
+      <label class="field"><span class="lbl">To</span><input type="text" id="clTo" placeholder="m:ss" style="width:72px"></label>
+      ${R ? `<span class="dim">or rounds</span><input id="clR0" type="number" min="1" max="${R}" style="width:62px"><span class="dim">to</span><input id="clR1" type="number" min="1" max="${R}" style="width:62px">` : '<input id="clR0" type="hidden"><input id="clR1" type="hidden">'}
+      <span style="margin-left:auto"></span>
+      <button class="btn" id="clWatch" title="Open just this part in WolfcamQL">Watch part</button>
+      <button class="btn" id="clSave" title="Save this part as its own demo in the demo-clips folder, ready for Wolf Whisperer">Save demo clip</button>
+      <button class="btn" id="clSaveOpen">Save &amp; open</button></div>`;
+  $("mdLog").querySelectorAll("[data-tab]").forEach(b => b.onclick = () => { evTab = b.dataset.tab; drawLog(); });
+  if ($("evMine")) $("evMine").onchange = ev => { evMine = ev.target.checked; drawLog(); };
+  if (CLIP) setClip(CLIP.t0, CLIP.t1);
+  $("mdLog").querySelectorAll("tr[data-t]").forEach(tr => tr.onclick = () => { setClip(+tr.dataset.t - 5000, +tr.dataset.t + 3000);
+    $("mdLog").querySelectorAll("tr.sel").forEach(x => x.classList.remove("sel")); tr.classList.add("sel"); });
+  $("mdLog").querySelectorAll("tr[data-r]").forEach(tr => tr.onclick = () => { const r = EV.rounds[+tr.dataset.r - 1]; setClip(r.t - 2000, r.te + 1000);
+    $("clR0").value = $("clR1").value = r.n; $("mdLog").querySelectorAll("tr.sel").forEach(x => x.classList.remove("sel")); tr.classList.add("sel"); });
+  $("mdLog").querySelectorAll("[data-watch]").forEach(a => a.onclick = ev => { ev.preventDefault(); ev.stopPropagation(); const t = +a.dataset.watch;
+    demoAct("/api/watch", {f: EV.file, gs: EV.gs, t0: Math.max(EV.first - 3000, t - 5000), t1: t + 5000}, "Cutting and opening WolfcamQL…"); });
+  $("mdLog").querySelectorAll("[data-wr]").forEach(a => a.onclick = ev => { ev.preventDefault(); ev.stopPropagation(); const r = EV.rounds[+a.dataset.wr - 1];
+    demoAct("/api/watch", {f: EV.file, gs: EV.gs, t0: r.t - 2000, t1: r.te + 1000}, "Cutting and opening WolfcamQL…"); });
+  ["clFrom", "clTo"].forEach(id => $(id).oninput = () => { CLIP = null; $("clR0").value = $("clR1").value = ""; });
+  ["clR0", "clR1"].forEach(id => $(id).oninput = () => { const c = clipFromInputs(); if (c) { CLIP = c;
+    $("clFrom").value = clk(Math.round((c.t0 - EV.start) / 1000)); $("clTo").value = clk(Math.round((c.t1 - EV.start) / 1000)); } });
+  const go = (url, extra, msg) => { const c = clipFromInputs(); if (!c) return alert("Enter a From and To time (like 4:30), or pick rounds.");
+    demoAct(url, Object.assign({f: EV.file, gs: EV.gs, t0: c.t0, t1: c.t1}, extra), msg); };
+  $("clWatch").onclick = () => go("/api/watch", {}, "Cutting and opening WolfcamQL…");
+  $("clSave").onclick = () => go("/api/democlip", {}, "Saving…");
+  $("clSaveOpen").onclick = () => go("/api/democlip", {open: true}, "Saving and opening WolfcamQL…");
+}
+
 // ---- one game
 async function openMatch(file) {
   const r = await api("/api/match?f=" + encodeURIComponent(file)), m = MT.list.find(x => x.file === file) || {};
@@ -1226,16 +1367,24 @@ async function openMatch(file) {
     <div class="mstrip">${[[me.score, "score"], [`${me.kills} <small>/ ${me.deaths}</small>`, "kills / deaths"], [`${me.acc}%`, "accuracy"], [fmtN(me.dmg), "damage"],
       [me.imp, "impressives"], [me.exc, "excellents"], ...(r.type === "CA" ? [[`${r.fb} <small>/ ${r.fd}</small>`, "first blood / death"]] : [])]
       .map(([b, s]) => `<div><b>${b}</b><span>${s}</span></div>`).join("")}</div>
-    <div class="mtop" style="${m.shot ? "" : "grid-template-columns:1fr"}">
+    <div id="mdMain"><div class="mtop" style="${m.shot ? "" : "grid-template-columns:1fr"}">
       ${m.shot ? `<img class="shot" src="${shotUrl(m.shot, "pop")}" alt="End-of-match scoreboard" title="Click for the full screenshot" style="cursor:zoom-in" onclick="showShot('${esc(m.shot)}')">` : ""}
       <div><div class="h3">Weapons</div>${wrows ? `<table><thead><tr><th>Weapon</th><th class="num">Hits / shots</th><th class="num">Accuracy</th><th class="num">Frags</th></tr></thead><tbody>${wrows}</tbody></table>`
         : '<div class="dim">No per-weapon numbers for this game.</div>'}
         <div class="h3">You killed</div><div>${list(r.killed)}</div><div class="h3">Killed you</div><div>${list(r.killedBy)}</div></div>
     </div>
-    <div class="cols">${board}</div>
-    <div class="row" style="margin-top:16px"><span class="dim">${esc(r.file)}</span><button class="btn" id="mdScan" style="margin-left:auto">Scan this game</button></div>`;
+    <div class="cols">${board}</div></div>
+    <div id="mdLog" style="display:none"></div>
+    <div class="row" style="margin-top:16px;gap:8px"><span class="dim" style="min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap">${esc(r.file)}</span>
+      <span class="dim" id="mdMsg" style="margin-left:auto;font-size:13px"></span>
+      <button class="btn" id="mdLogBtn" title="Kills, chat and rounds from the demo, and cutting your own clip">Event log</button>
+      <button class="btn" id="mdWatch" title="Open the whole game in WolfcamQL to watch it">Watch demo</button>
+      <button class="btn" id="mdScan">Scan this game</button></div>`;
   $("mtModal").classList.add("on");
   $("mdClose").onclick = () => $("mtModal").classList.remove("on");
+  EV = EV && EV.file === r.file ? EV : null;
+  $("mdLogBtn").onclick = () => toggleLog(r.file);
+  $("mdWatch").onclick = () => demoAct("/api/watch", {f: r.file}, "Opening WolfcamQL…");
   $("mdScan").onclick = async () => { PICKED = new Set([r.file]); MODE = "pick"; DEMOS = null; await save(); drawRange(); countDemos(); $("mtModal").classList.remove("on"); tab("scan"); };
 }
 $("mtModal").onclick = ev => { if (ev.target.id === "mtModal") $("mtModal").classList.remove("on"); };
@@ -1428,6 +1577,15 @@ $("wzNext").onclick = async () => {
 $("wzBack").onclick = () => { if (!wzBusy && wzStep) { wzStep--; wzDraw(); } };
 $("wzClose").onclick = () => { if (!wzBusy) $("wizard").classList.remove("on"); };
 $("rerunSetup").onclick = () => wizard();
+(() => {      // Settings sections fold; the open ones are remembered
+  const open = new Set(JSON.parse(localStorage.setOpen || "[]"));
+  document.querySelectorAll("#settings > .card").forEach(c => {
+    const head = c.querySelector(":scope > .card-head, :scope > h2"), key = head.textContent.trim().split("\n")[0].slice(0, 20);
+    c.classList.toggle("open", open.has(key));
+    head.onclick = ev => { if (ev.target.closest("button, input, select, a")) return;
+      c.classList.toggle("open"); c.classList.contains("open") ? open.add(key) : open.delete(key); localStorage.setOpen = JSON.stringify([...open]); };
+  });
+})();
 $("checkUpd").onclick = async () => {
   $("updMsg").textContent = "Checking…";
   const u = await checkUpdate(true);

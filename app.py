@@ -8,7 +8,7 @@ HERE = os.path.dirname(os.path.abspath(__file__))
 sys.path.insert(0, HERE)
 import engine, render, demoindex, setup_tools, updates                 # noqa: E402
 
-VERSION = "0.10.3"
+VERSION = "0.10.4"
 FROZEN = getattr(sys, "frozen", False)                  # running as the packaged QL Highlights.exe
 RES = getattr(sys, "_MEIPASS", HERE)                    # read-only files that ship with the app (page, UDT.dll)
 CODE = os.environ.get("QLH_CODE") or RES                # the page comes from an installed code update when there is one
@@ -152,6 +152,21 @@ class State:
         out = {"players": self.active_players("kills")}
         if self.settings["finders"].get("deaths", {}).get("on"): out["death_players"] = self.active_players("deaths")
         return out
+
+    def only_with_players(self, files, cfg):
+        """When the only finders on are Kills on players / Deaths from players, a demo without any of those players
+        can't have a moment: skip it if the demo index says so. Demos not indexed yet are still scanned."""
+        on = {k for k, v in self.settings["finders"].items() if v.get("on")}
+        if not on or not on <= {"kills", "deaths"}: return files
+        want = {p["steamid"] for p in (cfg.get("players", []) if "kills" in on else []) + (cfg.get("death_players", []) if "deaths" in on else [])}
+        if not want: return files
+        idx = self.dindex()["demos"]; keep = []
+        for f in files:
+            try: r = idx.get(self.demo_key(f))
+            except OSError: continue
+            if r is None or any(pl.get("sid") in want for pl in r.get("players") or []): keep.append(f)
+        self.log(f"Only demos with the picked players: {len(keep)} of {len(files)} in the range")
+        return keep
 
     def snapshot(self):
         """The settings that decide what a scan finds."""
@@ -352,6 +367,46 @@ class State:
                                 f"about {rate * (len(keys) - i - len(part)) / 60:.0f} min left")
             if (i // B) % 5 == 4: self.save_dindex()
 
+    def demo_path(self, f):
+        f = os.path.basename(f or "")
+        p = os.path.join(self.settings["demo_dir"], f)
+        if not f.lower().endswith((".dm_91", ".dm_90", ".dm_73")) or not os.path.isfile(p): raise RuntimeError("Demo not found.")
+        return p
+
+    def events(self, f):
+        """Event log of one demo (kept for the last few opened)."""
+        p = self.demo_path(f); key = self.demo_key(os.path.basename(p))
+        cache = self.__dict__.setdefault("_events", {})
+        if key not in cache:
+            if len(cache) >= 6: cache.pop(next(iter(cache)))
+            cache[key] = demoindex.events(self.settings["udt_dll"], p, self.settings["me"], os.path.join(DATA, "work", "events"))
+        return cache[key]
+
+    def demo_action(self, save, b):
+        """Watch a whole demo or a part of it in WolfcamQL, or save a part as its own demo in demo-clips."""
+        if self.job["running"] and self.job["kind"] == "render": raise RuntimeError("WolfcamQL is busy rendering. Try again when it's done.")
+        p = self.demo_path(b.get("f"))
+        t0, t1 = b.get("t0"), b.get("t1")
+        if t0 is None:
+            if save: raise RuntimeError("Choose a part of the game first.")
+            render.watch(self.settings, p); return {"ok": True}
+        t0, t1, gs = int(t0), int(t1), int(b.get("gs", 0))
+        if t1 - t0 < 1000: raise RuntimeError("The end has to be at least a second after the start.")
+        if t1 - t0 > 30 * 60 * 1000: raise RuntimeError("That's over 30 minutes; pick a shorter part.")
+        if save:
+            ev = self.events(b["f"]); st_ = ev.get("start") or t0
+            base = re.sub(r"[^A-Za-z0-9_.()-]+", "-", os.path.splitext(os.path.basename(p))[0])
+            name = f"{base}_{_clock((t0 - st_) // 1000)}-{_clock((t1 - st_) // 1000)}.dm_91"
+            out = os.path.join(self.settings["output_dir"], "demo-clips", name)
+            os.makedirs(os.path.dirname(out), exist_ok=True)
+        else:
+            out = os.path.join(DATA, "work", "watch", "qlh_part.dm_91")
+            os.makedirs(os.path.dirname(out), exist_ok=True)
+            if os.path.exists(out): os.remove(out)
+        if not render.cut_demo(self.settings["udt_dll"], p, gs, t0, t1, out): raise RuntimeError("UDT couldn't cut that part of the demo.")
+        if not save or b.get("open"): render.watch(self.settings, out)
+        return {"ok": True, "file": "demo-clips/" + os.path.basename(out) if save else ""}
+
     def save_dindex(self):
         tmpf = DINDEX + ".part"
         json.dump(self.dindex(), open(tmpf, "w", encoding="utf-8"), separators=(",", ":"))
@@ -370,6 +425,7 @@ class State:
         cached = getattr(self, "_mcache", None)
         if cached and cached["version"] == v: return cached
         idx = self.dindex()["demos"]; shots = self.shots(); out, names, missing, seen, stale = [], {}, 0, {}, 0
+        pid = {}             # SteamID -> number: each game lists who was in it as numbers into "pids" (small to send)
         for f in self.all_demos():
             r = idx.get(self.demo_key(f))
             if r is None: missing += 1; continue
@@ -378,6 +434,7 @@ class State:
             row = {k: r[k] for k in ("file", "when", "date", "map", "type", "dur", "result", "played", "me", "fb", "fd", "rounds",
                                      "fragsW", "deathsW", "wacc", "killed", "killedBy", "forfeit") if k in r}
             row["shot"] = demoindex.shot_for(f, shots)
+            row["ps"] = [pid.setdefault(pl["sid"], len(pid)) for pl in r.get("players") or [] if pl.get("sid") and pl["sid"] != self.settings["me"]]
             out.append(row)
             for sid, n in (r.get("names") or {}).items():
                 c = names.setdefault(sid, {}); c[n] = c.get(n, 0) + 1
@@ -386,7 +443,7 @@ class State:
                     seen[pl["sid"]] = seen.get(pl["sid"], 0) + 1
                     if pl.get("name"): c = names.setdefault(pl["sid"], {}); c[pl["name"]] = c.get(pl["name"], 0) + 1
         people = {sid: {"name": max(c, key=c.get), "aliases": sorted(c, key=lambda k: -c[k])[:8], "games": seen.get(sid, 0)} for sid, c in names.items()}
-        self._mcache = {"list": out, "people": people, "unindexed": missing, "stale": stale, "indexed": len(self.all_demos()) - missing, "version": v}
+        self._mcache = {"list": out, "people": people, "pids": list(pid), "unindexed": missing, "stale": stale, "indexed": len(self.all_demos()) - missing, "version": v}
         return self._mcache
 
     SHOT_SIZES = {"thumb": 320, "pop": 1400}
@@ -455,6 +512,7 @@ class State:
         try: cache = json.load(open(cpath, encoding="utf-8"))
         except (OSError, ValueError): cache = {}
         files = self.demo_files()
+        files = self.only_with_players(files, cfg)
         key = lambda f: "%s|%d|%d" % (os.path.join(folder, f), os.path.getsize(os.path.join(folder, f)),
                                       int(os.path.getmtime(os.path.join(folder, f))))
         todo = [f for f in files if key(f) not in cache]
@@ -621,6 +679,10 @@ class State:
         self.log(self.job["text"])
 
 
+def _clock(c):
+    return f"{'-' if c < 0 else ''}{abs(c) // 60}m{abs(c) % 60:02d}s"
+
+
 def weaponstats_v():
     import weaponstats
     return weaponstats.ACC_V
@@ -717,6 +779,9 @@ def handler(st, key, port):
                 try: r = st.dindex()["demos"].get(st.demo_key(os.path.basename(f)))
                 except OSError: r = None
                 return self._send(200, r or {"error": "Not indexed."})
+            if u.path == "/api/events":
+                try: return self._send(200, st.events(parse_qs(u.query).get("f", [""])[0]))
+                except Exception as ex: return self._send(200, {"error": f"Couldn't read this demo: {ex}"})
             if u.path == "/api/demos":
                 try: return self._send(200, {"list": st.demo_list()})
                 except OSError as ex: return self._send(200, {"list": [], "error": str(ex)})
@@ -764,6 +829,9 @@ def handler(st, key, port):
                 return self._send(200, {"ok": st.start("index", st.index_demos)})
             if p == "/api/scan":
                 return self._send(200, {"ok": st.start("scan", st.scan)})
+            if p in ("/api/watch", "/api/democlip"):
+                try: return self._send(200, st.demo_action(p == "/api/democlip", body))
+                except Exception as ex: return self._send(200, {"error": str(ex)})
             if p == "/api/render":
                 ids = [i for i in body.get("ids", []) if isinstance(i, str)]
                 if not ids: return self._send(400, {"error": "Pick some moments first."})

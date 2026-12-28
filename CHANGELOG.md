@@ -1,5 +1,12 @@
 # Changelog
 
+## 0.10.4
+- Matches: search any player from your indexed games (names, old names or SteamID) and see every game they were in.
+- Game details: **Event log** with Kills, Chat and Rounds tabs; **Watch demo** opens the game in WolfcamQL with your own settings.
+- Cut your own demo clip by game time (From / To) or by rounds, from the event log: watch just that part, or save it to the demo-clips folder for Wolf Whisperer.
+- Scans that only look for Kills on players / Deaths from players now read only the demos those players are in.
+- Settings: sections fold open and closed; Save, Run setup again, Check for updates and Quit sit together at the bottom.
+
 ## 0.10.3
 - Settings → Check for updates. The app also looks for updates every hour while open (it used to be once every 6 hours).
 
