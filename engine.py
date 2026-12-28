@@ -335,14 +335,41 @@ def stop_pool():
     except Exception: pass
 
 
+def _udt_part(dll, paths, cfg, needs_parse):
+    """The UDT half of a scan for some demos: (kill feed records, pattern hits), keyed by index into paths."""
+    with _lock:
+        u = udt(dll)
+        return (_parse(u, paths) if needs_parse else {}), _patterns(u, paths, cfg)
+
+
+def split(items, n):
+    """items in n nearly equal consecutive slices, as (offset, slice)."""
+    n = max(1, min(n, len(items))); k, out, o = len(items) / n, [], 0
+    for j in range(n):
+        e = round((j + 1) * k); out.append((o, items[o:e])); o = e
+    return [x for x in out if x[1]]
+
+
+def parallel_udt(fn, items, min_each=4):
+    """Runs fn(slice) for slices of items in the worker processes, each with its own UDT (UDT 1.3.1 can't use
+    threads when called from Python, but separate processes are fine). Falls back to this process if a worker
+    dies, e.g. UDT crashing on a broken demo. Returns [(offset, result)]."""
+    parts = split(items, min(workers(), len(items) // min_each or 1))
+    if len(parts) > 1:
+        try: return list(zip([o for o, _ in parts], _pool().map(fn, [p for _, p in parts])))
+        except Exception:
+            stop_pool()
+    return [(o, fn(p)) for o, p in parts]
+
+
 def scan_batch(dll, folder, files, cfg):
     """{file: [moments]} for a batch of demo file names in one folder."""
     paths = [os.path.join(folder, f) for f in files]
     needs_parse = any(cfg[k]["on"] for k in FINDERS)   # the kill feed gives every moment its weapon + opponents
-    with _lock:
-        u = udt(dll)
-        recs = _parse(u, paths) if needs_parse else {}
-        pats = _patterns(u, paths, cfg)
+    from functools import partial
+    recs, pats = {}, {}
+    for o, (r, p) in parallel_udt(partial(_udt_part, dll, cfg=cfg, needs_parse=needs_parse), paths):
+        recs.update({o + i: v for i, v in r.items()}); pats.update({o + i: v for i, v in p.items()})
     # weapon stats: only demos with an LG or rail kill of yours, decoded in parallel
     ws, tls = {}, {i: _timeline(r) for i, r in recs.items()}
     if any(cfg[k]["on"] for k in WEAPON_FINDERS):

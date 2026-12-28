@@ -107,7 +107,50 @@ def watch(settings, src):
     if os.path.exists(pid): os.remove(pid)
     ww = ("+exec", "defaultwolfwhisperer.cfg") if os.path.isfile(os.path.join(wqd, "defaultwolfwhisperer.cfg")) else ()
     # nextdemo runs when the demo ends: quit, so the window closes by itself (a temporary setting, never saved)
-    subprocess.Popen([exe, "+set", "fs_homepath", wq, *ww, "+set", "nextdemo", "quit", "+demo", name], cwd=wq)
+    p = subprocess.Popen([exe, "+set", "fs_homepath", wq, *ww, "+set", "nextdemo", "quit", "+demo", name], cwd=wq)
+    import threading
+    threading.Thread(target=bring_to_front, args=(p,), daemon=True).start()
+
+
+def bring_to_front(proc, seconds=40):
+    """Windows won't let a background program put a new window in front, so WolfcamQL can open behind the app or
+    minimized. Watch for its window and restore it to the front, until it has stayed in front for a few seconds."""
+    try:
+        import ctypes, ctypes.wintypes as W
+        u, k = ctypes.windll.user32, ctypes.windll.kernel32
+        u.GetForegroundWindow.restype = W.HWND
+        u.GetWindowThreadProcessId.argtypes = [W.HWND, ctypes.POINTER(W.DWORD)]
+        for fn in (u.IsWindowVisible, u.IsIconic, u.SetForegroundWindow, u.BringWindowToTop): fn.argtypes = [W.HWND]
+        u.ShowWindow.argtypes = [W.HWND, ctypes.c_int]
+        u.AttachThreadInput.argtypes = [W.DWORD, W.DWORD, W.BOOL]
+        def window():
+            found = []
+            @ctypes.WINFUNCTYPE(W.BOOL, W.HWND, W.LPARAM)
+            def each(h, _):
+                pid = W.DWORD(); u.GetWindowThreadProcessId(h, ctypes.byref(pid))
+                if pid.value == proc.pid and u.IsWindowVisible(h): found.append(h); return False
+                return True
+            u.EnumWindows(each, 0)
+            return found[0] if found else None
+        settled, t0 = 0, time.time()
+        while proc.poll() is None and time.time() - t0 < seconds:
+            time.sleep(0.5)
+            h = window()
+            if not h: continue
+            if u.GetForegroundWindow() == h and not u.IsIconic(h):
+                settled += 1
+                if settled >= 6: return            # in front for 3 s: loaded and staying there
+                continue
+            settled = 0
+            if u.IsIconic(h): u.ShowWindow(h, 9)  # SW_RESTORE
+            fg = u.GetForegroundWindow()
+            mine = k.GetCurrentThreadId(); theirs = u.GetWindowThreadProcessId(fg, None) if fg else 0
+            if theirs and theirs != mine: u.AttachThreadInput(mine, theirs, True)   # borrow the right to change focus
+            u.keybd_event(0x12, 0, 0, 0); u.keybd_event(0x12, 0, 2, 0)              # a tap of Alt unlocks it too
+            u.BringWindowToTop(h); u.SetForegroundWindow(h)
+            if theirs and theirs != mine: u.AttachThreadInput(mine, theirs, False)
+    except Exception:
+        pass
 
 
 class Renderer:

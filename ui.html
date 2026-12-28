@@ -1252,7 +1252,7 @@ $("mtUse").onclick = async () => {
 };
 
 // ---- one game: event log, watching and cutting your own demo clip
-let EV = null, evTab = "kills", evMine = false, CLIP = null;
+let EV = null, evTab = "kills", evMine = false, CLIP = null, evQ = "";
 const clk = c => c == null ? "" : `${c < 0 ? "-" : ""}${Math.floor(Math.abs(c) / 60)}:${String(Math.abs(c) % 60).padStart(2, "0")}`;
 const unclk = s => { s = (s || "").trim(); if (!s) return null; const neg = s.startsWith("-"), p = s.replace("-", "").split(":").map(Number);
   if (p.some(isNaN)) return null; const v = p.length > 1 ? p[0] * 60 + p[1] : p[0]; return neg ? -v : v; };
@@ -1315,8 +1315,10 @@ function drawLog() {
   if (!R && evTab === "rounds") evTab = "kills";
   $("mdLog").innerHTML = `<div class="row" style="gap:6px;margin:0 0 8px">${tabs.map(([k, l]) => `<button class="btn ${k === evTab ? "on" : ""}" data-tab="${k}">${l}</button>`).join("")}
       ${evTab === "kills" ? `<label style="margin-left:12px"><input type="checkbox" id="evMine" ${evMine ? "checked" : ""}> Only my kills and deaths</label>` : ""}
-      <span class="dim" style="margin-left:auto;font-size:13px">Times are game time; minus means warm-up. Click a row to make it the clip.</span></div>
+      <input type="text" id="evQ" placeholder="Search names, weapons, messages…" autocomplete="off" style="margin-left:auto;width:260px">
+      <span class="dim" id="evN" style="font-size:13px;min-width:70px"></span></div>
     <div class="evbox">${rows[evTab]}</div>
+    <div class="dim" style="font-size:12.5px;margin-top:6px">Times are game time; minus means warm-up. Click a row to make it the clip.</div>
     <div class="clipbar"><b>Your own clip</b>
       <label class="field"><span class="lbl">From</span><input type="text" id="clFrom" placeholder="m:ss" style="width:72px"></label>
       <label class="field"><span class="lbl">To</span><input type="text" id="clTo" placeholder="m:ss" style="width:72px"></label>
@@ -1326,6 +1328,7 @@ function drawLog() {
       <button class="btn" id="clSave" title="Save this part as its own demo in the demo-clips folder, ready for Wolf Whisperer">Save demo clip</button>
       <button class="btn" id="clSaveOpen">Save &amp; open</button></div>`;
   $("mdLog").querySelectorAll("[data-tab]").forEach(b => b.onclick = () => { evTab = b.dataset.tab; drawLog(); });
+  $("evQ").value = evQ; $("evQ").oninput = () => { evQ = $("evQ").value; evFilter(); }; evFilter();
   if ($("evMine")) $("evMine").onchange = ev => { evMine = ev.target.checked; drawLog(); };
   if (CLIP) setClip(CLIP.t0, CLIP.t1);
   $("mdLog").querySelectorAll("tr[data-t]").forEach(tr => tr.onclick = () => { setClip(+tr.dataset.t - 5000, +tr.dataset.t + 3000);
@@ -1344,6 +1347,13 @@ function drawLog() {
   $("clWatch").onclick = () => go("/api/watch", {}, "Cutting and opening WolfcamQL…");
   $("clSave").onclick = () => go("/api/democlip", {}, "Saving…");
   $("clSaveOpen").onclick = () => go("/api/democlip", {open: true}, "Saving and opening WolfcamQL…");
+}
+
+function evFilter() {        // hides rows that don't contain every word typed (any order)
+  const words = evQ.toLowerCase().split(/\s+/).filter(Boolean), rows = [...$("mdLog").querySelectorAll(".evbox tbody tr[data-t], .evbox tbody tr[data-r]")];
+  let n = 0;
+  rows.forEach(tr => { const s = tr.textContent.toLowerCase(), ok = words.every(w => s.includes(w)); tr.style.display = ok ? "" : "none"; n += ok; });
+  $("evN").textContent = words.length ? `${n} of ${rows.length}` : "";
 }
 
 // ---- one game

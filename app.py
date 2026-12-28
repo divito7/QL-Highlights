@@ -8,7 +8,7 @@ HERE = os.path.dirname(os.path.abspath(__file__))
 sys.path.insert(0, HERE)
 import engine, render, demoindex, setup_tools, updates                 # noqa: E402
 
-VERSION = "0.10.5"
+VERSION = "0.10.6"
 FROZEN = getattr(sys, "frozen", False)                  # running as the packaged QL Highlights.exe
 RES = getattr(sys, "_MEIPASS", HERE)                    # read-only files that ship with the app (page, UDT.dll)
 CODE = os.environ.get("QLH_CODE") or RES                # the page comes from an installed code update when there is one
@@ -318,12 +318,14 @@ class State:
                       key=lambda f: demoindex.stamp(f) or demoindex.dt.datetime.min, reverse=True)
         self.job.update(total=len(files), done=len(files) - len(todo), text=f"Indexing {len(todo)} demos, newest first ({len(files) - len(todo)} already indexed)")
         self.log(f"Index: {len(todo)} demos to read")
-        tmp = os.path.join(DATA, "work", "jsonidx"); B, t0 = 100, time.time()
+        tmp = os.path.join(DATA, "work", "jsonidx"); B, t0 = 40 * engine.workers(), time.time()   # a few dozen per worker
         from functools import partial
         for i in range(0, len(todo), B):
             if self.cancel: self.log("Indexing stopped; it continues where it left off next time."); break
             chunk = todo[i:i + B]
-            recs = demoindex.index_batch(s["udt_dll"], folder, chunk, s["me"], tmp)
+            recs = {}
+            for _, part in engine.parallel_udt(partial(demoindex.index_part, s["udt_dll"], folder, me=s["me"], tmp=tmp), chunk, 8):
+                recs.update(part)
             for f in chunk:                     # re-read for names only: keep the weapon numbers already worked out
                 old = idx.get(self.demo_key(f))
                 if old and "wacc" in old and recs.get(f, {}).get("played"):

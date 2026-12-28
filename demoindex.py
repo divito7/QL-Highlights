@@ -153,6 +153,11 @@ def record(fname, j, me):
     return rec
 
 
+def index_part(dll, folder, files, me, tmp):
+    """index_batch in a worker process: each process gets its own scratch folder."""
+    return index_batch(dll, folder, files, me, f"{tmp}_{os.getpid()}")
+
+
 def index_batch(dll, folder, files, me, tmp):
     """{file: record} for a batch of demo file names."""
     os.makedirs(tmp, exist_ok=True)

@@ -1,5 +1,10 @@
 # Changelog
 
+## 0.10.6
+- About 4× faster indexing and scanning with the usual finders: UDT now reads demos in several worker processes at once (as many as Settings → CPU use allows) instead of one.
+- Event log: a search box filters kills, chat and rounds by any words (names, weapons, messages, round numbers).
+- WolfcamQL comes to the front when you watch a demo, a part or a clip, instead of opening behind or minimized.
+
 ## 0.10.5
 - WolfcamQL closes by itself when a demo or clip you opened to watch has finished.
 - Fixed: rendering with a freshly installed WolfcamQL failed with FileNotFoundError (no videos folder yet). Thanks to the first tester for the report and the fix.
