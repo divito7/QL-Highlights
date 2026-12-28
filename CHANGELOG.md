@@ -12,6 +12,9 @@
   starts, so it never runs across lives or rounds. Untick it to let only a miss end a streak. (Before, streaks
   ended at a new CA round but could run across deaths in other game types.)
 - Opponent names in moments are the players' whole names (UDT kept only the last word of a name with spaces).
+- Fixed: games where a round's first death was to the map (a fall, lava, a trap) couldn't be indexed, so they were
+  missing from the Matches tab and "Refresh old games" never cleared them. Press Refresh old games once to add them.
+  Their event log works too now.
 - Delete videos on the Videos tab: a bin icon on each row, or tick several and press Delete selected. Videos go to the
   Recycle Bin, so a mistake can be undone, and their saved demo clips go with them unless you untick "with demo clips".
 - Watching a moment from the Moments tab brings WolfcamQL to the front, like the event log's watch links (it opened

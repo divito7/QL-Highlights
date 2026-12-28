@@ -138,7 +138,8 @@ def record(fname, j, me):
         fb = fd = 0
         for o in first.values():
             s = _slots_at(h, o["serverTime"])
-            if s.get(o["attackerClientNumber"], (None,))[0] == me and o["attackerClientNumber"] != o["targetClientNumber"]: fb += 1
+            a = o.get("attackerClientNumber", -1)       # UDT leaves it out for deaths to the map (falls, lava...)
+            if a >= 0 and s.get(a, (None,))[0] == me and a != o["targetClientNumber"]: fb += 1
             if s.get(o["targetClientNumber"], (None,))[0] == me: fd += 1
         rec.update(rounds=len(starts), fb=fb, fd=fd)
         t_start, t_end = m.get("startTime", 0), m.get("endTime", 1 << 40)
@@ -146,7 +147,7 @@ def record(fname, j, me):
         for o in obits:
             ot = o["serverTime"]
             if not (t_start <= ot <= t_end): continue
-            a, v = o["attackerClientNumber"], o["targetClientNumber"]
+            a, v = o.get("attackerClientNumber", -1), o["targetClientNumber"]
             if a == v or a < 0 or a >= 64: continue
             while hi < len(h) and h[hi][0] <= ot:
                 _, slot, sid, nm = h[hi]; s[slot] = (sid, nm); hi += 1
@@ -183,9 +184,9 @@ def index_batch(dll, folder, files, me, tmp):
     for f in files:
         p = os.path.join(tmp, os.path.splitext(f)[0] + ".json")
         try: j = json.load(open(p, encoding="utf-8", errors="replace"))
-        except (OSError, ValueError): out[f] = {"file": f, "date": engine.demo_date(f), "map": engine.demo_map(f), "played": False, "error": True}; continue
+        except (OSError, ValueError): out[f] = {"nv": NAMES_V, "file": f, "date": engine.demo_date(f), "map": engine.demo_map(f), "played": False, "error": True}; continue
         try: out[f] = record(f, j, me)
-        except Exception as ex: out[f] = {"file": f, "date": engine.demo_date(f), "map": engine.demo_map(f), "played": False, "error": str(ex)[:200]}
+        except Exception as ex: out[f] = {"nv": NAMES_V, "file": f, "date": engine.demo_date(f), "map": engine.demo_map(f), "played": False, "error": str(ex)[:200]}
         os.remove(p)
     shutil.rmtree(tmp, ignore_errors=True)
     return out
@@ -222,7 +223,7 @@ def events(dll, path, me, tmp):
     kills = []
     for o in j.get("obituaries", []):
         if o["gameStateNumber"] != gsn or o["causeOfDeath"] == "team switch": continue
-        t, a, v = o["serverTime"], o["attackerClientNumber"], o["targetClientNumber"]
+        t, a, v = o["serverTime"], o.get("attackerClientNumber", -1), o["targetClientNumber"]
         world = a < 0 or a >= 64 or a == v
         asid, vsid = (None if world else sid(a, t)), sid(v, t)
         kills.append({"t": t, "c": clock(t), "r": rnd(t), "a": "" if world else name(a, t, o.get("attackerCleanName")),
