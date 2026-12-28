@@ -92,8 +92,26 @@ def _parse(u, paths):
     return res
 
 
+def _patterns_run(u, paths, pis):
+    """Single UDT pattern search pass for one or more PatternInfo entries."""
+    arr = (C.c_char_p * len(paths))(*[p.encode("utf-8") for p in paths])
+    errs = (C.c_int32 * len(paths))()
+    parr = (PatternInfo * len(pis))(*pis)
+    sarg = PatternSearchArg(parr, None, len(pis), 0, 1, 1, -1, 0)     # -1 = demo taker; offsets must be >= 1 s
+    ctx = C.c_void_p()
+    hits = []
+    if u.udtFindPatternsInDemoFiles(C.byref(ctx), C.byref(ParseArg()), C.byref(MultiParseArg(arr, errs, len(paths), 1)),
+                                    C.byref(sarg)) == 0:
+        res = SearchResults(); u.udtGetSearchResults(ctx, C.byref(res))
+        for k in range(res.MatchCount):
+            m = res.Matches[k]
+            hits.append((m.DemoInputIndex, m.GameStateIndex, m.StartTimeMs + 1000, m.EndTimeMs - 1000, m.Patterns))
+        u.udtDestroySearchContext(ctx)
+    return hits
+
+
 def _patterns(u, paths, cfg):
-    """UDT pattern search for the demo taker: {input_index: [(gs, start, end, bitmask)]}."""
+    """UDT pattern search for the demo taker: {input_index: [(gs, start, end, pattern_type)]}."""
     want, keep = [], []
     if cfg["flick"]["on"]:
         keep.append(FlickArg(cfg["flick"]["speed"] * 3.14159265 / 180, 2, cfg["flick"]["angle"] * 3.14159265 / 180, 2))
@@ -104,19 +122,20 @@ def _patterns(u, paths, cfg):
     if cfg["multirail"]["on"]:
         keep.append(MultiRailArg(max(2, cfg["multirail"]["min"]), 0))
         want.append(PatternInfo(C.cast(C.pointer(keep[-1]), C.c_void_p), None, PAT_MULTIRAIL, 0))
-    out = {}
-    for pi in want:                         # one search per pattern so their time spans stay separate
-        arr = (C.c_char_p * len(paths))(*[p.encode("utf-8") for p in paths])
-        errs = (C.c_int32 * len(paths))()
-        sarg = PatternSearchArg(C.pointer(pi), None, 1, 0, 1, 1, -1, 0)     # -1 = demo taker; offsets must be >= 1 s
-        ctx = C.c_void_p()
-        if u.udtFindPatternsInDemoFiles(C.byref(ctx), C.byref(ParseArg()), C.byref(MultiParseArg(arr, errs, len(paths), 1)),
-                                        C.byref(sarg)) == 0:
-            res = SearchResults(); u.udtGetSearchResults(ctx, C.byref(res))
-            for k in range(res.MatchCount):
-                m = res.Matches[k]
-                out.setdefault(m.DemoInputIndex, []).append((m.GameStateIndex, m.StartTimeMs + 1000, m.EndTimeMs - 1000, pi.Type))
-            u.udtDestroySearchContext(ctx)
+    if not want: return {}
+    # Search all enabled patterns in one UDT pass; only re-run separately for demos where two patterns overlap.
+    out, overlap = {}, set()
+    by_bit = {1 << pi.Type: pi.Type for pi in want}
+    for di, gs, s, e, mask in _patterns_run(u, paths, want):
+        if mask in by_bit:
+            out.setdefault(di, []).append((gs, s, e, by_bit[mask]))
+        else:
+            overlap.add(di)
+    for di in overlap:
+        out[di] = []
+        for pi in want:
+            for _, gs, s, e, _ in _patterns_run(u, [paths[di]], [pi]):
+                out[di].append((gs, s, e, pi.Type))
     return out
 
 
@@ -231,7 +250,7 @@ def weapon_moments(demo, rec, tl, ws, cfg, moments):
     return out
 
 
-def find(demo, rec, pats, cfg):
+def find(demo, rec, pats, cfg, tl=None):
     """All moments in one demo."""
     me = cfg["me"].strip()
     players = {p["steamid"].strip(): p["label"].strip() for p in cfg["players"] if p.get("steamid", "").strip()}
@@ -242,7 +261,7 @@ def find(demo, rec, pats, cfg):
         out.append(dict(id=mid(demo, finder, gs, t0, who), finder=finder, demo=demo, date=demo_date(demo), map=demo_map(demo),
                         gs=gs, t0=t0, t1=t1, round=rnd, title=title, who=who, detail=detail, score=score,
                         weapon=weapon, opponents=opponents))
-    tl = _timeline(rec) if rec else []
+    if tl is None: tl = _timeline(rec) if rec else []
     if rec:
         if cfg["kills"]["on"]:
             for gs, t, a, v, mod, rnd, an, vn, *_ in tl:
@@ -279,14 +298,17 @@ def find(demo, rec, pats, cfg):
     return out
 
 
+def _streak_moments(fn, st):
+    return [dict(id=mid(fn, "railstreak", s["gameState"], s["startMs"]), finder="railstreak", demo=fn, date=demo_date(fn),
+                 map=demo_map(fn), gs=s["gameState"], t0=s["startMs"], t1=s["endMs"], round=s["rounds"],
+                 title=f"{s['hits']} rails in a row", who=f"railstreak{s['hits']}", detail="", score=s["hits"]) for s in st]
+
+
 def rail_streaks(path, cfg):
     import railstreak
     railstreak.MIN_STREAK = cfg["railstreak"]["min"]
     st, _ = railstreak.scan(path)
-    fn = os.path.basename(path)
-    return [dict(id=mid(fn, "railstreak", s["gameState"], s["startMs"]), finder="railstreak", demo=fn, date=demo_date(fn),
-                 map=demo_map(fn), gs=s["gameState"], t0=s["startMs"], t1=s["endMs"], round=s["rounds"],
-                 title=f"{s['hits']} rails in a row", who=f"railstreak{s['hits']}", detail="", score=s["hits"]) for s in st]
+    return _streak_moments(os.path.basename(path), st)
 
 
 def _safe_streaks(path, cfg):
@@ -362,33 +384,50 @@ def parallel_udt(fn, items, min_each=4):
     return [(o, fn(p)) for o, p in parts]
 
 
-def scan_batch(dll, folder, files, cfg):
-    """{file: [moments]} for a batch of demo file names in one folder."""
+def _scan_part(dll, folder, files, cfg):
+    """Runs UDT + all enabled finders on a slice of demos inside one worker process."""
     paths = [os.path.join(folder, f) for f in files]
-    needs_parse = any(cfg[k]["on"] for k in FINDERS)   # the kill feed gives every moment its weapon + opponents
-    from functools import partial
-    recs, pats = {}, {}
-    for o, (r, p) in parallel_udt(partial(_udt_part, dll, cfg=cfg, needs_parse=needs_parse), paths):
-        recs.update({o + i: v for i, v in r.items()}); pats.update({o + i: v for i, v in p.items()})
-    # weapon stats: only demos with an LG or rail kill of yours, decoded in parallel
-    ws, tls = {}, {i: _timeline(r) for i, r in recs.items()}
-    if any(cfg[k]["on"] for k in WEAPON_FINDERS):
-        me = cfg["me"].strip()
-        want = [i for i, tl in tls.items() if any(x[2] == me and x[4] in ("lightning", "railgun") for x in tl)]
-        if want:
-            import weaponstats
-            for i, res in zip(want, _pool().map(weaponstats.analyse, [paths[i] for i in want])):
-                ws[i] = res
-    streaks = {}
-    if cfg["railstreak"]["on"]:     # pure-Python snapshot decoding: several demos at once
-        from functools import partial
-        streaks = dict(enumerate(_pool().map(partial(_safe_streaks, cfg=cfg), paths)))
+    needs_parse = any(cfg[k]["on"] for k in FINDERS)
+    with _lock:
+        u = udt(dll)
+        recs = _parse(u, paths) if needs_parse else {}
+        pats = _patterns(u, paths, cfg)
+    tls = {i: _timeline(r) for i, r in recs.items()}
+    me = cfg["me"].strip()
+    want_ws = any(cfg[k]["on"] for k in WEAPON_FINDERS)
+    want_rs = cfg["railstreak"]["on"]
+    need_ents = cfg["railkills"]["on"] or cfg["kills"]["on"]
+    min_streak = cfg["railstreak"]["min"] if want_rs else 0
+    if want_ws:
+        import weaponstats
     out = {}
     for i, f in enumerate(files):
-        ms = find(f, recs.get(i), pats.get(i, []), cfg)
-        if i in ws: ms += weapon_moments(f, recs[i], tls[i], ws[i], cfg, ms)
-        if streaks.get(i):
-            enrich(streaks[i], tls.get(i, []), cfg)
-            ms += streaks[i]
+        tl = tls.get(i, [])
+        ms = find(f, recs.get(i), pats.get(i, []), cfg, tl=tl)
+        st_ms = None
+        if want_ws and any(x[2] == me and x[4] in ("lightning", "railgun") for x in tl):
+            if min_streak:
+                ws_i, st = weaponstats.analyse(paths[i], entities=need_ents, min_streak=min_streak)
+                st_ms = _streak_moments(f, st)
+            else:
+                ws_i = weaponstats.analyse(paths[i], entities=need_ents)
+            ms += weapon_moments(f, recs[i], tl, ws_i, cfg, ms)
+        if want_rs and st_ms is None:
+            st_ms = _safe_streaks(paths[i], cfg)
+        if st_ms:
+            enrich(st_ms, tl, cfg)
+            ms += st_ms
         out[f] = ms
+    return out
+
+
+def scan_batch(dll, folder, files, cfg):
+    """{file: [moments]} for a batch of demo file names in one folder."""
+    from functools import partial
+    w = min(workers(), len(files) // 4 or 1)
+    by_size = sorted(files, key=lambda f: os.path.getsize(os.path.join(folder, f)), reverse=True)
+    balanced = [f for r in range(w) for f in by_size[r::w]]
+    out = {}
+    for _, part in parallel_udt(partial(_scan_part, dll, folder, cfg=cfg), balanced):
+        out.update(part)
     return out

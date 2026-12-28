@@ -10,6 +10,11 @@ CS_PLAYERS = 529
 NAMES_V = 2          # index records older than this have UDT's shortened names ("Wai Chang" -> "Chang")
 STAMP = re.compile(r"(\d{4})_(\d{2})_(\d{2})-(\d{2})_(\d{2})_(\d{2})")
 NAME = re.compile(r"^(?P<type>[A-Za-z0-9]+)-(?:.*-)?(?P<map>[^-]+)-\d{4}_\d{2}_\d{2}-\d{2}_\d{2}_\d{2}")
+_STEAM_RE = re.compile(r"\\st\\(\d+)")
+_NAME_RE = re.compile(r"(?:^|\\)n\\([^\\]*)")
+_COLOR_RE = re.compile(r"\^.")
+_CS_RE = re.compile(r'cs (\d+) "(.*)', re.S)
+_ROUND_RE = re.compile(r'cs 661 "\\round\\\d+"')
 
 
 WEAPONS = (("rail", "Rail"), ("lightning", "LG"), ("rocket", "Rocket"), ("grenade", "Grenade"), ("plasma", "Plasma"),
@@ -46,13 +51,13 @@ class _JSONArg(C.Structure):
 
 
 def _steam(val):
-    m = re.search(r"\\st\\(\d+)", val)
+    m = _STEAM_RE.search(val)
     return m.group(1) if m else None
 
 
 def _name(val):
-    m = re.search(r"(?:^|\\)n\\([^\\]*)", val)
-    return re.sub(r"\^.", "", m.group(1)) if m else ""
+    m = _NAME_RE.search(val)
+    return _COLOR_RE.sub("", m.group(1)) if m else ""
 
 
 def _slot_history(j):
@@ -63,7 +68,7 @@ def _slot_history(j):
         if CS_PLAYERS <= i < CS_PLAYERS + 64:
             ev.setdefault(c["gameStateNumber"], []).append((-1, i - CS_PLAYERS, _steam(c["rawString"]), _name(c["rawString"])))
     for c in j.get("rawCommands", []):
-        m = re.match(r'cs (\d+) "(.*)', c["rawCommand"], re.S)
+        m = _CS_RE.match(c["rawCommand"])
         if m and CS_PLAYERS <= int(m.group(1)) < CS_PLAYERS + 64:
             v = m.group(2).rstrip('"\n')
             ev.setdefault(c["gameStateNumber"], []).append((c["serverTime"], int(m.group(1)) - CS_PLAYERS, _steam(v), _name(v)))
@@ -123,11 +128,12 @@ def record(fname, j, me):
         h = hist.get(gsn, [])
         # CA rounds: who drew first blood (first death after each round start)
         starts = sorted(c["serverTime"] for c in j.get("rawCommands", []) if c["gameStateNumber"] == gsn
-                        and re.match(r'cs 661 "\\round\\\d+"', c["rawCommand"]))
+                        and _ROUND_RE.match(c["rawCommand"]))
+        obits = [o for o in j.get("obituaries", []) if o["gameStateNumber"] == gsn]
         first = {}
-        for o in j.get("obituaries", []):
-            if o["gameStateNumber"] != gsn or o["causeOfDeath"] == "team switch": continue
-            r = sum(1 for s0 in starts if s0 <= o["serverTime"])
+        for o in obits:
+            if o["causeOfDeath"] == "team switch": continue
+            r = bisect.bisect_right(starts, o["serverTime"])
             if r and r not in first: first[r] = o
         fb = fd = 0
         for o in first.values():
@@ -135,11 +141,15 @@ def record(fname, j, me):
             if s.get(o["attackerClientNumber"], (None,))[0] == me and o["attackerClientNumber"] != o["targetClientNumber"]: fb += 1
             if s.get(o["targetClientNumber"], (None,))[0] == me: fd += 1
         rec.update(rounds=len(starts), fb=fb, fd=fd)
-        for o in j.get("obituaries", []):
-            if o["gameStateNumber"] != gsn or not (m.get("startTime", 0) <= o["serverTime"] <= m.get("endTime", 1 << 40)): continue
+        t_start, t_end = m.get("startTime", 0), m.get("endTime", 1 << 40)
+        s, hi = {}, 0
+        for o in obits:
+            ot = o["serverTime"]
+            if not (t_start <= ot <= t_end): continue
             a, v = o["attackerClientNumber"], o["targetClientNumber"]
             if a == v or a < 0 or a >= 64: continue
-            s = _slots_at(h, o["serverTime"])
+            while hi < len(h) and h[hi][0] <= ot:
+                _, slot, sid, nm = h[hi]; s[slot] = (sid, nm); hi += 1
             asid, vsid = s.get(a, (None,))[0], s.get(v, (None,))[0]
             w = weapon_of(o["causeOfDeath"])
             if asid == me and vsid and vsid != me:
