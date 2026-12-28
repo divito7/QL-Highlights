@@ -8,7 +8,7 @@ HERE = os.path.dirname(os.path.abspath(__file__))
 sys.path.insert(0, HERE)
 import engine, render, demoindex, setup_tools, updates                 # noqa: E402
 
-VERSION = "0.10.1"
+VERSION = "0.10.2"
 FROZEN = getattr(sys, "frozen", False)                  # running as the packaged QL Highlights.exe
 RES = getattr(sys, "_MEIPASS", HERE)                    # read-only files that ship with the app (page, UDT.dll)
 CODE = os.environ.get("QLH_CODE") or RES                # the page comes from an installed code update when there is one
@@ -55,7 +55,7 @@ DEFAULTS = {
     "udt_dll": BUNDLED_UDT,
     "wolfcam_exe": "",
     "ffmpeg_exe": "",
-    "width": 1920, "height": 1080, "fps": 60, "crf": 18, "keep_demo_clips": True,
+    "width": 1920, "height": 1080, "fps": 60, "crf": 18, "keep_demo_clips": True, "cpu_use": "balanced",
     "look": "mine", "render_res": "1080", "quality": "sharing", "blur": 0, "aa": 4, "discord_mb": 20,
 }
 
@@ -116,6 +116,7 @@ class State:
         self.job = {"kind": "", "running": False, "done": 0, "total": 0, "text": "Ready.", "log": [], "status": {}}
         self.cancel = False
         self.lock = threading.Lock()
+        self.apply_cpu_use()
         try: self.reconcile_videos()    # videos with no record (older versions, lost records) -> their moments
         except OSError: pass
         def warm():                     # build the Matches data in the background so the tab opens instantly
@@ -125,6 +126,13 @@ class State:
 
     def save(self):
         json.dump(self.settings, open(SETTINGS, "w", encoding="utf-8"), indent=1)
+        self.apply_cpu_use()
+
+    def apply_cpu_use(self):
+        mode = self.settings.get("cpu_use", "balanced")
+        if mode != engine.CPU_USE:
+            engine.CPU_USE = mode
+            if not self.job["running"]: engine.stop_pool()      # the next slow job starts a pool of the new size
 
     def save_moments(self):
         json.dump(self.moments, open(MOMENTS, "w", encoding="utf-8"))
@@ -303,12 +311,13 @@ class State:
             recs = demoindex.index_batch(s["udt_dll"], folder, chunk, s["me"], tmp)
             for f in chunk:                     # re-read for names only: keep the weapon numbers already worked out
                 old = idx.get(self.demo_key(f))
-                if old and "wacc" in old and recs.get(f, {}).get("played"): recs[f]["wacc"] = old["wacc"]
+                if old and "wacc" in old and recs.get(f, {}).get("played"):
+                    recs[f]["wacc"] = old["wacc"]; recs[f]["av"] = old.get("av", 1)
             if s.get("index_weapons", True):
                 want = [f for f in chunk if recs.get(f, {}).get("played") and recs[f].get("window") and "wacc" not in recs[f]]
                 if want:
                     for f, acc in zip(want, engine._pool().map(partial(_weapon_acc, folder), [(f, recs[f]["window"]) for f in want])):
-                        recs[f]["wacc"] = acc
+                        recs[f]["wacc"] = acc; recs[f]["av"] = weaponstats_v()
             for f, r in recs.items(): idx[self.demo_key(f)] = r
             self._dver = getattr(self, "_dver", 0) + 1
             self.job["done"] += len(chunk)
@@ -317,9 +326,31 @@ class State:
             self.job["text"] = (f"Indexing newest first: {self.job['done']}/{len(files)} demos, back to {upto}; "
                                 f"about {rate * (len(todo) - i - len(chunk)) / 60:.0f} min left")
             if (i // B) % 3 == 2: self.save_dindex()
+        self.recount_weapons(files)
         self.save_dindex()
         self.job["text"] = f"Indexed {len(files)} demos." if not self.cancel else self.job["text"]
         self.log(self.job["text"])
+
+    def recount_weapons(self, files):
+        """Re-counts per-weapon accuracy for indexed games counted the old way (no UDT re-read needed)."""
+        if self.cancel or not self.settings.get("index_weapons", True): return
+        from functools import partial
+        idx = self.dindex()["demos"]; folder = self.settings["demo_dir"]; v = weaponstats_v()
+        keys = [(f, k) for f in files if (r := idx.get(k := self.demo_key(f))) and r.get("played") and r.get("window")
+                and "wacc" in r and r.get("av", 1) < v]
+        if not keys: return
+        self.log(f"Re-counting weapon accuracy in {len(keys)} games")
+        B, t0 = 60, time.time()
+        for i in range(0, len(keys), B):
+            if self.cancel: break
+            part = keys[i:i + B]
+            for (f, k), acc in zip(part, engine._pool().map(partial(_weapon_acc, folder), [(f, idx[k]["window"]) for f, k in part])):
+                idx[k]["wacc"] = acc; idx[k]["av"] = v
+            self._dver = getattr(self, "_dver", 0) + 1
+            rate = (time.time() - t0) / (i + len(part))
+            self.job["text"] = (f"Re-counting weapon accuracy: {i + len(part)}/{len(keys)} games; "
+                                f"about {rate * (len(keys) - i - len(part)) / 60:.0f} min left")
+            if (i // B) % 5 == 4: self.save_dindex()
 
     def save_dindex(self):
         tmpf = DINDEX + ".part"
@@ -342,7 +373,7 @@ class State:
         for f in self.all_demos():
             r = idx.get(self.demo_key(f))
             if r is None: missing += 1; continue
-            if r.get("nv", 1) < demoindex.NAMES_V: stale += 1
+            if r.get("nv", 1) < demoindex.NAMES_V or ("wacc" in r and r.get("av", 1) < weaponstats_v()): stale += 1
             if not r.get("played"): continue                     # only your games are shown; the rest stay indexed
             row = {k: r[k] for k in ("file", "when", "date", "map", "type", "dur", "result", "played", "me", "fb", "fd", "rounds",
                                      "fragsW", "deathsW", "wacc", "killed", "killedBy", "forfeit") if k in r}
@@ -501,6 +532,10 @@ class State:
             self.cancel = False
             self.job.update(kind=kind, running=True, done=0, total=0, status={})
         def run():
+            try:      # the job's own thread below normal too (demo reading happens here)
+                import ctypes; k = ctypes.windll.kernel32; k.SetThreadPriority.argtypes = [ctypes.c_void_p, ctypes.c_int]
+                k.SetThreadPriority(ctypes.c_void_p(-2), -1)          # -2 = this thread; -1 = below normal
+            except Exception: pass
             try: fn(*a)
             except Exception as ex:
                 self.job["text"] = f"Error: {ex}"
@@ -584,6 +619,11 @@ class State:
             n = setup_tools.copy_paks(self.settings["wolfcam_exe"], ql[0])
             self.job["text"] = f"Copied {n} Quake Live files into WolfcamQL." if n else "WolfcamQL already has the Quake Live files."
         self.log(self.job["text"])
+
+
+def weaponstats_v():
+    import weaponstats
+    return weaponstats.ACC_V
 
 
 def _weapon_acc(folder, item):

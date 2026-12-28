@@ -67,6 +67,11 @@ def analyse(path):
 
 ACC_WEAPONS = {2: "MG", 4: "Grenade", 5: "Rocket", 6: "LG", 7: "Rail", 8: "Plasma", 9: "BFG", 11: "Nailgun",
                13: "Chaingun", 14: "HMG"}
+# The game counts a hit per shot that hits someone, not per player hit. The hit counter (PERS_HITS) rises once per
+# player damaged, so a rail through two players, or a rocket splashing two, would count twice. For these weapons a
+# snapshot adds at most one hit (they fire far slower than the 25 ms between snapshots).
+ONE_HIT_PER_SHOT = {4, 5, 7, 9}
+ACC_V = 2       # bump when the counting changes: stored numbers are re-counted
 
 
 def weapon_accuracy(path, window):
@@ -74,6 +79,7 @@ def weapon_accuracy(path, window):
     Shots = ammo drops while holding the weapon, hits = the game's hit counter rising meanwhile (playerState only, ~1 s)."""
     gsn, t0, t1 = window
     acc, gi, prev, me = {}, 0, None, None
+    rail_open = None        # time of my last rail shot that hasn't hit yet: a hit can register a snapshot late
     for ev in read_demo(path):
         if ev[0] == "gamestate":
             gi += 1; me = ev[1]["clientNum"]; prev = None
@@ -86,9 +92,16 @@ def weapon_accuracy(path, window):
             if w in ACC_WEAPONS and w == prev.get("weapon"):
                 drop = prev["ammo"][w] - ps["ammo"][w]
                 nh = ps["pers"][PERS_HITS] - prev["pers"][PERS_HITS]
-                if 0 < drop < 50 or nh > 0:
+                shot = 0 < drop < 50
+                if w in ONE_HIT_PER_SHOT: nh = min(nh, 1)
+                if w == 7:                       # rail: one hit per shot, a late hit goes to the shot just before it
+                    if shot: rail_open = None if nh > 0 else t
+                    elif nh > 0:
+                        if rail_open is not None and t - rail_open <= 100: rail_open = None
+                        else: nh = 0
+                if shot or nh > 0:
                     a = acc.setdefault(ACC_WEAPONS[w], [0, 0])
-                    if 0 < drop < 50: a[0] += drop
+                    if shot: a[0] += drop
                     if nh > 0: a[1] += nh
         prev = ps
     return {w: v for w, v in acc.items() if v[0]}

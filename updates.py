@@ -34,6 +34,7 @@ def check(current, runtime):
     """None, or {"version", "notes", "page", "code": bool (a code update fits this exe)}."""
     if not PUBLIC_KEY or REPO.startswith("OWNER/"): return None
     rel = latest()
+    if not re.fullmatch(r"\d+\.\d+\.\d+", rel["version"]): return None       # also keeps it safe as a folder name
     if vtuple(rel["version"]) <= vtuple(current): return None
     name = f"app-{rel['version']}-r{runtime}.zip"
     rel["code"] = name in rel["assets"] and name + ".sig" in rel["assets"]

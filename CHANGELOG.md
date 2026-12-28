@@ -1,5 +1,12 @@
 # Changelog
 
+## 0.10.2
+- Weapon accuracy now matches the game: a rail through two players, or a rocket splashing two, counts as one hit, as in Quake Live. Use "Refresh old games" on the Matches tab to re-count games already indexed (no full re-read).
+- Accuracy percentages drop the decimal like the in-game scoreboard (54.5% shows as 54%).
+- A game's details fit on screen: scoreboard image beside the weapon table, stats in one compact row.
+- New Settings → Video → CPU use (Light / Balanced / Full; Balanced by default). Slow finders, indexing, WolfcamQL and FFmpeg all run at below-normal priority so the PC stays responsive.
+- Renders check for free disk space first; a stuck FFmpeg encode is stopped after an hour.
+
 ## 0.10.1
 - The window opens sized to your screen (up to 1480 × 1180), centred, so the Scan tab fits without scrolling on most screens.
 - Running from source now uses the same data folder as the exe (%LOCALAPPDATA%\QL Highlights), so both see the same scans and stats.

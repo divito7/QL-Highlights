@@ -1,6 +1,9 @@
 """Turns moments into MP4s: UDT cuts a short demo, WolfcamQL plays and records it, ffmpeg encodes.
 Same pipeline as qlstats/render_kills_vs.py, made reusable."""
 import ctypes as C, os, re, shutil, subprocess, time
+
+NO_WINDOW, BELOW_NORMAL = 0x08000000, 0x00004000      # process flags: no console; below-normal priority
+FFMPEG_TIMEOUT = 3600                                 # seconds; a stuck encode can't hold a job forever
 import engine
 from cut_clips import Cut, CutByTimeArg
 from udt_patterns import ParseArg
@@ -103,7 +106,7 @@ class Renderer:
                 "+set", "r_mode", "-1", "+set", "r_customwidth", str(w), "+set", "r_customheight", str(h),
                 "+set", "r_fullscreen", "0", "+set", "cg_drawFPS", "0", "+set", "cg_drawSpeed", "0",
                 "+set", "s_sdlSpeed", "44100", *LOOKS.get(self.s.get("look", "mine"), ()), *extra, "+demo", demo_name]
-        return subprocess.Popen(args, cwd=self.wq)
+        return subprocess.Popen(args, cwd=self.wq, creationflags=BELOW_NORMAL)
 
     def cleanup_wolfcam(self, clip=None):
         for f in ("cgamepostinit.cfg", "wolfcamql.pid"):
@@ -117,6 +120,12 @@ class Renderer:
         vdir = os.path.join(self.wqd, "videos")
         for f in os.listdir(vdir):
             if f.startswith("hl_tmp"): os.remove(os.path.join(vdir, f))
+        (w, h), _ = capture_sizes(self.s)
+        need = w * h * 3 * self.s["fps"] * (clip_s + 2) // 2 + 2_000_000_000     # lossless capture ~half of raw, plus room
+        free = shutil.disk_usage(vdir).free
+        if free < need:
+            raise RuntimeError(f"Not enough free disk space for the capture: {free / 1e9:.1f} GB free on the drive with "
+                               f"WolfcamQL, about {need / 1e9:.0f} GB needed. Free some space and render again.")
         (w, h), _ = capture_sizes(self.s)
         blur = int(self.s.get("blur", 0) or 0)
         p = self.launch(demo_name, ["video avi name hl_tmp", f"at {clip_end_ms - 120} stopvideo", f"at {clip_end_ms - 60} quit"],
@@ -166,13 +175,13 @@ class Renderer:
             log = os.path.join(os.path.dirname(part), "x264pass")
             rate = ["-b:v", f"{v_kbps}k", "-maxrate", f"{int(v_kbps * 1.5)}k", "-bufsize", f"{v_kbps * 2}k", "-passlogfile", log]
             p1 = subprocess.run(head + rate + ["-pass", "1", "-an", "-f", "null", "NUL"], capture_output=True, text=True,
-                                creationflags=0x08000000)
+                                creationflags=NO_WINDOW | BELOW_NORMAL, timeout=FFMPEG_TIMEOUT)
             rc = p1 if p1.returncode else subprocess.run(head + rate + ["-pass", "2"] + tail, capture_output=True, text=True,
-                                                         creationflags=0x08000000)
+                                                         creationflags=NO_WINDOW | BELOW_NORMAL, timeout=FFMPEG_TIMEOUT)
             for f in os.listdir(os.path.dirname(part)):
                 if f.startswith("x264pass"): os.remove(os.path.join(os.path.dirname(part), f))
         else:
-            rc = subprocess.run(head + ["-crf", str(crf(self.s))] + tail, capture_output=True, text=True, creationflags=0x08000000)
+            rc = subprocess.run(head + ["-crf", str(crf(self.s))] + tail, capture_output=True, text=True, creationflags=NO_WINDOW | BELOW_NORMAL, timeout=FFMPEG_TIMEOUT)
         if rc.returncode == 0:
             os.replace(part, mp4); return True
         if os.path.exists(part): os.remove(part)

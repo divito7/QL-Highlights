@@ -295,17 +295,38 @@ def _safe_streaks(path, cfg):
 
 
 _executor = None
+# How much of the PC the slow finders and the demo index may use: a share of the cores, always at below-normal
+# priority so games, browsers and the desktop stay responsive while it works.
+CPU_USE = "balanced"
+
+
+def workers(mode=None):
+    n = os.cpu_count() or 4
+    return max(1, {"light": n // 4, "balanced": n // 2, "full": min(n - 2, 16)}.get(mode or CPU_USE, n // 2))
+
+
+def lower_priority():
+    """This process at below-normal priority (Windows); harmless elsewhere."""
+    try:
+        import ctypes
+        k = ctypes.windll.kernel32
+        k.SetPriorityClass.argtypes = [ctypes.c_void_p, ctypes.c_uint32]
+        k.SetPriorityClass(ctypes.c_void_p(-1), 0x4000)          # -1 = this process
+    except Exception: pass
+
+
 def _pool():
     global _executor
     if _executor is None:
         from concurrent.futures import ProcessPoolExecutor
-        _executor = ProcessPoolExecutor(max(1, min(10, (os.cpu_count() or 4) - 2)))
+        _executor = ProcessPoolExecutor(workers(), initializer=lower_priority)
     return _executor
 
 
 def stop_pool():
-    """Ends the worker processes (on quit: they would otherwise outlive the app)."""
-    ex = _executor
+    """Ends the worker processes (on quit: they would otherwise outlive the app; or to resize the pool)."""
+    global _executor
+    ex, _executor = _executor, None
     if ex is None: return
     for p in list((getattr(ex, "_processes", None) or {}).values()):
         try: p.terminate()
