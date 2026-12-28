@@ -379,7 +379,7 @@
   </div>
   <button class="upd" id="updBtn" style="display:none"></button>
   <div class="ver" title="UDT + WolfcamQL">v__VERSION__</div>
-  <div id="log" class="log"></div>
+  <div id="logWrap" class="log"><button class="btn" id="logCopy" style="float:right;margin:0 0 6px 8px">Copy log</button><div id="log"></div></div>
 </header>
 <main>
   <div id="problems" class="problems" style="display:none"></div>
@@ -1409,7 +1409,13 @@ function showShot(f) { $("shotPop").style.display = "none"; $("shotBig").src = s
 // ---------------------------------------------------------------- job status
 $("scanBtn").onclick = async () => { if (!(await save())) return; const r = await api("/api/scan", {}); if (!r.ok) alert("Something is already running."); };
 $("stopBtn").onclick = () => api("/api/cancel", {});
-$("logBtn").onclick = () => { const l = $("log"); l.style.display = l.style.display === "block" ? "none" : "block"; };
+$("logBtn").onclick = () => { const l = $("logWrap"); l.style.display = l.style.display === "block" ? "none" : "block"; };
+$("logCopy").onclick = async () => {
+  const text = `QL Highlights ${"__VERSION__"}\n` + $("log").textContent;
+  try { await navigator.clipboard.writeText(text); }
+  catch { const ta = document.createElement("textarea"); ta.value = text; document.body.appendChild(ta); ta.select(); document.execCommand("copy"); ta.remove(); }
+  $("logCopy").textContent = "Copied"; setTimeout(() => $("logCopy").textContent = "Copy log", 1500);
+};
 // ---------------------------------------------------------------- setup wizard
 const WZ_STEPS = ["Demos", "Tools", "Clips", "Ready"];
 let wzStep = 0, wzInfo = null, WZ = {}, wzBusy = false;
@@ -1653,7 +1659,8 @@ async function poll() {
     $("jobBar").style.width = j.total ? (100 * j.done / j.total) + "%" : (j.running ? "5%" : "0");
     $("stopBtn").style.display = j.running ? "" : "none";
     $("scanBtn").disabled = j.running; updateSel();
-    $("log").textContent = j.log.join("\n");
+    const lt = j.log.join("\n");
+    if ($("log").textContent !== lt) $("log").textContent = lt;      // unchanged: leave it, so a selection survives
     $("nMoments").textContent = st.counts.moments ? `(${st.counts.moments})` : "";
     $("problems").style.display = st.problems.length ? "" : "none";
     $("problems").innerHTML = st.problems.map(esc).join("<br>");

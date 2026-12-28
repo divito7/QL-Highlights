@@ -1,5 +1,10 @@
 # Changelog
 
+## 0.10.5
+- WolfcamQL closes by itself when a demo or clip you opened to watch has finished.
+- Fixed: rendering with a freshly installed WolfcamQL failed with FileNotFoundError (no videos folder yet). Thanks to the first tester for the report and the fix.
+- The log has a Copy log button, and text in it can be selected (it used to be redrawn every second).
+
 ## 0.10.4
 - Matches: search any player from your indexed games (names, old names or SteamID) and see every game they were in.
 - Game details: **Event log** with Kills, Chat and Rounds tabs; **Watch demo** opens the game in WolfcamQL with your own settings.

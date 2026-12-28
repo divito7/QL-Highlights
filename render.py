@@ -106,7 +106,8 @@ def watch(settings, src):
     pid = os.path.join(wqd, "wolfcamql.pid")
     if os.path.exists(pid): os.remove(pid)
     ww = ("+exec", "defaultwolfwhisperer.cfg") if os.path.isfile(os.path.join(wqd, "defaultwolfwhisperer.cfg")) else ()
-    subprocess.Popen([exe, "+set", "fs_homepath", wq, *ww, "+demo", name], cwd=wq)
+    # nextdemo runs when the demo ends: quit, so the window closes by itself (a temporary setting, never saved)
+    subprocess.Popen([exe, "+set", "fs_homepath", wq, *ww, "+set", "nextdemo", "quit", "+demo", name], cwd=wq)
 
 
 class Renderer:
@@ -151,6 +152,7 @@ class Renderer:
 
     def record(self, demo_name, clip_end_ms, clip_s, cancel):
         vdir = os.path.join(self.wqd, "videos")
+        os.makedirs(vdir, exist_ok=True)              # a fresh WolfcamQL has no videos folder until it records
         for f in os.listdir(vdir):
             if f.startswith("hl_tmp"): os.remove(os.path.join(vdir, f))
         (w, h), _ = capture_sizes(self.s)
@@ -224,6 +226,7 @@ class Renderer:
     def run(self, moments, folder, progress, cancel):
         """Renders each moment; calls progress(index, moment_id, state, file). Restores the user's WolfcamQL config at the end."""
         out_dir = self.s["output_dir"]; os.makedirs(out_dir, exist_ok=True)
+        os.makedirs(os.path.join(self.wqd, "demos"), exist_ok=True)     # nor, sometimes, a demos folder
         work = WORK; os.makedirs(work, exist_ok=True)
         backup_cfg(self.wqd)
         taken, done = set(), 0
