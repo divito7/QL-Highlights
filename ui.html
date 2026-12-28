@@ -1,0 +1,1670 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>QL Highlights</title>
+<link rel="icon" href="/favicon.ico">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<style>
+  :root {
+    --bg: #111317; --panel: #1a1d23; --panel2: #22262e; --line: #2e333d; --text: #e6e8ec; --dim: #9aa1ad;
+    --accent: #e8a33d; --accent2: #f3bd63; --ok: #5cc47f; --bad: #e5605a; --info: #6aa8e8; --lblw: 104px;
+  }
+  * { box-sizing: border-box; }
+  html, body { margin: 0; background: var(--bg); color: var(--text); font: 14px/1.45 "Segoe UI", system-ui, sans-serif; }
+  header { display: flex; align-items: center; gap: 18px; padding: 12px 22px; background: var(--panel); border-bottom: 1px solid var(--line); position: sticky; top: 0; z-index: 5; }
+  header h1 { font-size: 17px; margin: 0; letter-spacing: .3px; }
+  header h1 span { color: var(--accent); }
+  nav { display: flex; gap: 4px; }
+  nav button { background: none; border: 0; color: var(--dim); padding: 7px 14px; border-radius: 6px; cursor: pointer; font: inherit; }
+  nav button.on { background: var(--panel2); color: var(--text); }
+  nav button:hover { color: var(--text); }
+  .ver { margin-left: auto; color: var(--dim); font-size: 12px; }
+  main { max-width: 1360px; margin: 0 auto; padding: 18px 22px 60px; }
+  .job { flex: 1; min-width: 0; display: flex; align-items: center; gap: 8px; margin-left: 10px; padding-left: 18px; border-left: 1px solid var(--line); }
+  .job .txt { flex: 1; min-width: 0; }
+  .job #jobText { font-size: 12.5px; color: var(--dim); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+  .job.busy #jobText { color: var(--text); }
+  .job .bar { height: 3px; margin-top: 4px; background: var(--line); }
+  .job:not(.busy) .bar i { opacity: .35; }
+  button.btn.sm { padding: 4px 10px; font-size: 12.5px; }
+  .bar { height: 6px; background: var(--panel2); border-radius: 3px; overflow: hidden; margin-top: 6px; }
+  .bar i { display: block; height: 100%; width: 0; background: var(--accent); transition: width .4s; }
+  .problems { background: #3a1f1f; border: 1px solid #6b2f2c; color: #ffd6d3; border-radius: 10px; padding: 10px 16px; margin-bottom: 18px; }
+  section { display: none; } section.on { display: block; }
+  .card { background: var(--panel); border: 1px solid var(--line); border-radius: 10px; padding: 16px 18px; margin-bottom: 16px; }
+  /* one title style for every card and sub-section */
+  .card h2, .h3 { font-size: 12.5px; letter-spacing: .9px; text-transform: uppercase; color: var(--accent); font-weight: 700; margin: 0 0 14px; }
+  .card-head h2 { margin: 0; }
+  .row { display: flex; gap: 12px; align-items: center; flex-wrap: wrap; margin-bottom: 10px; }
+  label { color: var(--dim); }
+  input[type=text], input[type=number], input[type=date] { background: var(--panel2); border: 1px solid var(--line); color: var(--text); border-radius: 6px; padding: 6px 9px; font: inherit; }
+  input[type=text].wide { flex: 1; min-width: 300px; }
+  input[type=number] { width: 78px; }
+  input[type=checkbox] { appearance: none; -webkit-appearance: none; width: 16px; height: 16px; margin: 0; flex-shrink: 0; cursor: pointer;
+    border: 1.5px solid #4a515e; border-radius: 4px; background: var(--bg); display: inline-grid; place-content: center; vertical-align: -3px;
+    transition: background .12s, border-color .12s; }
+  input[type=checkbox]:hover { border-color: #6b7280; }
+  input[type=checkbox]:checked { background: var(--accent); border-color: var(--accent); }
+  input[type=checkbox]:checked::after { content: ""; width: 8px; height: 4px; border: 2px solid #1b1408; border-top: 0; border-right: 0; transform: translateY(-1px) rotate(-45deg); }
+  input[type=checkbox]:focus-visible, input:focus, select:focus { outline: none; border-color: var(--accent); }
+  label:has(> input[type=checkbox]) { display: inline-flex; align-items: center; gap: 8px; cursor: pointer; }
+  button.btn { background: var(--panel2); border: 1px solid var(--line); color: var(--text); padding: 7px 14px; border-radius: 7px; cursor: pointer; font: inherit; }
+  button.btn:hover { border-color: #444b57; }
+  button.play { padding: 2px 9px; font-size: 12px; }
+  button.main { background: var(--accent); border-color: var(--accent); color: #1b1408; font-weight: 600; }
+  button.main:hover { background: var(--accent2); }
+  button.main:disabled, button.btn:disabled { opacity: .45; cursor: default; }
+  .finders { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 10px 12px; }
+  @media (max-width: 860px) { .finders { grid-template-columns: 1fr; } }
+  .finder { display: flex; align-items: center; gap: 18px; background: var(--panel2); border: 1px solid var(--line); border-radius: 10px;
+            padding: 12px 16px; transition: border-color .15s, background .15s; }
+  .finder:hover { border-color: #3a404c; }
+  .finder:has(> .top input:checked) { border-color: rgba(232, 163, 61, .6); background: linear-gradient(180deg, rgba(232, 163, 61, .07), rgba(232, 163, 61, .02)), var(--panel2); }
+  .finder .top { display: flex; align-items: center; gap: 10px; cursor: pointer; color: var(--text); font-weight: 600; font-size: 14px; }
+  .finder .info { flex: 1; min-width: 0; }
+  .finder .top .name { white-space: nowrap; }
+  .finder .desc { color: var(--dim); font-size: 12.5px; line-height: 1.45; margin: 3px 0 0 26px; }
+  .finder .opts { display: flex; gap: 10px; flex-shrink: 0; padding-left: 16px; border-left: 1px dashed var(--line);
+                  align-self: stretch; align-items: center; transition: opacity .15s; }
+  .finder:not(:has(> .top input:checked)) .opts { opacity: .5; }
+  .field { display: flex; flex-direction: column; align-items: flex-start; gap: 4px; }
+  .qgrid .field select { width: 100%; }
+  .field .lbl { font-size: 11px; letter-spacing: .4px; text-transform: uppercase; color: var(--dim); }
+  .unit { display: inline-flex; align-items: center; background: var(--bg); border: 1px solid var(--line); border-radius: 6px; overflow: hidden; }
+  .unit:focus-within { border-color: var(--accent); }
+  .unit input[type=number] { width: 54px; border: 0; border-radius: 0; background: transparent; padding: 5px 8px; outline: none; }
+  .unit em { font-style: normal; font-size: 12px; color: var(--dim); padding: 0 9px 0 0; }
+  .badge { font-size: 10.5px; font-weight: 600; letter-spacing: .5px; text-transform: uppercase; color: var(--accent);
+           border: 1px solid rgba(232, 163, 61, .45); border-radius: 999px; padding: 1px 8px; cursor: help; }
+  table { width: 100%; border-collapse: collapse; }
+  th, td { text-align: left; padding: 8px 10px; border-bottom: 1px solid var(--line); vertical-align: middle; }
+  th { color: var(--dim); font-weight: 600; font-size: 11px; letter-spacing: .5px; text-transform: uppercase; position: sticky; top: 56px;
+       background: var(--panel); cursor: pointer; user-select: none; white-space: nowrap; }
+  th:not([data-sort]):not([data-s]) { cursor: default; }
+  td.num, th.num { text-align: right; font-variant-numeric: tabular-nums; }
+  tbody tr:last-child td { border-bottom: 0; }
+  tr.sel td { background: #2a2415; }
+  tbody tr:hover td { background: #1f232a; }
+  tbody tr.sel:hover td { background: #322a17; }
+  .chip { display: inline-block; padding: 2px 9px; border-radius: 10px; font-size: 12px; background: var(--panel2); border: 1px solid var(--line); }
+  .chips { display: flex; gap: 6px; flex-wrap: wrap; }
+  .chips button { background: var(--panel2); border: 1px solid var(--line); color: var(--dim); border-radius: 14px; padding: 4px 11px; cursor: pointer; font: inherit; font-size: 12.5px; }
+  .chips button.on { color: #1b1408; background: var(--accent); border-color: var(--accent); }
+  .k-kills { color: var(--accent2); } .k-deaths { color: var(--bad); } .k-fragrun { color: #c69cf0; } .k-impressive { color: var(--info); }
+  .k-flick, .k-midair, .k-multirail, .k-railstreak, .k-railkills { color: var(--ok); } .k-lgkills { color: var(--info); }
+  .dim { color: var(--dim); } .ok { color: var(--ok); } .bad { color: var(--bad); }
+  .sticky { position: sticky; bottom: 0; background: var(--panel); border-top: 1px solid var(--line); padding: 12px 0 0; margin-top: 10px; display: flex; gap: 12px; align-items: center; }
+  .ptable { width: 100%; margin-bottom: 12px; }
+  .ptable td { vertical-align: top; }
+  .ids { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; min-height: 34px; }
+  .idchip { display: inline-flex; align-items: center; gap: 6px; background: var(--bg); border: 1px solid var(--line); border-radius: 999px;
+            padding: 3px 4px 3px 10px; font: 12.5px Consolas, monospace; }
+  .idchip.main { border-color: rgba(232, 163, 61, .5); }
+  .idchip em { font: 10.5px "Segoe UI", sans-serif; font-style: normal; color: var(--accent); text-transform: uppercase; letter-spacing: .4px; }
+  .idchip button, .pchip button { background: none; border: 0; color: var(--dim); cursor: pointer; width: 20px; height: 20px; border-radius: 50%; font-size: 14px; line-height: 1; }
+  .idchip button:hover, .pchip button:hover { background: var(--panel2); color: var(--bad); }
+  .ids input { width: 190px; padding: 4px 9px; font-size: 12.5px; }
+  /* player picker on the Scan tab */
+  .ppick { background: var(--panel2); border: 1px solid rgba(232, 163, 61, .6); border-radius: 10px; padding: 12px 16px; }
+  .ppick .lbl { font-size: 11px; letter-spacing: .4px; text-transform: uppercase; color: var(--dim); margin-bottom: 8px; display: block; }
+  .ppick .sel { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; }
+  .pchip { display: inline-flex; align-items: center; gap: 6px; background: var(--accent); color: #1b1408; border-radius: 999px; padding: 3px 4px 3px 11px; font-weight: 600; font-size: 13px; }
+  .pchip small { font-weight: 400; opacity: .75; }
+  .pchip button { color: #5a3f10; } .pchip button:hover { background: rgba(0,0,0,.12); color: #1b1408; }
+  .psearch { position: relative; flex: 1; min-width: 240px; }
+  .psearch input { width: 100%; }
+  .pdrop { position: absolute; left: 0; right: 0; top: calc(100% + 4px); background: var(--panel); border: 1px solid var(--line); border-radius: 8px; z-index: 12;
+           box-shadow: 0 10px 30px rgba(0,0,0,.5); max-height: 320px; overflow: auto; display: none; }
+  .pdrop.on { display: block; }
+  .pdrop .opt { display: flex; align-items: center; gap: 10px; padding: 7px 12px; cursor: pointer; }
+  .pdrop .opt:hover, .pdrop .opt.hl { background: var(--panel2); }
+  .pdrop .opt b { font-weight: 600; } .pdrop .opt .al { color: var(--dim); font-size: 12px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; flex: 1; }
+  .pdrop .opt .g { color: var(--dim); font-size: 12px; white-space: nowrap; }
+  .pdrop .opt .kn { font-size: 10.5px; color: var(--accent); text-transform: uppercase; letter-spacing: .4px; }
+  .pdrop .head { padding: 6px 12px 4px; font-size: 10.5px; text-transform: uppercase; letter-spacing: .5px; color: var(--dim); }
+  .ptable td { padding: 5px 10px 5px 0; border: 0; } .ptable th { position: static; padding: 0 10px 6px 0; border: 0; }
+  .log { font: 12px/1.4 Consolas, monospace; color: var(--dim); white-space: pre-wrap; max-height: 320px; overflow: auto; background: var(--panel2);
+         border: 1px solid var(--line); border-radius: 8px; padding: 10px 12px; display: none; position: fixed; top: 58px; right: 22px; width: min(760px, 90vw);
+         z-index: 15; box-shadow: 0 10px 30px rgba(0,0,0,.5); }
+  a.link { color: var(--accent2); cursor: pointer; text-decoration: none; } a.link:hover { text-decoration: underline; }
+  #mTable td { white-space: nowrap; }
+  #mTable td.opp { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; max-width: 0; width: 30%; }
+  #mTable td.det { white-space: normal; min-width: 120px; }
+  #mTable.no-stat .c-stat, #mTable.no-det .c-det { display: none; }
+  a.vid { color: var(--ok); } a.vid:hover { text-decoration: underline; }
+  .mfilters { display: flex; flex-wrap: wrap; align-items: flex-end; gap: 10px 14px; padding: 12px 0 14px; margin-bottom: 4px; border-bottom: 1px solid var(--line); }
+  .mfilters select { min-width: 140px; }
+  .mfilters .unit input[type=number] { width: 58px; }
+  .mfilters .mf-end { margin-left: auto; display: flex; align-items: center; gap: 12px; }
+  .presets { display: flex; align-items: center; gap: 8px; margin: 4px 0 12px; }
+  .presets .lbl { font-size: 11px; letter-spacing: .4px; text-transform: uppercase; color: var(--dim); margin-right: 6px; }
+  .qgrid { display: grid; grid-template-columns: repeat(auto-fill, minmax(250px, 1fr)); gap: 12px 16px; margin-top: 6px; }
+  select { background: var(--panel2); border: 1px solid var(--line); color: var(--text); border-radius: 6px; padding: 6px 9px; font: inherit; }
+  .card-head { display: flex; align-items: center; gap: 14px; margin-bottom: 14px; }
+  .card-head h2 { margin: 0; }
+  .card-head .summary { margin-left: auto; color: var(--dim); font-size: 13px; }
+  .card-head .summary b { color: var(--text); font-weight: 600; }
+  .seg { display: inline-flex; background: var(--bg); border: 1px solid var(--line); border-radius: 8px; padding: 2px; }
+  .seg button { background: none; border: 0; color: var(--dim); font: inherit; font-size: 13px; padding: 4px 12px; border-radius: 6px; cursor: pointer; }
+  .seg button.on { background: var(--panel2); color: var(--text); box-shadow: 0 0 0 1px var(--line); }
+  .seg button:disabled { opacity: .35; cursor: default; }
+  .field-row { display: flex; align-items: center; gap: 12px; margin-bottom: 12px; }
+  .field-row > .lbl { width: var(--lblw); flex-shrink: 0; color: var(--dim); font-size: 11px; letter-spacing: .4px; text-transform: uppercase; }
+  .field-row:last-child { margin-bottom: 0; }
+  .fields { display: flex; flex-wrap: wrap; align-items: flex-end; gap: 12px 18px; }
+  .help { color: var(--dim); font-size: 13px; margin-top: 12px; }
+  .pills { display: flex; flex-wrap: wrap; gap: 6px; }
+  .pills button { background: var(--panel2); border: 1px solid var(--line); color: var(--dim); border-radius: 999px; padding: 4px 12px;
+                  font: inherit; font-size: 12.5px; cursor: pointer; }
+  .pills button:hover { color: var(--text); border-color: #444b57; }
+  .pills button.on { background: var(--accent); border-color: var(--accent); color: #1b1408; font-weight: 600; }
+  .pills .sep { width: 1px; background: var(--line); margin: 3px 4px; }
+  .daterange { display: flex; align-items: center; gap: 10px; }
+  .daterange .hint { font-size: 12px; margin-left: 6px; }
+  .pick-tools { display: flex; align-items: center; gap: 10px; margin: 2px 0 10px calc(var(--lblw) + 12px); }
+  .pick-tools input[type=text] { flex: 1; }
+  .pick-list { margin-left: calc(var(--lblw) + 12px); max-height: 360px; overflow: auto; border: 1px solid var(--line); border-radius: 8px; }
+  .pick-list th { top: 0; }
+  .pick-list td { padding: 5px 8px; white-space: nowrap; }
+  .pick-list tr { cursor: pointer; }
+  .pick-more { margin: 6px 0 4px calc(var(--lblw) + 12px); font-size: 12px; }
+  .empty { color: var(--dim); padding: 30px; text-align: center; }
+  /* ---- matches */
+  .mt-bar { display: flex; flex-wrap: wrap; align-items: center; gap: 10px 14px; }
+  .mt-bar .grow { margin-left: auto; display: flex; align-items: center; gap: 10px; }
+  .mt-custom { display: none; align-items: center; gap: 8px; margin-top: 10px; }
+  .h3 { margin: 22px 0 10px; }
+  .h3:first-child { margin-top: 0; }
+  .tiles { display: grid; grid-template-columns: repeat(auto-fill, minmax(150px, 1fr)); gap: 10px; }
+  .tile { background: var(--panel2); border: 1px solid var(--line); border-radius: 8px; padding: 11px 14px 12px; }
+  .tile b { display: block; font-size: 23px; font-weight: 700; line-height: 1.15; font-variant-numeric: tabular-nums; letter-spacing: -.3px; }
+  .tile b small { font-size: 15px; color: var(--dim); font-weight: 600; }
+  .tile span { color: var(--dim); font-size: 12.5px; }
+  .wrow { display: grid; grid-template-columns: 1fr 1fr; gap: 10px 28px; }
+  .wbar { display: flex; gap: 2px; height: 14px; margin-bottom: 8px; }
+  .wbar i { display: block; height: 100%; min-width: 3px; border-radius: 2px; }
+  .wbar i:first-child { border-radius: 4px 2px 2px 4px; } .wbar i:last-child { border-radius: 2px 4px 4px 2px; } .wbar i:only-child { border-radius: 4px; }
+  .legend { display: flex; flex-wrap: wrap; gap: 4px 14px; font-size: 12.5px; }
+  .legend span { display: inline-flex; align-items: center; gap: 6px; }
+  .legend .sw { width: 10px; height: 10px; border-radius: 2px; flex-shrink: 0; }
+  .legend em { font-style: normal; color: var(--dim); }
+  .chart-head { display: flex; flex-wrap: wrap; align-items: center; gap: 10px 16px; margin-bottom: 8px; }
+  .chart-head .grow { margin-left: auto; }
+  .series { display: flex; flex-wrap: wrap; gap: 6px; }
+  .series button { display: inline-flex; align-items: center; gap: 7px; background: var(--panel2); border: 1px solid var(--line); color: var(--text);
+                   border-radius: 999px; padding: 3px 11px 3px 9px; font: inherit; font-size: 12.5px; cursor: pointer; }
+  .series button i { width: 14px; height: 3px; border-radius: 2px; }
+  .series button.off { color: var(--dim); opacity: .55; }
+  .series button.off i { background: var(--line) !important; }
+  .chart { position: relative; }
+  .chart svg { display: block; width: 100%; height: 260px; overflow: visible; }
+  .chart .tip { position: absolute; pointer-events: none; background: #0d0f12; border: 1px solid var(--line); border-radius: 8px; padding: 8px 10px;
+                font-size: 12.5px; white-space: nowrap; display: none; box-shadow: 0 6px 18px rgba(0,0,0,.45); z-index: 3; }
+  .chart .tip .r { display: flex; align-items: center; gap: 7px; } .chart .tip .r b { margin-left: auto; padding-left: 14px; font-variant-numeric: tabular-nums; }
+  .chart .tip .sw { width: 10px; height: 3px; border-radius: 2px; }
+  .rivals { display: grid; grid-template-columns: repeat(auto-fill, minmax(260px, 1fr)); gap: 10px; }
+  .rival { background: var(--panel2); border: 1px solid var(--line); border-radius: 8px; padding: 11px 14px; cursor: pointer; }
+  .rival:hover { border-color: #444b57; }
+  .rival .cap { color: var(--dim); font-size: 12px; } .rival b { font-size: 19px; } .rival .n { color: var(--dim); margin-left: 6px; }
+  .rival .sid { color: var(--dim); font-size: 11.5px; font-family: Consolas, monospace; }
+  .an-grid { display: grid; grid-template-columns: 1fr 1fr; gap: 14px 28px; }
+  .an-grid table td, .an-grid table th { padding: 5px 8px; }
+  .an-grid th { position: static; cursor: default; }
+
+  .pager { display: flex; align-items: center; gap: 14px; margin-top: 12px; }
+  .pager .pages { display: flex; align-items: center; gap: 4px; margin-left: auto; }
+  .pager .pages button { min-width: 32px; height: 30px; padding: 0 8px; background: var(--panel2); border: 1px solid var(--line); color: var(--text);
+                         border-radius: 7px; cursor: pointer; font: inherit; font-size: 13px; font-variant-numeric: tabular-nums; }
+  .pager .pages button:hover:not(:disabled) { border-color: #444b57; }
+  .pager .pages button.on { background: var(--accent); border-color: var(--accent); color: #1b1408; font-weight: 600; }
+  .pager .pages button:disabled { opacity: .35; cursor: default; }
+  .pager .gap { color: var(--dim); padding: 0 2px; }
+  .pager select { padding: 4px 8px; }
+  td.pm { font-weight: 600; } td.pm.up { color: #4fd468; } td.pm.down { color: #f07576; }
+  .best { display: grid; grid-template-columns: repeat(auto-fill, minmax(200px, 1fr)); gap: 10px; }
+  .best .b { background: var(--panel2); border: 1px solid var(--line); border-radius: 8px; overflow: hidden; cursor: pointer; }
+  .best .b:hover { border-color: #444b57; }
+  .best img { width: 100%; aspect-ratio: 16/9; object-fit: cover; display: block; background: #0b0c0e; }
+  .best .noimg { width: 100%; aspect-ratio: 16/9; background: #0b0c0e; display: grid; place-items: center; color: var(--dim); font-size: 12px; }
+  .best .t { padding: 8px 11px 10px; } .best .t b { font-size: 18px; } .best .t .cap { color: var(--dim); font-size: 12px; }
+  .thumb { width: 64px; height: 36px; object-fit: cover; border-radius: 4px; display: block; background: #0b0c0e; }
+  .res { display: inline-block; min-width: 22px; text-align: center; font-weight: 700; font-size: 12px; border-radius: 4px; padding: 1px 6px; }
+  .res.W { background: rgba(10, 172, 35, .18); color: #4fd468; } .res.L { background: rgba(220, 60, 61, .18); color: #f07576; } .res.D { background: var(--panel2); color: var(--dim); }
+  #mtTable td { white-space: nowrap; }
+  #mtTable tbody tr { cursor: pointer; }
+  .thumb { cursor: zoom-in; }
+  .thumb.none { cursor: default; background: repeating-linear-gradient(135deg, #16181d 0 6px, #1b1e24 6px 12px); border: 1px solid var(--line); }
+  #shotPop { position: fixed; z-index: 30; pointer-events: none; display: none; width: 900px; border-radius: 8px; border: 1px solid var(--line);
+             box-shadow: 0 10px 30px rgba(0,0,0,.6); background: #0b0c0e; }
+  .upd { background: rgba(92,196,127,.12); border: 1px solid rgba(92,196,127,.5); color: var(--ok); border-radius: 999px; padding: 4px 12px;
+         font: inherit; font-size: 12.5px; font-weight: 600; cursor: pointer; white-space: nowrap; }
+  .upd:hover { background: rgba(92,196,127,.2); }
+  #updBox .notes { white-space: pre-wrap; background: var(--bg); border: 1px solid var(--line); border-radius: 8px; padding: 12px 14px; max-height: 320px; overflow: auto; color: var(--dim); font-size: 13px; }
+  /* setup wizard */
+  #wizard .box { width: min(860px, 100%); padding: 0; overflow: hidden; margin-top: 10px; }
+  .wz-head { display: flex; align-items: center; gap: 14px; padding: 16px 24px; border-bottom: 1px solid var(--line); background: var(--panel2); }
+  .wz-head h2 { margin: 0; font-size: 16px; } .wz-head h2 span { color: var(--accent); }
+  .wz-steps { display: flex; gap: 6px; margin-left: auto; }
+  .wz-steps span { font-size: 12px; color: var(--dim); padding: 4px 10px; border-radius: 99px; border: 1px solid var(--line); }
+  .wz-steps span.on { color: #1b1408; background: var(--accent); border-color: var(--accent); font-weight: 600; }
+  .wz-steps span.done { color: var(--ok); border-color: rgba(92,196,127,.4); }
+  .wz-body { padding: 20px 24px 8px; min-height: 380px; }
+  .wz-body h3 { margin: 0 0 4px; font-size: 15px; } .wz-body p { margin: 0 0 14px; color: var(--dim); }
+  .wz-body .sec { margin: 18px 0 8px; font-size: 11.5px; letter-spacing: .6px; text-transform: uppercase; color: var(--accent); font-weight: 600; }
+  .wz-foot { display: flex; align-items: center; gap: 10px; padding: 14px 24px; border-top: 1px solid var(--line); }
+  .wz-foot .note { color: var(--dim); font-size: 12.5px; margin-right: auto; }
+  .wopt { display: flex; align-items: center; gap: 12px; padding: 10px 14px; border: 1px solid var(--line); border-radius: 9px; margin-bottom: 8px; cursor: pointer; background: var(--bg); }
+  .wopt:hover { border-color: #444b57; } .wopt.on { border-color: var(--accent); background: rgba(232,163,61,.06); }
+  .wopt.off { opacity: .5; cursor: default; }
+  .wopt input[type=radio] { accent-color: var(--accent); margin: 0; }
+  .wopt .t { font-weight: 600; } .wopt .s { color: var(--dim); font-size: 12.5px; word-break: break-all; }
+  .wopt .n { margin-left: auto; text-align: right; color: var(--dim); font-size: 12.5px; white-space: nowrap; }
+  .wopt .n b { color: var(--text); font-size: 15px; }
+  .tool { display: grid; grid-template-columns: 26px 1fr; gap: 4px 12px; padding: 14px 0; border-top: 1px solid var(--line); }
+  .tool:first-of-type { border-top: 0; }
+  .tool .ic { width: 22px; height: 22px; border-radius: 50%; display: grid; place-items: center; font-size: 13px; font-weight: 700; margin-top: 1px; }
+  .tool .ic.ok { background: rgba(92,196,127,.15); color: var(--ok); } .tool .ic.no { background: rgba(229,96,90,.15); color: var(--bad); }
+  .tool .ic.opt2 { background: rgba(232,163,61,.15); color: var(--accent); }
+  .tool .what { font-weight: 600; } .tool .what em { font-style: normal; font-weight: 400; color: var(--dim); font-size: 12.5px; margin-left: 6px; }
+  .tool .more { grid-column: 2; } .tool .more .wopt { margin: 8px 0 0; padding: 8px 12px; }
+  .tool .acts { display: flex; gap: 8px; flex-wrap: wrap; margin-top: 8px; align-items: center; }
+  .tool .acts a, .wz-body a { color: var(--info); }
+  .wz-prog { margin: 12px 0 0; padding: 10px 14px; border: 1px solid var(--line); border-radius: 9px; background: var(--bg); }
+  .wz-prog .bar i { display: block; height: 100%; background: var(--accent); }
+  .sum { display: grid; grid-template-columns: 22px 150px 1fr; gap: 8px 10px; align-items: baseline; margin: 6px 0 16px; }
+  .sum .k { color: var(--dim); } .sum .v { word-break: break-all; }
+  .modal { position: fixed; inset: 0; background: rgba(0,0,0,.6); z-index: 20; display: none; align-items: flex-start; justify-content: center; overflow: auto; padding: 40px 20px; }
+  .modal.on { display: flex; }
+  .modal .box { background: var(--panel); border: 1px solid var(--line); border-radius: 12px; width: min(1100px, 100%); padding: 18px 22px; }
+  .modal .shot { width: 100%; border-radius: 8px; display: block; margin-bottom: 14px; background: #0b0c0e; }
+  .modal .cols { display: grid; grid-template-columns: 1fr 1fr; gap: 6px 28px; }
+  .modal table td, .modal table th { padding: 4px 8px; }
+  .modal th { position: static; cursor: default; }
+  .modal tr.me td { background: #2a2415; }
+  .pfilter { display: none; }
+  .note { font-size: 12px; color: var(--dim); margin-top: 8px; }
+  /* ---- matches views */
+  .viewbar { display: flex; align-items: center; gap: 14px; margin: 0 0 16px; }
+  .seg.big button { padding: 7px 18px; font-size: 13.5px; }
+  .mview { display: none; } .mview.on { display: block; }
+  .wtable-wrap { overflow-x: auto; }
+  .wtable th, .wtable td { text-align: right; font-variant-numeric: tabular-nums; white-space: nowrap; }
+  .wtable th:first-child, .wtable td:first-child { text-align: left; }
+  .wtable th { position: static; cursor: default; }
+  .wtable .wh { display: inline-flex; align-items: center; gap: 7px; color: var(--text); font-size: 12px; letter-spacing: .3px; }
+  .wtable .wh i { width: 10px; height: 10px; border-radius: 2px; }
+  .wtable tr.strong td { font-weight: 700; background: rgba(255,255,255,.025); }
+  .wtable td.na { color: #5d6470; }
+  .wtable.heat tbody tr { cursor: pointer; }
+  .wtable.heat td.cell { position: relative; }
+  .wtable.heat tr.on td { background: #2a2415; }
+  .field.inline { flex-direction: row; align-items: center; gap: 8px; margin-left: 14px; }
+  .field.inline .unit input[type=number] { width: 50px; }
+  .maptiles { grid-template-columns: repeat(4, minmax(0, 1fr)); }
+  @media (max-width: 1000px) { .maptiles { grid-template-columns: repeat(2, minmax(0, 1fr)); } }
+  .maptiles .tile { min-width: 0; }
+  .maptiles .tile > span:first-child { display: block; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+  .maptiles .tile b { font-size: 19px; margin-top: 2px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+  .maptiles .tile .sub { display: block; color: var(--text); font-size: 13px; margin-top: 2px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+  .wr { display: flex; align-items: center; gap: 8px; }
+  .wr .track { flex: 1; height: 6px; background: var(--bg); border-radius: 3px; overflow: hidden; display: flex; }
+  .wr .track i { display: block; height: 100%; background: #4fd468; border-radius: 3px; }
+  .wr span { width: 34px; text-align: right; font-variant-numeric: tabular-nums; font-size: 13px; }
+  #mpTable tbody tr { cursor: pointer; }
+  /* ---- saved scans */
+  .s-day { font-size: 11.5px; letter-spacing: .8px; text-transform: uppercase; color: var(--dim); font-weight: 600; margin: 18px 0 8px; }
+  .s-day:first-child { margin-top: 0; }
+  .scan { display: grid; grid-template-columns: 1fr auto auto; align-items: center; gap: 18px; background: var(--panel2); border: 1px solid var(--line);
+          border-radius: 10px; padding: 12px 14px 12px 16px; margin-bottom: 8px; transition: border-color .15s; }
+  .scan:hover { border-color: #444b57; }
+  .scan.open { border-color: rgba(232, 163, 61, .65); background: linear-gradient(90deg, rgba(232, 163, 61, .09), rgba(232, 163, 61, 0) 60%), var(--panel2); }
+  .scan .ttl { font-weight: 600; font-size: 14.5px; display: flex; align-items: center; gap: 8px; min-width: 0; }
+  .scan .ttl span.n { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+  .scan .now { font-size: 10.5px; font-weight: 700; letter-spacing: .5px; text-transform: uppercase; color: #1b1408; background: var(--accent); border-radius: 999px; padding: 1px 8px; flex-shrink: 0; }
+  .scan .tags { display: flex; flex-wrap: wrap; gap: 6px; margin-top: 7px; }
+  .scan .tag { font-size: 12px; padding: 2px 9px; border-radius: 999px; background: var(--bg); border: 1px solid var(--line); color: var(--dim); white-space: nowrap; }
+  .scan .tag b { color: var(--text); font-weight: 600; }
+  .scan .nums { display: flex; gap: 22px; }
+  .scan .nums div { text-align: right; min-width: 56px; }
+  .scan .nums b { display: block; font-size: 18px; font-weight: 700; font-variant-numeric: tabular-nums; line-height: 1.2; }
+  .scan .nums span { font-size: 11px; color: var(--dim); text-transform: uppercase; letter-spacing: .4px; }
+  .scan .acts { display: flex; gap: 6px; align-items: center; white-space: nowrap; }
+  .scan .acts .btn { padding: 6px 12px; }
+  .icon-btn { background: none; border: 1px solid transparent; color: var(--dim); border-radius: 7px; width: 32px; height: 32px; cursor: pointer; display: inline-grid; place-items: center; }
+  .icon-btn:hover { background: var(--bg); border-color: var(--line); color: var(--text); }
+  .icon-btn.del:hover { color: var(--bad); }
+  .icon-btn svg { width: 15px; height: 15px; }
+</style>
+</head>
+<body>
+<header>
+  <h1>QL <span>Highlights</span></h1>
+  <nav>
+    <button data-tab="scan" class="on">Scan</button>
+    <button data-tab="moments">Moments <span id="nMoments" class="dim"></span></button>
+    <button data-tab="scans">Scans</button>
+    <button data-tab="videos">Videos</button>
+    <button data-tab="matches">Matches</button>
+    <button data-tab="settings">Settings</button>
+  </nav>
+  <div class="job" id="job">
+    <div class="txt"><div id="jobText" title="">Loading…</div><div class="bar"><i id="jobBar"></i></div></div>
+    <button class="btn sm" id="stopBtn" style="display:none">Stop</button>
+    <button class="btn sm" id="logBtn" title="Show the log">Log</button>
+  </div>
+  <button class="upd" id="updBtn" style="display:none"></button>
+  <div class="ver" title="UDT + WolfcamQL">v__VERSION__</div>
+  <div id="log" class="log"></div>
+</header>
+<main>
+  <div id="problems" class="problems" style="display:none"></div>
+
+  <!-- ============================================================ SCAN -->
+  <section id="scan" class="on">
+    <div class="card">
+      <div class="card-head"><h2>Which demos</h2>
+        <div class="seg" id="modeSeg"><button data-mode="range">By date</button><button data-mode="pick">Pick demos</button></div>
+        <span class="summary" id="demoCount"></span></div>
+      <div class="field-row"><span class="lbl">Folder</span><input type="text" class="wide" id="demo_dir"></div>
+      <div id="rangePane">
+        <div class="field-row"><span class="lbl">Range</span><div class="pills" id="rangePills"></div></div>
+        <div class="field-row" id="customRow"><span class="lbl"></span>
+          <div class="daterange"><input type="date" id="date_from"><span class="dim">to</span><input type="date" id="date_to">
+          <span class="dim hint">Leave the end empty for "until today".</span></div></div>
+      </div>
+      <div id="pickPane" style="display:none">
+        <div class="pick-tools"><input type="text" id="pickSearch" placeholder="Search: map, type, date (e.g. 2026-12-2, overkill, CA)">
+          <button class="btn" id="pickShown">Select shown</button><button class="btn" id="pickClear">Clear</button>
+          <label class="dim"><input type="checkbox" id="pickOnly"> Show picked only</label></div>
+        <div class="pick-list"><table><thead><tr><th style="width:34px"></th><th style="width:72px"></th><th>Recorded</th><th>Type</th><th>Map</th><th class="num" style="width:80px">Size</th></tr></thead>
+          <tbody id="pickBody"></tbody></table></div>
+        <div class="dim pick-more" id="pickMore"></div>
+      </div>
+      <div class="field-row"><span class="lbl"></span><label class="dim"><input type="checkbox" id="skip_clips"> Skip clip files (already-cut demos in the same folder)</label></div>
+    </div>
+    <div class="card">
+      <h2>What to look for</h2>
+      <div class="finders" id="finders"></div>
+    </div>
+    <div class="row"><button class="main btn" id="scanBtn">Scan</button>
+      <span class="dim">Every scan is saved on the Scans tab, so you can go back to its results without scanning again.</span></div>
+  </section>
+
+  <!-- ============================================================ MOMENTS -->
+  <section id="moments">
+    <div class="card">
+      <div class="card-head"><h2>Moments</h2><span class="dim" id="openScan" style="display:none;font-size:13px">from <b id="openName" style="color:var(--text)"></b>
+        <span id="openWhen"></span></span><a class="link" id="toScans" style="margin-left:auto;font-size:13px">Other scans</a></div>
+      <div class="row">
+        <div class="chips" id="kindChips"></div>
+        <input type="text" id="search" placeholder="Search: map, opponent, date…" style="margin-left:auto;width:240px">
+      </div>
+      <div class="mfilters" id="mFilters">
+        <label class="field"><span class="lbl">Map</span><select id="fMap"></select></label>
+        <label class="field"><span class="lbl">Weapon</span><select id="fWeapon"></select></label>
+        <label class="field"><span class="lbl">Rendered</span><select id="fRendered"><option value="">All</option><option value="no">Not rendered</option><option value="yes">Rendered</option></select></label>
+        <label class="field" data-metric="acc"><span class="lbl">LG accuracy</span><span class="unit"><input type="number" id="fAcc" min="0" max="100" placeholder="any"><em>% +</em></span></label>
+        <label class="field" data-metric="shots"><span class="lbl">LG burst</span><span class="unit"><input type="number" id="fShots" min="0" placeholder="any"><em>shots +</em></span></label>
+        <label class="field" data-metric="rails"><span class="lbl">Rails on them</span><span class="unit"><input type="number" id="fRails" min="0" placeholder="any"><em>+</em></span></label>
+        <label class="field" data-metric="rshots"><span class="lbl">Rail shots</span><span class="unit"><input type="number" id="fRShots" min="0" placeholder="any"><em>or fewer</em></span></label>
+        <label class="field" data-metric="count"><span class="lbl" id="fCountLbl">Count</span><span class="unit"><input type="number" id="fCount" min="0" placeholder="any"><em>+</em></span></label>
+        <div class="mf-end"><span class="dim" id="fInfo"></span><button class="btn" id="fReset">Reset</button></div>
+      </div>
+      <table id="mTable">
+        <thead id="mHead"><tr>
+          <th style="width:30px"><input type="checkbox" id="selAll" title="Select all shown"></th><th style="width:40px"></th>
+          <th data-sort="date">Date</th><th data-sort="map">Map</th><th data-sort="finder">Moment</th>
+          <th data-sort="weapon">Weapon</th><th data-sort="opponents">Opponents</th><th data-sort="statval" class="c-stat">Hits</th>
+          <th class="c-det">Details</th><th data-sort="round" class="num">Round</th><th>Clip</th>
+        </tr></thead>
+        <tbody id="mBody"></tbody>
+      </table>
+      <div id="mEmpty" class="empty">No moments yet. Pick your demos and finders on the Scan tab, then press Scan.</div>
+      <div class="sticky">
+        <button class="main btn" id="renderBtn" disabled>Render selected</button>
+        <span id="selInfo" class="dim"></span>
+      </div>
+    </div>
+  </section>
+
+  <!-- ============================================================ SCANS -->
+  <section id="scans">
+    <div class="card">
+      <div class="card-head"><h2>Saved scans</h2><span class="summary" id="sCount"></span>
+        <input type="text" id="sSearch" placeholder="Search: finder, player, date…" style="width:240px;margin-left:16px"></div>
+      <div class="dim" style="margin:-6px 0 14px;font-size:13px"><b>Open</b> shows a scan's moments without scanning. <b>Use settings</b> puts its demos, finders and
+        players back on the Scan tab. Scanning again with exactly the same settings updates the scan instead of adding a new one.</div>
+      <div id="sBody"></div>
+      <div id="sEmpty" class="empty" style="display:none">No saved scans yet. Run one on the Scan tab.</div>
+    </div>
+  </section>
+
+  <!-- ============================================================ MATCHES -->
+  <section id="matches">
+    <div class="card">
+      <div class="card-head"><h2>Matches</h2><span class="summary" id="mtIdx"></span><button class="btn" id="mtIndex">Index new demos</button></div>
+      <div class="pills" id="mtPills"></div>
+      <div class="mt-custom" id="mtCustom"><input type="date" id="mtFrom"><span class="dim">to</span><input type="date" id="mtTo"></div>
+      <div class="mfilters" style="border:0;padding-bottom:0">
+        <label class="field"><span class="lbl">Game type</span><select id="mtType"></select></label>
+        <label class="field"><span class="lbl">Map</span><select id="mtMap"></select></label>
+        <label class="field"><span class="lbl">Result</span><select id="mtRes"><option value="">All</option><option value="W">Wins</option><option value="L">Losses</option></select></label>
+        <label class="field pfilter" id="mtPWrap"><span class="lbl">Player</span><span class="chip" id="mtPlayer"></span></label>
+        <div class="mf-end"><span class="dim" id="mtInfo"></span><button class="btn" id="mtUse" title="Switch the Scan tab to Pick demos with exactly these games">Scan these games</button></div>
+      </div>
+    </div>
+    <div id="mtEmpty" class="card empty" style="display:none"></div>
+    <div id="mtBody">
+      <div class="viewbar"><div class="seg big" id="mtView"><button data-v="overview">Overview</button><button data-v="weapons">Weapons</button><button data-v="maps">Maps</button></div>
+        <span class="dim" id="mtViewNote"></span></div>
+      <div id="mvWeapons" class="mview">
+        <div class="card"><div class="card-head"><h2>Weapon performance</h2><span class="summary" id="wpSum"></span></div>
+          <div class="wtable-wrap"><table class="wtable" id="wpTable"></table></div>
+          <div class="note">Kills and deaths come from the kill feed. Hits and shots are counted from your own view of the game, so they cover games you recorded as a player.
+            Shotgun shots can't be counted (CA gives unlimited shells and each pellet counts as a hit), so it only has kills and deaths.</div></div>
+        <div class="card"><div class="card-head"><h2>Weapons by map</h2><div class="seg" id="wmMetric"></div><span class="summary" id="wmHidden">Click a map for its full weapon table</span><label class="field inline"><span class="lbl">Min games</span><span class="unit"><input type="number" class="minGames" id="wmMin" min="1" max="500"><em>+</em></span></label></div>
+          <div class="wtable-wrap"><table class="wtable heat" id="wmTable"></table></div></div>
+        <div class="card" id="wmDetailCard" style="display:none"><div class="card-head"><h2 id="wmDetailTitle"></h2><button class="btn sm" id="wmDetailClose" style="margin-left:auto">Close</button></div>
+          <div class="wtable-wrap"><table class="wtable" id="wmDetail"></table></div></div>
+      </div>
+      <div id="mvMaps" class="mview">
+        <div class="card"><div class="card-head"><h2>Map highlights</h2><span class="summary" id="mpHidden"></span><label class="field inline"><span class="lbl">Min games</span><span class="unit"><input type="number" class="minGames" id="mpMin" min="1" max="500"><em>+</em></span></label></div>
+          <div class="tiles maptiles" id="mpTiles"></div></div>
+        <div class="card"><div class="card-head"><h2>All maps</h2><span class="summary">Click a map to see its games in the Overview</span></div>
+          <table id="mpTable"><thead><tr>
+            <th data-m="map">Map</th><th data-m="games" class="num">Games</th><th data-m="w" class="num">Won</th><th data-m="l" class="num">Lost</th>
+            <th data-m="wr" style="width:150px">Win rate</th><th data-m="kd" class="num">K/D</th><th data-m="score" class="num">Avg score</th>
+            <th data-m="dmg" class="num">Avg damage</th><th data-m="acc" class="num">Accuracy</th><th data-m="imp" class="num">Imp / game</th>
+            <th data-m="fb" class="num" title="First bloods per game (CA)">FB / game</th><th data-m="best" class="num">Best score</th>
+          </tr></thead><tbody id="mpRows"></tbody></table></div>
+      </div>
+      <div id="mvOverview" class="mview">
+      <div class="card">
+        <div class="h3">Stat line</div><div class="tiles" id="mtTiles"></div>
+        <div class="wrow" style="margin-top:6px">
+          <div><div class="h3">Frags by weapon</div><div id="mtFragsW"></div></div>
+          <div><div class="h3">Deaths by weapon</div><div id="mtDeathsW"></div></div>
+        </div>
+      </div>
+      <div class="card">
+        <div class="chart-head">
+          <div class="seg" id="mtMetric"></div>
+          <div class="series" id="mtSeries"></div>
+          <div class="grow seg" id="mtN"></div>
+        </div>
+        <div class="chart" id="mtChart"></div>
+        <div class="note" id="mtChartNote"></div>
+      </div>
+      <div class="card">
+        <div class="h3">Rivals</div><div class="rivals" id="mtRivals"></div>
+        <div class="an-grid" style="margin-top:6px">
+          <div><div class="h3">You killed most</div><table><thead><tr><th>Player</th><th class="num">Kills</th><th class="num">Their kills on you</th><th class="num" title="Your kills on them minus their kills on you">+/−</th><th class="num">Games</th></tr></thead><tbody id="mtTopK"></tbody></table></div>
+          <div><div class="h3">Killed you most</div><table><thead><tr><th>Player</th><th class="num">Deaths</th><th class="num">Your kills on them</th><th class="num" title="Your kills on them minus their kills on you">+/−</th><th class="num">Games</th></tr></thead><tbody id="mtTopD"></tbody></table></div>
+        </div>
+        <div class="note">Players are grouped by SteamID, so name changes don't split them. Hover a name for their other aliases; click a row to see only games with that player.</div>
+      </div>
+      <div class="card"><div class="h3">Best games</div><div class="best" id="mtBest"></div></div>
+      <div class="card">
+        <div class="h3">Games</div>
+        <table id="mtTable"><thead><tr>
+          <th style="width:72px"></th><th data-s="when">Date</th><th data-s="map">Map</th><th data-s="type">Type</th><th data-s="result">Result</th>
+          <th data-s="score" class="num">Score</th><th data-s="kills" class="num">Kills</th><th data-s="deaths" class="num">Deaths</th><th data-s="kd" class="num">K/D</th>
+          <th data-s="acc" class="num">Acc</th><th data-s="aLG" class="num" title="Lightning gun accuracy">LG</th><th data-s="aRail" class="num" title="Railgun accuracy">RG</th><th data-s="aRocket" class="num" title="Rocket accuracy">RL</th><th data-s="dmg" class="num">Damage</th><th data-s="imp" class="num">Imp</th><th data-s="fb" class="num" title="First bloods (CA)">FB</th>
+        </tr></thead><tbody id="mtRows"></tbody></table>
+        <div class="pager"><span class="dim" id="mtMore"></span>
+          <div class="pages" id="mtPages"></div>
+          <label class="field inline"><span class="lbl">Per page</span><select id="mtPer"><option>25</option><option>50</option><option>100</option></select></label></div>
+      </div>
+      </div>
+    </div>
+  </section>
+  <div class="modal" id="updModal"><div class="box" id="updBox" style="width:min(640px,100%)"></div></div>
+  <div class="modal" id="wizard"><div class="box">
+    <div class="wz-head"><h2>QL <span>Highlights</span> setup</h2><div class="wz-steps" id="wzSteps"></div>
+      <button class="btn sm" id="wzClose" title="Close setup">✕</button></div>
+    <div class="wz-body" id="wzBody"></div>
+    <div class="wz-foot"><span class="note" id="wzNote"></span><button class="btn" id="wzBack">Back</button><button class="btn main" id="wzNext">Next</button></div>
+  </div></div>
+  <div class="modal" id="mtModal"><div class="box" id="mtDetail"></div></div>
+  <img id="shotPop" alt="">
+  <div class="modal" id="shotView" style="align-items:center;z-index:40;cursor:zoom-out" onclick="this.classList.remove('on')"><img id="shotBig" alt="" style="max-width:96vw;max-height:94vh;border-radius:8px"></div>
+
+  <!-- ============================================================ VIDEOS -->
+  <section id="videos">
+    <div class="card">
+      <div class="card-head"><h2>Rendered clips</h2><span class="summary" id="vDir"></span>
+        <button class="btn" id="openDir">Open folder</button></div>
+      <table><thead><tr><th>File</th><th>Moment</th><th>From scan</th><th class="num" style="width:80px">Size</th><th style="width:220px"></th></tr></thead><tbody id="vBody"></tbody></table>
+      <div id="vEmpty" class="empty" style="display:none">Nothing rendered yet.</div>
+    </div>
+  </section>
+
+  <!-- ============================================================ SETTINGS -->
+  <section id="settings">
+    <div class="card">
+      <div class="card-head"><h2>Players</h2><span class="summary">Matched by SteamID, so name changes don't matter. Pick who to look for on the Scan tab.</span></div>
+      <div class="field-row"><span class="lbl">Your SteamID</span><input type="text" id="me" style="width:240px"></div>
+      <div class="field-row" style="align-items:flex-start"><span class="lbl" style="padding-top:8px">Known players</span><div style="flex:1">
+        <table class="ptable"><thead><tr><th>Name</th><th>SteamIDs <span style="text-transform:none;letter-spacing:0;font-weight:400">· add alt accounts so they count as the same player</span></th><th></th></tr></thead><tbody id="players"></tbody></table>
+        <button class="btn" id="addPlayer">+ Add player</button></div></div>
+    </div>
+    <div class="card">
+      <h2>Clip length</h2>
+      <div class="fields">
+        <label class="field"><span class="lbl">Before the moment</span><span class="unit"><input type="number" id="lead" min="0" max="30"><em>s</em></span></label>
+        <label class="field"><span class="lbl">After</span><span class="unit"><input type="number" id="tail" min="0" max="30"><em>s</em></span></label>
+        <label class="field"><span class="lbl">Handles at each end</span><span class="unit"><input type="number" id="handle" min="0" max="10"><em>s</em></span></label>
+      </div>
+      <div class="help">Handles give room for transitions in DaVinci Resolve. A 1-kill clip with 5 + 5 + 2 × 2 is 14 seconds.</div>
+    </div>
+    <div class="card">
+      <h2>Video</h2>
+      <div class="field-row"><span class="lbl">Save to</span><input type="text" class="wide" id="output_dir"><button class="btn" data-browse="output_dir" data-kind="folder">Browse…</button></div>
+      <div class="field-row"><span class="lbl">Presets</span><div class="presets" style="margin:0">
+        <button class="btn" data-preset="discord" title="Your look with sharp textures, 1080p, sized to fit Discord">Discord clip</button>
+        <button class="btn" data-preset="movie" title="Cinematic look, rendered at 1440p and scaled to 1080p, editing quality">Movie / editing</button></div></div>
+      <div class="qgrid">
+        <label class="field"><span class="lbl">Look</span><select id="look">
+          <option value="mine">My Wolf Whisperer look</option><option value="sharp" title="Your look with r_picmip 0">My look + sharp textures</option><option value="cinematic" title="picmip 0, 16× texture filtering, dynamic lights, smooth curves">Cinematic (more detail)</option></select></label>
+        <label class="field"><span class="lbl">Resolution</span><select id="render_res">
+          <option value="1080">1080p</option><option value="1440to1080">1080p, rendered at 1440p (sharper)</option><option value="1440">1440p (best on YouTube)</option></select></label>
+        <label class="field"><span class="lbl">Quality</span><select id="quality">
+          <option value="discord">Discord (fits the upload limit)</option><option value="sharing">Sharing (CRF 18, smaller files)</option><option value="editing">Editing (CRF 12, for Resolve, ~7 MB per second)</option></select></label>
+        <label class="field"><span class="lbl">Motion blur</span><select id="blur">
+          <option value="0">Off</option><option value="4">Light (4 blended frames, a little slower)</option><option value="8">Strong (8 blended frames, slower)</option></select></label>
+        <label class="field" id="discordField"><span class="lbl">Discord limit</span><span class="unit"><input type="number" id="discord_mb" min="5" max="1000"><em>MB</em></span></label>
+        <label class="field"><span class="lbl">Frame rate</span><span class="unit"><input type="number" id="fps"><em>fps</em></span></label>
+      </div>
+      <div class="help">Every render uses 4× anti-aliasing and lossless capture. These settings only apply to QL Highlights; Wolf Whisperer keeps its own.</div>
+      <div class="row" style="margin:14px 0 0"><label><input type="checkbox" id="keep_demo_clips"> Keep the cut demo of each clip</label>
+        <span class="dim" style="font-size:13px">Saved as a short .dm_91 in a demo-clips folder next to the videos, with the same name.</span></div>
+    </div>
+    <div class="card">
+      <h2>Tools</h2>
+      <div class="field-row"><span class="lbl">UDT.dll</span><input type="text" class="wide" id="udt_dll"><button class="btn" data-browse="udt_dll" data-filter="UDT.dll|UDT.dll|DLL files|*.dll">Browse…</button></div>
+      <div class="field-row"><span class="lbl">WolfcamQL</span><input type="text" class="wide" id="wolfcam_exe"><button class="btn" data-browse="wolfcam_exe" data-filter="wolfcamql.exe|wolfcamql.exe|Programs|*.exe">Browse…</button></div>
+      <div class="field-row"><span class="lbl">FFmpeg</span><input type="text" class="wide" id="ffmpeg_exe"><button class="btn" data-browse="ffmpeg_exe" data-filter="ffmpeg.exe|ffmpeg.exe|Programs|*.exe">Browse…</button></div>
+      <div class="help">With Wolf Whisperer, its WolfcamQL and its look are used; your WolfcamQL settings are put back after every render.</div>
+      <div class="row" style="margin:14px 0 0"><button class="btn" id="rerunSetup">Run setup again</button>
+        <span class="dim" style="font-size:13px">Finds your demos, SteamID and tools again, and can download WolfcamQL and FFmpeg.</span>
+        <button class="btn" id="quitBtn" style="margin-left:auto" title="Stops QL Highlights. Start it again from its shortcut.">Quit QL Highlights</button></div>
+    </div>
+    <div class="row"><button class="main btn" id="saveBtn">Save settings</button> <span id="saved" class="ok"></span></div>
+  </section>
+</main>
+
+<script>
+const KEY = "__KEY__";
+const FINDERS = {
+  kills:      {name: "Kills on players", desc: "Every time you killed one of the players you pick below.", opts: []},
+  deaths:     {name: "Deaths from players", desc: "Every time one of the players you pick below killed you.", opts: []},
+  fragrun:    {name: "Frag runs", desc: "Several of your kills in quick succession.", opts: [["min", "Min kills", ""], ["gap", "Max gap", "s"]]},
+  impressive: {name: "Impressive rounds", desc: "Clan Arena rounds with many Impressives, from the scoreboard.", opts: [["min", "Min Impressives", ""]]},
+  midair:     {name: "Mid-airs", desc: "Rocket, grenade or BFG kills on airborne players.", opts: [["distance", "Min distance", "units"], ["airms", "Min air time", "ms"]]},
+  multirail:  {name: "Multi-kill rails", desc: "One rail shot killing several players.", opts: [["min", "Min kills", ""]]},
+  flick:      {name: "Flick rails", desc: "Rail kills right after a fast turn.", opts: [["speed", "Turn speed", "°/s"], ["angle", "Turn angle", "°"]]},
+  railstreak: {name: "Rail streaks", desc: "Rail hits in a row without a miss.", slow: "About 1 s per demo", opts: [["min", "Min hits", ""]]},
+  lgkills:    {name: "LG kills", desc: "Lightning gun kills with the accuracy of the burst that got the kill.", slow: "About 4 s per demo with LG kills, several demos at a time. Also adds accuracy to Kills on players.", opts: [["min", "Min accuracy", "%"], ["shots", "Min burst", "shots"]]},
+  railkills:  {name: "Rail kills", desc: "Rail kills with how many of your rails hit that player before they died.", slow: "About 4 s per demo with rail kills, several demos at a time. Also adds the count to Kills on players.", opts: [["min", "Min rails on them", ""]]},
+};
+let S = null, M = [], sortKey = "date", sortDir = -1, kindFilter = new Set(), selected = new Set(), lastJob = null;
+
+const $ = id => document.getElementById(id);
+const api = (path, body) => fetch(path, {method: body ? "POST" : "GET", headers: {"X-Key": KEY, "Content-Type": "application/json"},
+                                         body: body ? JSON.stringify(body) : undefined}).then(r => r.json());
+const esc = s => String(s ?? "").replace(/[&<>"]/g, c => ({"&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;"}[c]));
+
+document.querySelectorAll("nav button").forEach(b => b.onclick = () => tab(b.dataset.tab));
+function tab(t) {
+  document.querySelectorAll("nav button").forEach(b => b.classList.toggle("on", b.dataset.tab === t));
+  document.querySelectorAll("section").forEach(s => s.classList.toggle("on", s.id === t));
+  if (t === "moments") loadMoments();
+  if (t === "videos") loadVideos();
+  if (t === "scans") loadScans();
+  if (t === "matches") loadMatches();
+}
+
+// ---------------------------------------------------------------- settings <-> form
+const FIELDS = ["demo_dir", "date_from", "date_to", "me", "lead", "tail", "handle", "output_dir", "udt_dll", "wolfcam_exe", "ffmpeg_exe", "fps", "look", "render_res", "quality", "blur", "discord_mb"];
+const RANGES = [["today", "Today"], ["yesterday", "Yesterday"], ["this_week", "This week"], ["last_week", "Last week"], ["|"],
+  ["this_month", "This month"], ["last_month", "Last month"], ["last_30", "Last 30 days"], ["last_90", "Last 3 months"], ["|"],
+  ["this_year", "This year"], ["all", "All"], ["custom", "Custom"]];
+let RANGE = "custom", MODE = "range", PICKED = new Set(), DEMOS = null;
+function fill() {
+  FIELDS.forEach(f => $(f).value = S[f] ?? "");
+  showDiscord();
+  RANGE = S.range || "custom"; MODE = S.demo_mode || "range"; PICKED = new Set(S.picked || []);
+  drawRange();
+  $("skip_clips").checked = !!S.skip_clips;
+  $("keep_demo_clips").checked = S.keep_demo_clips !== false;
+  $("finders").innerHTML = Object.entries(FINDERS).map(([k, f]) => {
+    const c = S.finders[k] || {};
+    return `<div class="finder"><div class="info">
+      <label class="top"><input type="checkbox" data-f="${k}" ${c.on ? "checked" : ""}><span class="name">${f.name}</span>
+        ${f.slow ? `<span class="badge" title="${esc(f.slow)}">Slow</span>` : ""}</label>
+      <div class="desc">${f.desc}</div></div>
+      ${f.opts.length ? `<div class="opts">${f.opts.map(([o, label, unit]) => `<label class="field"><span class="lbl">${label}</span>
+        <span class="unit"><input type="number" data-f="${k}" data-o="${o}" value="${c[o] ?? ""}">${unit ? `<em>${unit}</em>` : ""}</span></label>`).join("")}</div>` : ""}
+    </div>`;
+  }).join("");
+  // "on" = picked for Kills on players, "don" = picked for Deaths from players (before 0.10 one list served both)
+  PLAYERS = (S.players || []).map(p => ({label: p.label, steamid: p.steamid, alts: [...(p.alts || [])], on: p.on !== false, don: p.don ?? (p.on !== false)}));
+  const deaths = document.querySelector('#finders [data-f="deaths"]').closest(".finder");
+  deaths.insertAdjacentHTML("afterend", Object.entries(ROLES).map(([r, R]) => `<div class="ppick" id="ppick-${r}" style="grid-column:${R.col}">
+    <span class="lbl">${R.title}</span>
+    <div class="sel"><span id="pchips-${r}" class="sel"></span><div class="psearch"><input type="text" id="psearch-${r}" data-role="${r}" placeholder="Type a name or SteamID…" autocomplete="off"><div class="pdrop" id="pdrop-${r}"></div></div></div></div>`).join(""));
+  document.querySelectorAll('#finders [data-f="kills"], #finders [data-f="deaths"]').forEach(el => el.addEventListener("change", showPick));
+  Object.keys(ROLES).forEach(r => {
+    const s = $("psearch-" + r);
+    s.oninput = () => { ROLE = r; drawDrop(); }; s.onfocus = () => { ROLE = r; dropSel = 0; loadPeople(); drawDrop(); };
+    s.onkeydown = ev => { ROLE = r; pickKey(ev); };
+  });
+  document.addEventListener("click", ev => { if (!ev.target.closest(".psearch")) document.querySelectorAll(".pdrop").forEach(d => d.classList.remove("on")); });
+  showPick(); drawPChips(); drawPlayers();
+}
+const ROLES = {on: {finder: "kills", col: 1, title: "Kills on these players", verb: "killing"},
+               don: {finder: "deaths", col: 2, title: "Deaths from these players", verb: "deaths from"}};
+let PLAYERS = [], PEOPLE = null, dropSel = 0, dropOpts = [], ROLE = "on";
+function showPick() {
+  Object.entries(ROLES).forEach(([r, R]) => $("ppick-" + r).style.display =
+    document.querySelector(`#finders input[type=checkbox][data-f="${R.finder}"]`).checked ? "" : "none");
+}
+let peopleLoading = false;
+async function loadPeople() { if (PEOPLE || peopleLoading) return; peopleLoading = true;
+  const r = await api("/api/people").catch(() => ({})); PEOPLE = r.list || []; peopleLoading = false; drawDrop(); }
+function drawPChips() {
+  Object.entries(ROLES).forEach(([r, R]) => {
+    const on = PLAYERS.filter(p => p[r] && p.label && p.steamid), el = $("pchips-" + r);
+    if (!el) return;
+    el.innerHTML = on.length ? on.map(p => `<span class="pchip" title="${esc(playerIds(p).join(", "))}">${esc(p.label)}${p.alts.length ? ` <small>+${p.alts.length} alt${p.alts.length > 1 ? "s" : ""}</small>` : ""}
+      <button data-off="${esc(p.steamid)}" title="Stop looking for ${R.verb} ${esc(p.label)}">×</button></span>`).join("") : '<span class="dim" style="font-size:13px">Nobody yet.</span>';
+    el.querySelectorAll("[data-off]").forEach(b => b.onclick = () => { PLAYERS.find(p => p.steamid === b.dataset.off)[r] = false; playersChanged(); });
+  });
+}
+const playerIds = p => [p.steamid, ...(p.alts || [])].filter(Boolean);
+function drawDrop() {
+  const inp = $("psearch-" + ROLE), q = inp.value.trim().toLowerCase(), dd = $("pdrop-" + ROLE);
+  if (!q && document.activeElement !== inp) { dd.classList.remove("on"); return; }
+  const known = new Set(PLAYERS.flatMap(playerIds));
+  const kn = PLAYERS.filter(p => p.label && !p[ROLE] && (!q || p.label.toLowerCase().includes(q) || playerIds(p).some(x => x.includes(q))));
+  const pp = (PEOPLE || []).filter(([sid, name, al]) => !known.has(sid) && (!q || name.toLowerCase().includes(q) || sid.includes(q) || al.some(a => a.toLowerCase().includes(q)))).slice(0, 40);
+  dropOpts = [...kn.map(p => ({kind: "known", p})), ...pp.map(x => ({kind: "new", x}))];
+  if (/^\d{17}$/.test(q) && !known.has(q) && !pp.some(x => x[0] === q)) dropOpts.push({kind: "sid", sid: q});
+  dropSel = Math.min(dropSel, Math.max(0, dropOpts.length - 1));
+  let html = "", head = "";
+  dropOpts.forEach((o, i) => {
+    const h = o.kind === "known" ? "Known players" : o.kind === "new" ? "From your games" : "SteamID";
+    if (h !== head) { head = h; html += `<div class="head">${h}</div>`; }
+    html += o.kind === "known" ? `<div class="opt ${i === dropSel ? "hl" : ""}" data-i="${i}"><b>${esc(o.p.label)}</b><span class="al">${esc(playerIds(o.p).join(", "))}</span><span class="kn">Known</span></div>`
+      : o.kind === "new" ? `<div class="opt ${i === dropSel ? "hl" : ""}" data-i="${i}"><b>${esc(o.x[1])}</b><span class="al">${o.x[2].length ? "also " + esc(o.x[2].join(", ")) : esc(o.x[0])}</span><span class="g">${o.x[3]} game${o.x[3] === 1 ? "" : "s"}</span></div>`
+      : `<div class="opt ${i === dropSel ? "hl" : ""}" data-i="${i}"><b>Add SteamID ${esc(o.sid)}</b><span class="al">You can name them in Settings</span></div>`;
+  });
+  dd.innerHTML = html || `<div class="head">${peopleLoading ? "Loading players from your indexed games…" : "No matches. Paste a 17-digit SteamID to add someone new."}</div>`;
+  dd.classList.add("on");
+  dd.querySelectorAll(".opt").forEach(el => el.onmousedown = ev => { ev.preventDefault(); choose(dropOpts[+el.dataset.i]); });
+}
+function pickKey(ev) {
+  const dd = $("pdrop-" + ROLE);
+  if (!dd.classList.contains("on")) return;
+  if (ev.key === "ArrowDown") { dropSel = Math.min(dropOpts.length - 1, dropSel + 1); drawDrop(); ev.preventDefault(); }
+  else if (ev.key === "ArrowUp") { dropSel = Math.max(0, dropSel - 1); drawDrop(); ev.preventDefault(); }
+  else if (ev.key === "Enter" && dropOpts[dropSel]) { choose(dropOpts[dropSel]); ev.preventDefault(); }
+  else if (ev.key === "Escape") dd.classList.remove("on");
+}
+function choose(o) {
+  const blank = {alts: [], on: false, don: false, [ROLE]: true};
+  if (o.kind === "known") o.p[ROLE] = true;
+  else if (o.kind === "new") PLAYERS.push({...blank, label: o.x[1], steamid: o.x[0]});
+  else PLAYERS.push({...blank, label: o.sid, steamid: o.sid});
+  $("psearch-" + ROLE).value = ""; dropSel = 0; playersChanged(); $("psearch-" + ROLE).focus();
+}
+let pTimer = null;
+function playersChanged() { drawPChips(); drawPlayers(); drawDrop(); clearTimeout(pTimer); pTimer = setTimeout(save, 300); }
+function drawPlayers() {
+  $("players").innerHTML = PLAYERS.map((p, i) => `<tr>
+    <td style="width:210px"><input type="text" data-p="${i}" data-k="label" value="${esc(p.label)}" placeholder="Name" style="width:190px"></td>
+    <td><div class="ids">${p.steamid ? `<span class="idchip main" title="Main SteamID">${esc(p.steamid)} <em>main</em></span>` : `<input type="text" data-p="${i}" data-k="steamid" placeholder="SteamID64">`}
+      ${(p.alts || []).map((a, j) => `<span class="idchip">${esc(a)}<button data-p="${i}" data-alt="${j}" title="Remove this alt account">×</button></span>`).join("")}
+      ${p.steamid ? `<input type="text" data-p="${i}" data-k="alt" placeholder="+ alt SteamID, then Enter">` : ""}</div></td>
+    <td style="width:44px"><button class="icon-btn del" title="Remove player" data-del="${i}">${ICON.del}</button></td></tr>`).join("")
+    || '<tr><td colspan="3" class="dim">No known players yet. Add them here, or pick them from your games on the Scan tab.</td></tr>';
+  document.querySelectorAll("#players [data-del]").forEach(b => b.onclick = () => { PLAYERS.splice(+b.dataset.del, 1); playersChanged(); });
+  document.querySelectorAll("#players [data-alt]").forEach(b => b.onclick = () => { PLAYERS[+b.dataset.p].alts.splice(+b.dataset.alt, 1); playersChanged(); });
+  document.querySelectorAll('#players [data-k="label"]').forEach(el => el.oninput = () => { PLAYERS[+el.dataset.p].label = el.value.trim(); drawPChips(); });
+  document.querySelectorAll('#players [data-k="steamid"], #players [data-k="alt"]').forEach(el => el.onkeydown = ev => {
+    if (ev.key !== "Enter") return;
+    const v = el.value.trim(), p = PLAYERS[+el.dataset.p];
+    if (!/^\d{17}$/.test(v)) { alert("A SteamID64 is 17 digits and starts with 7656119."); return; }
+    const owner = PLAYERS.find(o => playerIds(o).includes(v));
+    if (owner) { alert(`${v} already belongs to ${owner.label || "another player"}.`); return; }
+    if (el.dataset.k === "steamid") p.steamid = v; else p.alts.push(v);
+    playersChanged();
+  });
+}
+function readPlayers() { return PLAYERS.map(p => ({label: p.label.trim(), steamid: p.steamid.trim(), alts: p.alts, on: p.on, don: p.don})); }
+$("addPlayer").onclick = () => { PLAYERS.push({label: "", steamid: "", alts: [], on: false, don: false}); drawPlayers(); $("players").querySelector("tr:last-child input").focus(); };
+function form() {
+  const o = {}; FIELDS.forEach(f => { const el = $(f); o[f] = el.type === "number" ? Number(el.value) : el.value.trim(); });
+  o.skip_clips = $("skip_clips").checked;
+  o.range = RANGE; o.demo_mode = MODE; o.picked = [...PICKED];
+  o.blur = Number($("blur").value);
+  o.discord_mb = Number($("discord_mb").value) || 20;
+  o.keep_demo_clips = $("keep_demo_clips").checked;
+  o.finders = {};
+  document.querySelectorAll("[data-f]").forEach(el => {
+    const f = el.dataset.f; o.finders[f] = o.finders[f] || {};
+    if (el.dataset.o) o.finders[f][el.dataset.o] = Number(el.value); else o.finders[f].on = el.checked;
+  });
+  o.players = readPlayers().filter(p => p.label && p.steamid);
+  return o;
+}
+async function save() {
+  const r = await api("/api/settings", form());
+  if (r.error) { alert(r.error); return false; }
+  S = (await api("/api/state")).settings; countDemos(); return true;
+}
+$("saveBtn").onclick = async () => { if (await save()) { $("saved").textContent = "Saved."; setTimeout(() => $("saved").textContent = "", 2000); } };
+// ---------------------------------------------------------------- render presets
+const PRESETS = {discord: {look: "sharp", render_res: "1080", quality: "discord", blur: "0"},
+                 movie: {look: "cinematic", render_res: "1440to1080", quality: "editing", blur: "0"}};
+const showDiscord = () => $("discordField").style.display = $("quality").value === "discord" ? "" : "none";
+$("quality").addEventListener("change", showDiscord);
+document.querySelectorAll("[data-preset]").forEach(b => b.onclick = async () => {
+  Object.entries(PRESETS[b.dataset.preset]).forEach(([k, v]) => $(k).value = v); showDiscord();
+  if (await save()) { $("saved").textContent = `${b.textContent} settings saved.`; setTimeout(() => $("saved").textContent = "", 2500); }
+});
+
+// ---------------------------------------------------------------- which demos
+function drawRange() {
+  $("rangePills").innerHTML = RANGES.map(([k, l]) => k === "|" ? '<span class="sep"></span>'
+    : `<button data-r="${k}" class="${k === RANGE ? "on" : ""}">${l}</button>`).join("");
+  document.querySelectorAll("#rangePills [data-r]").forEach(b => b.onclick = () => { RANGE = b.dataset.r; drawRange(); save(); });
+  $("customRow").style.display = RANGE === "custom" ? "" : "none";
+  document.querySelectorAll("#modeSeg button").forEach(b => b.classList.toggle("on", b.dataset.mode === MODE));
+  $("rangePane").style.display = MODE === "range" ? "" : "none";
+  $("pickPane").style.display = MODE === "pick" ? "" : "none";
+  if (MODE === "pick") loadDemos();
+}
+document.querySelectorAll("#modeSeg button").forEach(b => b.onclick = () => { MODE = b.dataset.mode; drawRange(); save(); });
+["demo_dir", "date_from", "date_to", "skip_clips"].forEach(id => $(id).addEventListener("change", () => { DEMOS = null; save(); }));
+const fmtDay = d => d ? new Date(d + "T12:00").toLocaleDateString(undefined, {month: "short", day: "numeric", year: "numeric"}) : "";
+async function countDemos() {
+  const r = await api("/api/count");
+  if (r.error) { $("demoCount").textContent = r.error; return; }
+  const span = MODE === "pick" ? "picked" : !r.from && !r.to ? "all dates" : r.from === r.to ? fmtDay(r.from) : `${fmtDay(r.from) || "start"} – ${fmtDay(r.to) || "today"}`;
+  $("demoCount").innerHTML = `<b>${r.demos}</b> demo${r.demos === 1 ? "" : "s"} · ${esc(span)}`;
+}
+async function loadDemos() {
+  if (!DEMOS) { $("pickBody").innerHTML = '<tr><td colspan="5" class="dim">Reading the demo folder…</td></tr>'; DEMOS = (await api("/api/demos")).list || []; }
+  drawPick();
+}
+function pickShown() {
+  const q = $("pickSearch").value.trim().toLowerCase().split(/\s+/).filter(Boolean);
+  return DEMOS.filter(d => (!$("pickOnly").checked || PICKED.has(d.name)) &&
+    q.every(w => (d.when + " " + d.type + " " + d.map + " " + d.name).toLowerCase().includes(w)));
+}
+function drawPick() {
+  const list = pickShown(), cap = 400;
+  $("pickBody").innerHTML = list.slice(0, cap).map(d => `<tr data-n="${esc(d.name)}" class="${PICKED.has(d.name) ? "sel" : ""}">
+    <td><input type="checkbox" ${PICKED.has(d.name) ? "checked" : ""}></td><td>${thumbImg(d.shot)}</td><td>${esc(d.when)}</td><td>${esc(d.type)}</td>
+    <td>${esc(d.map)}</td><td class="dim num">${d.mb} MB</td></tr>`).join("") || '<tr><td colspan="6" class="dim">No demos match.</td></tr>';
+  $("pickMore").textContent = (list.length > cap ? `Showing the newest ${cap} of ${list.length} matches; search to narrow it down. ` : `${list.length} shown. `) +
+    `${PICKED.size} picked.`;
+  document.querySelectorAll("#pickBody tr[data-n]").forEach(tr => tr.onclick = () => {
+    const n = tr.dataset.n; PICKED.has(n) ? PICKED.delete(n) : PICKED.add(n); drawPick(); savePicked();
+  });
+}
+let pickTimer = null;
+function savePicked() { clearTimeout(pickTimer); pickTimer = setTimeout(save, 400); }
+$("pickSearch").oninput = () => drawPick();
+$("pickOnly").onchange = () => drawPick();
+$("pickShown").onclick = () => { pickShown().slice(0, 400).forEach(d => PICKED.add(d.name)); drawPick(); savePicked(); };
+$("pickClear").onclick = () => { PICKED.clear(); drawPick(); savePicked(); };
+
+// ---------------------------------------------------------------- matches
+// qlstats.net's weapon colours (Rail, LG, MG, HMG sampled from its chart); the rest follow the in-game weapon icons
+const WCOL = {Rail: "#14c513", LG: "#ffffb0", Rocket: "#ef4a3c", Plasma: "#b46cff", Shotgun: "#ff9a2e", Grenade: "#2fb3a3",
+              HMG: "#cea500", MG: "#ffff40", BFG: "#4aa3ff", Other: "#7d838f"};
+const WORDER = ["Rail", "LG", "Rocket", "Plasma", "Shotgun", "Grenade", "HMG", "MG", "BFG", "Other"];
+const WMIN = {Rail: 3, Rocket: 5, LG: 40, Plasma: 20, Grenade: 5, HMG: 20, MG: 20, BFG: 3};      // no shotgun: its shots can't be counted      // fewest shots for a game's accuracy to count
+const METRICS = [["acc", "Accuracy"], ["score", "Score"], ["kills", "Kills"], ["dmg", "Damage"], ["kd", "K/D"]];
+let MT = null, MTF = [], mtRange = localStorage.mtRange || "last_90", mtMetric = "acc", mtN = 0, mtSort = "when", mtDir = -1, mtPage = 1, mtPer = +(localStorage.mtPer || 50),
+    mtPlayer = "", mtOff = new Set(JSON.parse(localStorage.mtOff2 || '["Plasma","Grenade","HMG","MG","BFG"]'));
+const shotUrl = (f, size) => `/api/shot?k=${KEY}&f=${encodeURIComponent(f)}&size=${size || "thumb"}`;
+const thumbImg = f => f ? `<img class="thumb" loading="lazy" src="${shotUrl(f)}" data-shot="${esc(f)}" alt="" onerror="this.outerHTML='<span class=&quot;thumb none&quot;></span>'">`
+                            : '<span class="thumb none" title="No end-of-match screenshot"></span>';
+const fmtN = n => n == null ? "–" : Number(n).toLocaleString();
+// alt accounts from Settings count as one person: everything is keyed by the player's main SteamID
+const canon = sid => { const p = (S?.players || []).find(p => p.steamid === sid || (p.alts || []).includes(sid)); return p ? p.steamid : sid; };
+const known = sid => (S?.players || []).find(p => p.steamid === sid);
+const pName = sid => known(sid)?.label || (MT.people[sid] || {}).name || sid;
+const pAliases = sid => { const p = known(sid), ids = p ? [p.steamid, ...(p.alts || [])] : [sid];
+  return [...new Set(ids.flatMap(i => (MT.people[i] || {}).aliases || []))].join(", ") + (ids.length > 1 ? ` · ${ids.length} accounts` : ""); };
+
+function isoDay(d) { return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, "0")}-${String(d.getDate()).padStart(2, "0")}`; }
+function rangeSpan(r) {          // same rules as the scan's ranges: weeks start on Monday
+  const t = new Date(); t.setHours(12, 0, 0, 0);
+  const add = (d, n) => { const x = new Date(d); x.setDate(x.getDate() + n); return x; };
+  const mon = add(t, -((t.getDay() + 6) % 7));
+  switch (r) {
+    case "today": return [t, t];
+    case "yesterday": return [add(t, -1), add(t, -1)];
+    case "this_week": return [mon, t];
+    case "last_week": return [add(mon, -7), add(mon, -1)];
+    case "this_month": return [new Date(t.getFullYear(), t.getMonth(), 1, 12), t];
+    case "last_month": return [new Date(t.getFullYear(), t.getMonth() - 1, 1, 12), new Date(t.getFullYear(), t.getMonth(), 0, 12)];
+    case "last_30": return [add(t, -29), t];
+    case "last_90": return [add(t, -90), t];
+    case "this_year": return [new Date(t.getFullYear(), 0, 1, 12), t];
+    case "custom": return [$("mtFrom").value ? new Date($("mtFrom").value + "T12:00") : null, $("mtTo").value ? new Date($("mtTo").value + "T12:00") : null];
+    default: return [null, null];
+  }
+}
+
+async function loadMatches() {
+  if (!MT) $("mtIdx").textContent = "Loading…";
+  const r = await api("/api/matches" + (MT ? "?since=" + encodeURIComponent(MT.version) : "")).catch(() => ({}));
+  if (r.unchanged && MT) { if (!MTF.length && MT.list.length) mtFilter(); return; }      // nothing new: keep what's drawn
+  if (!Array.isArray(r.list)) {
+    $("mtIdx").textContent = ""; $("mtBody").style.display = "none"; $("mtEmpty").style.display = "";
+    $("mtEmpty").innerHTML = r.error && r.error !== "not found" ? esc(r.error)
+      : "The running QL Highlights is an older version that doesn't have match stats yet. <b>Close the QL Highlights window and start it again</b>, then come back to this tab.";
+    return;
+  }
+  MT = r;
+  const types = [...new Set(MT.list.map(m => m.type).filter(Boolean))].sort();
+  const keepT = $("mtType").value;
+  $("mtType").innerHTML = '<option value="">All types</option>' + types.map(x => `<option ${x === keepT ? "selected" : ""}>${esc(x)}</option>`).join("");
+  drawMtPills(); mtFilter();
+}
+function drawMtPills() {
+  $("mtPills").innerHTML = RANGES.map(([k, l]) => k === "|" ? '<span class="sep"></span>'
+    : `<button data-r="${k}" class="${k === mtRange ? "on" : ""}">${l}</button>`).join("");
+  document.querySelectorAll("#mtPills [data-r]").forEach(b => b.onclick = () => { mtRange = localStorage.mtRange = b.dataset.r; drawMtPills(); mtPage = 1; mtFilter(); });
+  $("mtCustom").style.display = mtRange === "custom" ? "flex" : "none";
+}
+["mtFrom", "mtTo", "mtType", "mtMap", "mtRes"].forEach(id => $(id).onchange = () => { mtPage = 1; mtFilter(); });
+$("mtPlayer").onclick = () => { mtPlayer = ""; mtPage = 1; mtFilter(); };
+$("mtIndex").onclick = async () => { const r = await api("/api/index", {}); if (!r.ok) alert("Something is already running."); };
+
+function mtFilter() {
+  if (!MT) return;
+  const [a, b] = rangeSpan(mtRange), from = a && isoDay(a), to = b && isoDay(b);
+  const type = $("mtType").value, res = $("mtRes").value;
+  const inRange = MT.list.filter(m => m.played && m.me && (!from || m.date >= from) && (!to || m.date <= to) && (!type || m.type === type));
+  const maps = [...new Set(inRange.map(m => m.map))].sort(), keepM = $("mtMap").value;
+  $("mtMap").innerHTML = '<option value="">All maps</option>' + maps.map(x => `<option ${x === keepM ? "selected" : ""}>${esc(x)}</option>`).join("");
+  const map = $("mtMap").value;
+  MTF = inRange.filter(m => (!map || m.map === map) && (!res || m.result === res)
+    && (!mtPlayer || [...Object.keys(m.killed || {}), ...Object.keys(m.killedBy || {})].some(s => canon(s) === mtPlayer)));
+  MTF.sort((x, y) => x.when < y.when ? -1 : 1);
+  const all = MT.indexed + MT.unindexed;
+  $("mtIdx").innerHTML = (MT.unindexed ? `<b>${fmtN(MT.indexed)}</b> of ${fmtN(all)} demos indexed` : `All ${fmtN(all)} demos indexed`)
+    + (MT.stale ? ` · <span title="Player names like 'Wai Chang' were shortened to 'Chang'. A quick re-read fixes them (no weapon re-count).">${fmtN(MT.stale)} need a quick name fix</span>` : "");
+  $("mtIndex").style.display = MT.unindexed || MT.stale ? "" : "none";
+  $("mtIndex").textContent = MT.unindexed ? "Index new demos" : "Fix player names";
+  $("mtPWrap").style.display = mtPlayer ? "flex" : "none";
+  $("mtPlayer").innerHTML = mtPlayer ? `${esc(pName(mtPlayer))} &nbsp;✕` : "";
+  $("mtInfo").textContent = `${MTF.length} game${MTF.length === 1 ? "" : "s"}`;
+  const none = !MT.indexed ? "No demos indexed yet. Press <b>Index new demos</b> to read the match stats from every demo (about a tenth of a second each, plus a moment for weapon accuracy)."
+    : !MTF.length ? "No games you played match these filters." : "";
+  $("mtEmpty").style.display = none ? "" : "none"; $("mtEmpty").innerHTML = none;
+  $("mtBody").style.display = none ? "none" : "";
+  if (none) return;
+  drawView(); drawTiles(); drawWeaponBars(); drawChart(); drawRivals(); drawBest(); drawMtRows();     // keeps the page while indexing refreshes the data
+}
+
+function sum(list, f) { return list.reduce((s, m) => s + (f(m) || 0), 0); }
+function drawTiles() {
+  const L = MTF, k = sum(L, m => m.me.kills), d = sum(L, m => m.me.deaths), w = L.filter(m => m.result === "W").length,
+        dec = L.filter(m => m.result === "W" || m.result === "L").length;
+  let shots = 0, hits = 0; L.forEach(m => Object.values(m.wacc || {}).forEach(([s, h]) => { shots += s; hits += h; }));
+  const accAll = shots ? 100 * hits / shots : (L.length ? sum(L, m => m.me.acc) / L.length : 0);
+  const dmg = sum(L, m => m.me.dmg), mins = sum(L, m => m.dur) / 60;
+  const ca = L.filter(m => m.type === "CA"), fb = sum(ca, m => m.fb), fd = sum(ca, m => m.fd), rounds = sum(ca, m => m.rounds);
+  const tiles = [
+    [`${fmtN(k)} <small>/ ${fmtN(d)}</small>`, "kills / deaths"], [(d ? k / d : k).toFixed(2), "kill/death ratio"],
+    [fmtN(L.length), `games · ${w} won, ${dec - w} lost`], [dec ? `${Math.round(100 * w / dec)}%` : "–", "win rate"],
+    [`${accAll.toFixed(0)}%`, shots ? "accuracy, all weapons" : "accuracy (scoreboard)"],
+    [fmtN(dmg), "damage dealt"], [L.length ? fmtN(Math.round(dmg / L.length)) : "–", "damage per game"],
+    [mins ? fmtN(Math.round(dmg / mins)) : "–", "damage per minute"], [L.length ? (sum(L, m => m.me.score) / L.length).toFixed(1) : "–", "average score"],
+    [fmtN(sum(L, m => m.me.imp)), "impressives"], [fmtN(sum(L, m => m.me.exc)), "excellents"],
+  ];
+  if (ca.length) tiles.push([`${fb} <small>/ ${fd}</small>`, "first bloods / first deaths"], [rounds ? `${(100 * fb / rounds).toFixed(0)}%` : "–", "rounds you drew first blood"]);
+  $("mtTiles").innerHTML = tiles.map(([b, s]) => `<div class="tile"><b>${b}</b><span>${s}</span></div>`).join("");
+}
+function weaponBar(field) {
+  const c = {}; MTF.forEach(m => Object.entries(m[field] || {}).forEach(([w, n]) => { const k = WCOL[w] ? w : "Other"; c[k] = (c[k] || 0) + n; }));
+  const tot = Object.values(c).reduce((a, b) => a + b, 0);
+  if (!tot) return '<span class="dim">No data.</span>';
+  const ws = WORDER.filter(w => c[w]);
+  return `<div class="wbar">${ws.map(w => `<i style="flex:${c[w]};background:${WCOL[w]}" title="${w}: ${c[w]} (${Math.round(100 * c[w] / tot)}%)"></i>`).join("")}</div>
+    <div class="legend">${ws.map(w => `<span><i class="sw" style="background:${WCOL[w]}"></i>${w} ${fmtN(c[w])} <em>${Math.round(100 * c[w] / tot)}%</em></span>`).join("")}</div>`;
+}
+function drawWeaponBars() { $("mtFragsW").innerHTML = weaponBar("fragsW"); $("mtDeathsW").innerHTML = weaponBar("deathsW"); }
+
+// ---- trend chart
+$("mtMetric").innerHTML = METRICS.map(([k, l]) => `<button data-m="${k}">${l}</button>`).join("");
+$("mtN").innerHTML = [[20, "Last 20"], [50, "Last 50"], [100, "Last 100"], [0, "All in range"]].map(([n, l]) => `<button data-n="${n}">${l}</button>`).join("");
+document.querySelectorAll("#mtMetric button").forEach(b => b.onclick = () => { mtMetric = b.dataset.m; drawChart(); });
+document.querySelectorAll("#mtN button").forEach(b => b.onclick = () => { mtN = +b.dataset.n; drawChart(); });
+function seriesFor() {
+  const games = mtN ? MTF.slice(-mtN) : MTF;
+  if (mtMetric === "acc") {
+    const have = WORDER.filter(w => WMIN[w] && games.some(m => (m.wacc || {})[w] && m.wacc[w][0] >= WMIN[w]));
+    if (!have.length) return {games, ser: [{key: "All", color: "#c9ced6", vals: games.map(m => m.me.acc)}], unit: "%", max: 100};
+    return {games, unit: "%", max: 100, ser: have.map(w => ({key: w, color: WCOL[w], toggle: true,
+      vals: games.map(m => { const a = (m.wacc || {})[w]; return a && a[0] >= WMIN[w] ? Math.min(100, 100 * a[1] / a[0]) : null; }),
+      sub: games.map(m => { const a = (m.wacc || {})[w]; return a ? `${a[1]}/${a[0]}` : ""; })}))};
+  }
+  const f = {score: m => m.me.score, kills: m => m.me.kills, dmg: m => m.me.dmg, kd: m => m.me.deaths ? m.me.kills / m.me.deaths : m.me.kills}[mtMetric];
+  return {games, unit: "", ser: [{key: METRICS.find(x => x[0] === mtMetric)[1], color: "#c9ced6", vals: games.map(f)}]};
+}
+function niceMax(v) { if (v <= 0) return 1; const p = 10 ** Math.floor(Math.log10(v)), n = v / p; return (n <= 1 ? 1 : n <= 2 ? 2 : n <= 2.5 ? 2.5 : n <= 5 ? 5 : 10) * p; }
+function drawChart() {
+  document.querySelectorAll("#mtMetric button").forEach(b => b.classList.toggle("on", b.dataset.m === mtMetric));
+  // a "last N" that covers the whole range is the same as All: show it as All and grey those buttons out
+  if (mtN && mtN >= MTF.length) mtN = 0;
+  document.querySelectorAll("#mtN button").forEach(b => { const n = +b.dataset.n;
+    b.classList.toggle("on", n === mtN); b.disabled = n !== 0 && n >= MTF.length;
+    b.title = b.disabled ? `This range only has ${MTF.length} game${MTF.length === 1 ? "" : "s"}` : ""; });
+  const {games, ser, unit, max} = seriesFor(), multi = ser.length > 1 || ser[0].toggle;
+  $("mtSeries").innerHTML = multi ? ser.map(s => `<button data-w="${s.key}" class="${mtOff.has(s.key) ? "off" : ""}"><i style="background:${s.color}"></i>${s.key}</button>`).join("") : "";
+  document.querySelectorAll("#mtSeries button").forEach(b => b.onclick = () => {
+    mtOff.has(b.dataset.w) ? mtOff.delete(b.dataset.w) : mtOff.add(b.dataset.w); localStorage.mtOff2 = JSON.stringify([...mtOff]); drawChart(); });
+  const on = ser.filter(s => !multi || !mtOff.has(s.key));
+  const W = $("mtChart").clientWidth || 1000, H = 260, pl = 44, pr = 14, pt = 12, pb = 30, iw = W - pl - pr, ih = H - pt - pb, n = games.length;
+  const top = max || niceMax(Math.max(1, ...on.flatMap(s => s.vals.filter(v => v != null))) * 1.08);
+  const x = i => pl + (n <= 1 ? iw / 2 : iw * i / (n - 1)), y = v => pt + ih - ih * v / top;
+  let g = "";
+  for (let i = 0; i <= 4; i++) { const v = top * i / 4, yy = y(v);
+    g += `<line x1="${pl}" x2="${W - pr}" y1="${yy}" y2="${yy}" stroke="#2a2f38" stroke-width="1"/>` +
+         `<text x="${pl - 8}" y="${yy + 4}" text-anchor="end" fill="#8a919c" font-size="11">${+v.toFixed(v < 10 && top < 10 ? 1 : 0)}${unit}</text>`; }
+  const step = Math.max(1, Math.ceil(n / Math.max(2, Math.floor(iw / 70))));
+  games.forEach((m, i) => { if (i % step === 0 || i === n - 1) g += `<text x="${x(i)}" y="${H - 9}" text-anchor="middle" fill="#8a919c" font-size="11">${m.date.slice(5)}</text>`; });
+  on.forEach(s => {
+    let d = "", pen = false;
+    s.vals.forEach((v, i) => { if (v == null) { pen = false; return; } d += `${pen ? "L" : "M"}${x(i).toFixed(1)},${y(v).toFixed(1)}`; pen = true; });
+    g += `<path d="${d}" fill="none" stroke="${s.color}" stroke-width="2" stroke-linejoin="round" stroke-linecap="round"/>`;
+    if (n <= 60) s.vals.forEach((v, i) => { if (v != null) g += `<circle cx="${x(i)}" cy="${y(v)}" r="2.5" fill="${s.color}"/>`; });
+    if (!multi) { const vs = s.vals.filter(v => v != null), avg = vs.reduce((a, b) => a + b, 0) / (vs.length || 1);
+      g += `<line x1="${pl}" x2="${W - pr}" y1="${y(avg)}" y2="${y(avg)}" stroke="#e8a33d" stroke-width="1" stroke-dasharray="4 4" opacity=".8"/>` +
+           `<text x="${W - pr}" y="${y(avg) - 6}" text-anchor="end" fill="#e8a33d" font-size="11">avg ${+avg.toFixed(mtMetric === "kd" ? 2 : 1)}</text>`; }
+  });
+  $("mtChart").innerHTML = `<svg viewBox="0 0 ${W} ${H}" preserveAspectRatio="none">${g}<line id="mtCross" y1="${pt}" y2="${pt + ih}" stroke="#5b626e" stroke-width="1" visibility="hidden"/>` +
+    `<g id="mtDots"></g><rect x="${pl}" y="0" width="${iw}" height="${H}" fill="transparent" id="mtHit" style="cursor:pointer"/></svg><div class="tip" id="mtTip"></div>`;
+  $("mtChartNote").textContent = mtMetric === "acc" && ser[0].toggle
+    ? `${games.length === MTF.length ? `All ${games.length} games in the range` : `The last ${games.length} of ${MTF.length} games in the range`}, oldest left. A game only counts for a weapon once you fired enough with it (3 rails, 5 rockets, 40 LG cells, 20 plasma or machine gun shots).` : `${games.length === MTF.length ? `All ${games.length} games in the range` : `The last ${games.length} of ${MTF.length} games in the range`}, oldest left.`;
+  const hit = $("mtHit"), idxAt = ev => { const r = hit.getBoundingClientRect(), px = (ev.clientX - r.left) / r.width * iw; return Math.max(0, Math.min(n - 1, Math.round(n <= 1 ? 0 : px / iw * (n - 1)))); };
+  hit.onmousemove = ev => {
+    const i = idxAt(ev), m = games[i], cx = x(i), cr = $("mtCross"); cr.setAttribute("x1", cx); cr.setAttribute("x2", cx); cr.setAttribute("visibility", "visible");
+    $("mtDots").innerHTML = on.map(s => s.vals[i] == null ? "" : `<circle cx="${cx}" cy="${y(s.vals[i])}" r="4.5" fill="${s.color}" stroke="#1a1d23" stroke-width="2"/>`).join("");
+    const rows = on.map(s => `<div class="r"><i class="sw" style="background:${s.color}"></i>${s.key}<b>${s.vals[i] == null ? "–" : (+s.vals[i].toFixed(mtMetric === "kd" ? 2 : 0)) + unit}${s.sub && s.sub[i] ? ` <span class="dim">${s.sub[i]}</span>` : ""}</b></div>`).join("");
+    const tip = $("mtTip"); tip.innerHTML = `<div><b>${esc(m.map)}</b> <span class="dim">${esc(m.when)} · ${esc(m.type)}</span> ${m.result ? `<span class="res ${m.result}">${m.result}</span>` : ""}</div>${rows}`;
+    tip.style.display = "block"; const box = $("mtChart").clientWidth, tw = tip.offsetWidth, px = cx / W * box;
+    tip.style.left = (px + 14 + tw > box ? px - tw - 14 : px + 14) + "px"; tip.style.top = "8px";
+  };
+  hit.onmouseleave = () => { $("mtTip").style.display = "none"; $("mtCross").setAttribute("visibility", "hidden"); $("mtDots").innerHTML = ""; };
+  hit.onclick = ev => openMatch(games[idxAt(ev)].file);
+}
+window.addEventListener("resize", () => { if ($("matches").classList.contains("on") && MTF.length) drawChart(); });
+
+// ---- views: overview / weapons / maps
+let minGames = +(localStorage.minGames || 5);
+document.querySelectorAll(".minGames").forEach(el => { el.value = minGames; el.oninput = () => {
+  const v = Math.max(1, +el.value || 1); minGames = v; localStorage.minGames = v;
+  document.querySelectorAll(".minGames").forEach(o => { if (o !== el) o.value = v; });
+  if (mtViewSel === "maps") drawMaps(); else if (mtViewSel === "weapons") drawWeaponsByMap(); }; });
+const hiddenNote = (n, all) => n ? `${all - n} of ${all} maps shown · ${n} with fewer games hidden` : `All ${all} maps shown`;
+let mtViewSel = localStorage.mtView || "overview", wmMetric = "acc", wmMap = "", mpSort = "games", mpDir = -1;
+document.querySelectorAll("#mtView button").forEach(b => b.onclick = () => { mtViewSel = localStorage.mtView = b.dataset.v; drawView(); });
+const WMET = [["acc", "Accuracy"], ["kpg", "Kills / game"], ["kills", "Kills"], ["kd", "K/D"]];
+$("wmMetric").innerHTML = WMET.map(([k, l]) => `<button data-k="${k}">${l}</button>`).join("");
+document.querySelectorAll("#wmMetric button").forEach(b => b.onclick = () => { wmMetric = b.dataset.k; drawWeaponsByMap(); });
+$("wmDetailClose").onclick = () => { wmMap = ""; drawWeaponsByMap(); };
+function wAcc(m, w) { const a = (m.wacc || {})[w]; return a && a[0] >= (WMIN[w] || 1) ? Math.min(100, 100 * a[1] / a[0]) : null; }
+function drawView() {
+  document.querySelectorAll("#mtView button").forEach(b => b.classList.toggle("on", b.dataset.v === mtViewSel));
+  ["overview", "weapons", "maps"].forEach(v => $("mv" + v[0].toUpperCase() + v.slice(1)).classList.toggle("on", v === mtViewSel));
+  $("mtViewNote").textContent = `${MTF.length} game${MTF.length === 1 ? "" : "s"} in the current range and filters`;
+  if (mtViewSel === "weapons") drawWeapons(); else if (mtViewSel === "maps") drawMaps(); else if (MTF.length) requestAnimationFrame(drawChart);
+}
+const WCOLS = ["LG", "Rail", "Rocket", "Plasma", "Shotgun", "Grenade", "HMG", "MG", "BFG", "Gauntlet"];
+WCOL.Gauntlet = "#4fd6e8";
+function weaponAgg(list) {
+  const a = {};
+  const g = w => a[w] = a[w] || {k: 0, d: 0, s: 0, h: 0, games: 0};
+  list.forEach(m => {
+    Object.entries(m.fragsW || {}).forEach(([w, n]) => g(w).k += n);
+    Object.entries(m.deathsW || {}).forEach(([w, n]) => g(w).d += n);
+    Object.entries(m.wacc || {}).forEach(([w, [s, h]]) => { g(w).s += s; g(w).h += h; });
+  });
+  return a;
+}
+function weaponCols(a) { return WCOLS.filter(w => a[w] && (a[w].k || a[w].d || a[w].s)); }
+const wHead = w => `<span class="wh"><i style="background:${WCOL[w] || WCOL.Other}"></i>${w === "Rail" ? "RG" : w === "Rocket" ? "RL" : w === "Grenade" ? "GL" : w === "Plasma" ? "PG" : w === "Shotgun" ? "SG" : w === "Gauntlet" ? "GT" : w}</span>`;
+function weaponTable(list, extra) {
+  const a = weaponAgg(list), ws = weaponCols(a), n = list.length, totK = ws.reduce((s, w) => s + a[w].k, 0);
+  if (!ws.length) return '<tbody><tr><td class="dim">No weapon data in these games.</td></tr></tbody>';
+  const row = (label, f, cls = "") => `<tr class="${cls}"><td>${label}</td>${ws.map(w => { const v = f(a[w], w); return `<td class="${v == null ? "na" : ""}">${v == null ? "–" : v}</td>`; }).join("")}</tr>`;
+  const acc = x => x.s ? (100 * x.h / x.s).toFixed(1) + "%" : null;
+  let rows = row("Kills", x => fmtN(x.k)) + row("Deaths to it", x => fmtN(x.d)) + row("K/D", x => x.d ? (x.k / x.d).toFixed(2) : x.k ? "∞" : null)
+    + row("Hits", x => x.s ? fmtN(x.h) : null) + row("Shots", x => x.s ? fmtN(x.s) : null) + row("Accuracy", acc, "strong")
+    + row("Share of your kills", x => totK ? Math.round(100 * x.k / totK) + "%" : null);
+  if (extra) rows += row("Kills / game", x => n ? (x.k / n).toFixed(1) : null, "strong") + row("Deaths / game", x => n ? (x.d / n).toFixed(1) : null);
+  return `<thead><tr><th>Stat</th>${ws.map(w => `<th>${wHead(w)}</th>`).join("")}</tr></thead><tbody>${rows}</tbody>`;
+}
+function byMap() {
+  const g = {}; MTF.forEach(m => (g[m.map || "?"] = g[m.map || "?"] || []).push(m));
+  return Object.entries(g).sort((a, b) => b[1].length - a[1].length);
+}
+function drawWeapons() {
+  $("wpSum").textContent = `${MTF.length} games`;
+  $("wpTable").innerHTML = weaponTable(MTF, true);
+  drawWeaponsByMap();
+}
+function drawWeaponsByMap() {
+  document.querySelectorAll("#wmMetric button").forEach(b => b.classList.toggle("on", b.dataset.k === wmMetric));
+  const allMaps = byMap(), maps = allMaps.filter(([, l]) => l.length >= minGames), all = weaponAgg(MTF), ws = weaponCols(all).filter(w => wmMetric !== "acc" || all[w].s);
+  const val = (x, n) => !x ? null : wmMetric === "acc" ? (x.s >= 30 ? 100 * x.h / x.s : null) : wmMetric === "kpg" ? x.k / n : wmMetric === "kills" ? x.k : (x.d ? x.k / x.d : x.k ? x.k : null);
+  const fmt = v => v == null ? "–" : wmMetric === "acc" ? v.toFixed(0) + "%" : wmMetric === "kills" ? fmtN(v) : v.toFixed(wmMetric === "kd" ? 2 : 1);
+  const cells = maps.map(([map, list]) => { const a = weaponAgg(list); return ws.map(w => val(a[w], list.length)); });
+  const lo = ws.map((_, j) => Math.min(...cells.map(r => r[j]).filter(v => v != null))), hi = ws.map((_, j) => Math.max(...cells.map(r => r[j]).filter(v => v != null)));
+  const shade = (v, j, w) => { if (v == null || !(hi[j] > lo[j])) return ""; const f = (v - lo[j]) / (hi[j] - lo[j]);
+    const c = WCOL[w] || WCOL.Other, r = parseInt(c.slice(1, 3), 16), g = parseInt(c.slice(3, 5), 16), b = parseInt(c.slice(5, 7), 16);
+    return `background:rgba(${r},${g},${b},${(0.06 + 0.34 * f).toFixed(2)})`; };
+  $("wmHidden").textContent = hiddenNote(allMaps.length - maps.length, allMaps.length) + " · click a map for its weapon table";
+  $("wmTable").innerHTML = `<thead><tr><th>Map</th><th>Games</th>${ws.map(w => `<th>${wHead(w)}</th>`).join("")}</tr></thead><tbody>${
+    maps.map(([map, list], i) => `<tr data-map="${esc(map)}" class="${map === wmMap ? "on" : ""}"><td>${esc(map)}</td><td>${list.length}</td>${
+      ws.map((w, j) => `<td class="cell ${cells[i][j] == null ? "na" : ""}" style="${shade(cells[i][j], j, w)}">${fmt(cells[i][j])}</td>`).join("")}</tr>`).join("")}</tbody>`;
+  document.querySelectorAll("#wmTable tbody tr").forEach(tr => tr.onclick = () => { wmMap = wmMap === tr.dataset.map ? "" : tr.dataset.map; drawWeaponsByMap(); });
+  const sel = allMaps.find(([m]) => m === wmMap);
+  $("wmDetailCard").style.display = sel ? "" : "none";
+  if (sel) { $("wmDetailTitle").innerHTML = `${esc(sel[0])} <span class="dim" style="text-transform:none;letter-spacing:0;font-weight:400">· played ${sel[1].length} time${sel[1].length === 1 ? "" : "s"}</span>`;
+    $("wmDetail").innerHTML = weaponTable(sel[1], true); }
+}
+function mapRows() {
+  return byMap().map(([map, L]) => {
+    const w = L.filter(m => m.result === "W").length, l = L.filter(m => m.result === "L").length, k = sum(L, m => m.me.kills), d = sum(L, m => m.me.deaths);
+    let s = 0, h = 0; L.forEach(m => Object.values(m.wacc || {}).forEach(([a, b]) => { s += a; h += b; }));
+    const ca = L.filter(m => m.type === "CA");
+    return {map, games: L.length, w, l, wr: w + l ? 100 * w / (w + l) : null, kd: d ? k / d : k, score: sum(L, m => m.me.score) / L.length,
+      dmg: sum(L, m => m.me.dmg) / L.length, acc: s ? 100 * h / s : sum(L, m => m.me.acc) / L.length, imp: sum(L, m => m.me.imp) / L.length,
+      fb: ca.length ? sum(ca, m => m.fb) / ca.length : null, best: Math.max(...L.map(m => m.me.score))};
+  });
+}
+document.querySelectorAll("#mpTable th[data-m]").forEach(th => th.onclick = () => {
+  const k = th.dataset.m; mpDir = mpSort === k ? -mpDir : (k === "map" ? 1 : -1); mpSort = k; drawMaps(); });
+function drawMaps() {
+  const All = mapRows(), R = All.filter(r => r.games >= minGames), ok = R;
+  $("mpHidden").textContent = hiddenNote(All.length - R.length, All.length);
+  const best = (f, dir = 1, pool = ok) => pool.filter(r => f(r) != null).sort((a, b) => (f(b) - f(a)) * dir)[0];
+  const tile = (cap, r, v) => r ? `<div class="tile" data-map="${esc(r.map)}" style="cursor:pointer"><span>${cap}</span><b title="${esc(r.map)}">${esc(r.map)}</b><span class="sub">${v(r)}</span></div>` : "";
+  $("mpTiles").innerHTML = [
+    tile("Most played", best(r => r.games, 1, R), r => `${r.games} games`),
+    tile("Best win rate", best(r => r.wr), r => `${Math.round(r.wr)}% · ${r.w}–${r.l}`),
+    tile("Worst win rate", best(r => r.wr, -1), r => `${Math.round(r.wr)}% · ${r.w}–${r.l}`),
+    tile("Best K/D", best(r => r.kd), r => `${r.kd.toFixed(2)} K/D`),
+    tile("Most damage per game", best(r => r.dmg), r => `${fmtN(Math.round(r.dmg))} per game`),
+    tile("Best accuracy", best(r => r.acc), r => `${r.acc.toFixed(0)}%`),
+    tile("Most impressives per game", best(r => r.imp), r => `${r.imp.toFixed(1)} per game`),
+    tile("Highest score", best(r => r.best, 1, R), r => `${r.best} points`),
+  ].join("");
+  const L = [...R].sort((a, b) => { const x = a[mpSort] ?? -1, y = b[mpSort] ?? -1; return (x > y ? 1 : x < y ? -1 : 0) * mpDir; });
+  document.querySelectorAll("#mpTable th[data-m]").forEach(th => th.textContent = th.textContent.replace(/ [▲▼]$/, "") + (th.dataset.m === mpSort ? (mpDir > 0 ? " ▲" : " ▼") : ""));
+  $("mpRows").innerHTML = L.map(r => `<tr data-map="${esc(r.map)}"><td>${esc(r.map)}</td><td class="num">${r.games}</td><td class="num">${r.w}</td><td class="num">${r.l}</td>
+    <td>${r.wr == null ? '<span class="dim">–</span>' : `<div class="wr"><div class="track"><i style="width:${r.wr}%"></i></div><span>${Math.round(r.wr)}%</span></div>`}</td>
+    <td class="num">${r.kd.toFixed(2)}</td><td class="num">${r.score.toFixed(1)}</td><td class="num">${fmtN(Math.round(r.dmg))}</td><td class="num">${r.acc.toFixed(0)}%</td>
+    <td class="num">${r.imp.toFixed(1)}</td><td class="num">${r.fb == null ? "–" : r.fb.toFixed(1)}</td><td class="num">${r.best}</td></tr>`).join("");
+  document.querySelectorAll("#mpRows tr, #mpTiles [data-map]").forEach(el => el.onclick = () => {
+    $("mtMap").value = el.dataset.map; mtViewSel = localStorage.mtView = "overview"; mtFilter(); window.scrollTo({top: 0, behavior: "smooth"}); });
+}
+
+// ---- rivals + analysis
+function headToHead() {
+  const p = {};
+  MTF.forEach(m => {
+    const seen = new Set();
+    Object.entries(m.killed || {}).forEach(([s0, n]) => { const s = canon(s0); (p[s] = p[s] || {k: 0, d: 0, g: 0}).k += n; seen.add(s); });
+    Object.entries(m.killedBy || {}).forEach(([s0, n]) => { const s = canon(s0); (p[s] = p[s] || {k: 0, d: 0, g: 0}).d += n; seen.add(s); });
+    seen.forEach(s => p[s].g++);
+  });
+  return p;
+}
+function drawRivals() {
+  const p = headToHead(), ids = Object.keys(p);
+  const byK = [...ids].sort((a, b) => p[b].k - p[a].k), byD = [...ids].sort((a, b) => p[b].d - p[a].d);
+  const often = [...ids].sort((a, b) => p[b].g - p[a].g)[0];
+  const card = (cap, sid, n) => sid ? `<div class="rival" data-p="${sid}"><div class="cap">${cap}</div><b title="${esc(pAliases(sid))}">${esc(pName(sid))}</b><span class="n">${n}</span><div class="sid">${sid}</div></div>` : "";
+  $("mtRivals").innerHTML = card("Favourite victim, you killed them most", byK[0], `${p[byK[0]]?.k} kills`) +
+    card("Nemesis, killed you most", byD[0], `${p[byD[0]]?.d} deaths`) + card("Seen most, in the most of your games", often, `${p[often]?.g} games`);
+  const pm = s => { const v = p[s].k - p[s].d; return `<td class="num pm ${v > 0 ? "up" : v < 0 ? "down" : ""}">${v > 0 ? "+" : v < 0 ? "−" : ""}${Math.abs(v)}</td>`; };
+  const row = (s, a, b) => `<tr data-p="${s}" style="cursor:pointer"><td title="${esc(pAliases(s))}">${esc(pName(s))}</td><td class="num"><b>${a}</b></td><td class="num">${b}</td>${pm(s)}<td class="num">${p[s].g}</td></tr>`;
+  $("mtTopK").innerHTML = byK.slice(0, 10).filter(s => p[s].k).map(s => row(s, p[s].k, p[s].d)).join("");
+  $("mtTopD").innerHTML = byD.slice(0, 10).filter(s => p[s].d).map(s => row(s, p[s].d, p[s].k)).join("");
+  document.querySelectorAll("#mtRivals [data-p], #mtTopK tr, #mtTopD tr").forEach(el => el.onclick = () => { mtPlayer = el.dataset.p; mtPage = 1; mtFilter(); window.scrollTo({top: 0, behavior: "smooth"}); });
+}
+function drawBest() {
+  const L = MTF, pick = (f, ok = () => true) => L.filter(ok).reduce((b, m) => (b == null || f(m) > f(b) ? m : b), null);
+  const accOf = m => m.me.acc, kd = m => m.me.deaths ? m.me.kills / m.me.deaths : m.me.kills;
+  const items = [["Highest score", pick(m => m.me.score), m => m.me.score], ["Most kills", pick(m => m.me.kills), m => m.me.kills],
+    ["Most damage", pick(m => m.me.dmg), m => fmtN(m.me.dmg)], ["Best K/D (10+ kills)", pick(kd, m => m.me.kills >= 10), m => kd(m).toFixed(2)],
+    ["Best accuracy (10+ kills)", pick(accOf, m => m.me.kills >= 10), m => accOf(m) + "%"], ["Most impressives", pick(m => m.me.imp), m => m.me.imp]];
+  $("mtBest").innerHTML = items.filter(([, m]) => m).map(([cap, m, v]) => `<div class="b" data-f="${esc(m.file)}">
+    ${m.shot ? `<img loading="lazy" src="${shotUrl(m.shot)}" alt="" onerror="this.outerHTML='<div class=noimg>No screenshot</div>'">` : '<div class="noimg">No screenshot</div>'}
+    <div class="t"><div class="cap">${cap}</div><b>${v(m)}</b> <span class="dim">· ${esc(m.map)} · ${esc(m.date)}</span></div></div>`).join("");
+  document.querySelectorAll("#mtBest .b").forEach(el => el.onclick = () => openMatch(el.dataset.f));
+}
+
+// ---- game list
+const mtVal = (m, k) => ({when: m.when, map: m.map, type: m.type, result: m.result || "", score: m.me.score, kills: m.me.kills, deaths: m.me.deaths,
+  kd: m.me.deaths ? m.me.kills / m.me.deaths : m.me.kills, acc: m.me.acc, dmg: m.me.dmg, imp: m.me.imp, fb: m.fb ?? -1,
+  aLG: wAcc(m, "LG") ?? -1, aRail: wAcc(m, "Rail") ?? -1, aRocket: wAcc(m, "Rocket") ?? -1})[k];
+document.querySelectorAll("#mtTable th[data-s]").forEach(th => th.onclick = () => {
+  const k = th.dataset.s; mtDir = mtSort === k ? -mtDir : (["map", "type"].includes(k) ? 1 : -1); mtSort = k; mtPage = 1; drawMtRows(); });
+function drawMtRows() {
+  const L = [...MTF].sort((a, b) => { const x = mtVal(a, mtSort), y = mtVal(b, mtSort); return (x > y ? 1 : x < y ? -1 : 0) * mtDir; });
+  document.querySelectorAll("#mtTable th[data-s]").forEach(th => th.textContent = th.textContent.replace(/ [▲▼]$/, "") + (th.dataset.s === mtSort ? (mtDir > 0 ? " ▲" : " ▼") : ""));
+  const pages = Math.max(1, Math.ceil(L.length / mtPer)); mtPage = Math.min(Math.max(1, mtPage), pages);
+  const from = (mtPage - 1) * mtPer;
+  $("mtRows").innerHTML = L.slice(from, from + mtPer).map(m => { const e = m.me;
+    return `<tr data-f="${esc(m.file)}"><td>${thumbImg(m.shot)}</td><td>${esc(m.when)}</td><td>${esc(m.map)}</td><td>${esc(m.type)}</td>
+      <td>${m.result ? `<span class="res ${m.result}">${m.result}</span>` : ""}${m.forfeit ? ' <span class="dim" title="Forfeited">ff</span>' : ""}</td>
+      <td class="num">${e.score}</td><td class="num">${e.kills}</td><td class="num">${e.deaths}</td><td class="num">${(e.deaths ? e.kills / e.deaths : e.kills).toFixed(2)}</td>
+      <td class="num">${e.acc}%</td>${["LG", "Rail", "Rocket"].map(w => { const a = wAcc(m, w); return `<td class="num ${a == null ? "dim" : ""}">${a == null ? "–" : Math.round(a) + "%"}</td>`; }).join("")}<td class="num">${fmtN(e.dmg)}</td><td class="num">${e.imp}</td><td class="num">${m.type === "CA" ? m.fb : ""}</td></tr>`; }).join("");
+  $("mtMore").textContent = L.length ? `${fmtN(from + 1)}–${fmtN(Math.min(from + mtPer, L.length))} of ${fmtN(L.length)} games` : "";
+  // page buttons: first, last, and two either side of the current page
+  const nums = [...new Set([1, pages, ...[-2, -1, 0, 1, 2].map(d => mtPage + d)])].filter(n => n >= 1 && n <= pages).sort((a, b) => a - b);
+  let html = `<button data-pg="${mtPage - 1}" ${mtPage === 1 ? "disabled" : ""} title="Previous page">‹</button>`, last = 0;
+  nums.forEach(n => { if (n - last > 1) html += '<span class="gap">…</span>'; html += `<button data-pg="${n}" class="${n === mtPage ? "on" : ""}">${n}</button>`; last = n; });
+  html += `<button data-pg="${mtPage + 1}" ${mtPage === pages ? "disabled" : ""} title="Next page">›</button>`;
+  $("mtPages").innerHTML = pages > 1 ? html : "";
+  document.querySelectorAll("#mtPages [data-pg]").forEach(b => b.onclick = () => { mtPage = +b.dataset.pg; drawMtRows(); $("mtTable").scrollIntoView({block: "start"}); window.scrollBy(0, -70); });
+  document.querySelectorAll("#mtRows tr").forEach(tr => tr.onclick = () => openMatch(tr.dataset.f));
+}
+$("mtPer").value = String(mtPer);
+$("mtPer").onchange = () => { mtPer = localStorage.mtPer = +$("mtPer").value; mtPage = 1; drawMtRows(); };
+$("mtUse").onclick = async () => {
+  if (!MTF.length) return;
+  PICKED = new Set(MTF.map(m => m.file)); MODE = "pick"; DEMOS = null;
+  await save(); drawRange(); countDemos(); tab("scan");
+};
+
+// ---- one game
+async function openMatch(file) {
+  const r = await api("/api/match?f=" + encodeURIComponent(file)), m = MT.list.find(x => x.file === file) || {};
+  if (r.error) return alert(r.error);
+  const me = r.me || {}, wacc = m.wacc || {};
+  const teams = {}; (r.players || []).forEach(p => (teams[p.team] = teams[p.team] || []).push(p));
+  const order = ["red", "blue", "free", "spectator"].filter(t => teams[t]);
+  const board = order.filter(t => t !== "spectator").map(t => `<div><div class="h3" style="margin-top:10px">${t === "free" ? "Players" : t + " team"}</div><table>
+    <thead><tr><th>Player</th><th class="num">Score</th><th class="num">K</th><th class="num">D</th><th class="num">Acc</th><th class="num">Dmg</th></tr></thead><tbody>
+    ${teams[t].map(p => `<tr class="${p.sid === S.me ? "me" : ""}"><td>${esc(p.name)}</td><td class="num">${p.score}</td><td class="num">${p.kills}</td><td class="num">${p.deaths}</td>
+      <td class="num">${p.acc}%</td><td class="num">${fmtN(p.dmg)}</td></tr>`).join("")}</tbody></table></div>`).join("");
+  const wrows = WORDER.filter(w => wacc[w] && WMIN[w]).map(w => `<tr><td><span class="legend"><span><i class="sw" style="background:${WCOL[w]}"></i>${w}</span></span></td>
+    <td class="num">${wacc[w][1]} / ${wacc[w][0]}</td><td class="num"><b>${Math.min(100, Math.round(100 * wacc[w][1] / wacc[w][0]))}%</b></td><td class="num">${(r.fragsW || {})[w] || 0}</td></tr>`).join("");
+  const names = r.names || {}, list = o => Object.entries(o || {}).sort((a, b) => b[1] - a[1]).map(([s, n]) => `${esc(names[s] || pName(s))} <b>${n}</b>`).join(", ") || '<span class="dim">nobody</span>';
+  $("mtDetail").innerHTML = `<div class="card-head"><h2>${esc(r.map)} <span class="dim" style="font-weight:400">· ${esc(r.when)} · ${esc(r.type || "")}</span></h2>
+      ${r.result ? `<span class="res ${r.result}">${r.result === "W" ? "Win" : r.result === "L" ? "Loss" : "Draw"}</span>` : ""}
+      <span class="summary">${r.dur ? `${Math.floor(r.dur / 60)}:${String(r.dur % 60).padStart(2, "0")}` : ""}${r.first ? ` · ${r.first.join(" – ")}` : ""}</span>
+      <button class="btn" id="mdClose">Close</button></div>
+    ${m.shot ? `<img class="shot" src="${shotUrl(m.shot, "pop")}" alt="End-of-match scoreboard" title="Click for the full screenshot" style="cursor:zoom-in" onclick="showShot('${esc(m.shot)}')">` : ""}
+    <div class="tiles">${[[me.score, "score"], [`${me.kills} <small>/ ${me.deaths}</small>`, "kills / deaths"], [`${me.acc}%`, "accuracy"], [fmtN(me.dmg), "damage"],
+      [me.imp, "impressives"], [me.exc, "excellents"], ...(r.type === "CA" ? [[`${r.fb} <small>/ ${r.fd}</small>`, "first bloods / deaths"]] : [])]
+      .map(([b, s]) => `<div class="tile"><b>${b}</b><span>${s}</span></div>`).join("")}</div>
+    <div class="cols">
+      <div><div class="h3">Weapons</div>${wrows ? `<table><thead><tr><th>Weapon</th><th class="num">Hits / shots</th><th class="num">Accuracy</th><th class="num">Frags</th></tr></thead><tbody>${wrows}</tbody></table>`
+        : '<div class="dim">No per-weapon numbers for this game.</div>'}</div>
+      <div><div class="h3">You killed</div><div>${list(r.killed)}</div><div class="h3">Killed you</div><div>${list(r.killedBy)}</div></div>
+    </div>
+    <div class="cols">${board}</div>
+    <div class="row" style="margin-top:16px"><span class="dim">${esc(r.file)}</span><button class="btn" id="mdScan" style="margin-left:auto">Scan this game</button></div>`;
+  $("mtModal").classList.add("on");
+  $("mdClose").onclick = () => $("mtModal").classList.remove("on");
+  $("mdScan").onclick = async () => { PICKED = new Set([r.file]); MODE = "pick"; DEMOS = null; await save(); drawRange(); countDemos(); $("mtModal").classList.remove("on"); tab("scan"); };
+}
+$("mtModal").onclick = ev => { if (ev.target.id === "mtModal") $("mtModal").classList.remove("on"); };
+document.addEventListener("keydown", ev => { if (ev.key === "Escape") { if ($("shotView").classList.contains("on")) $("shotView").classList.remove("on"); else $("mtModal").classList.remove("on"); } });
+
+// ---- scoreboard preview on hover over any thumbnail; click for the full screenshot
+document.addEventListener("mouseover", ev => {
+  const im = ev.target.closest && ev.target.closest("img.thumb"); const pop = $("shotPop");
+  if (!im) { pop.style.display = "none"; return; }
+  if (pop.dataset.f !== im.dataset.shot) { pop.src = shotUrl(im.dataset.shot, "pop"); pop.dataset.f = im.dataset.shot; }
+  const r = im.getBoundingClientRect(), vw = window.innerWidth, vh = window.innerHeight;
+  const w = Math.min(1000, vw - r.right - 40, (vh - 20) * 1.8), h = w / 1.8;      // the cropped scoreboard is about 1.8:1
+  pop.style.width = w + "px";
+  pop.style.left = (r.right + 14) + "px"; pop.style.top = Math.min(vh - h - 10, Math.max(10, r.top + r.height / 2 - h / 2)) + "px"; pop.style.display = "block";
+});
+document.addEventListener("click", ev => {
+  const im = ev.target.closest && ev.target.closest("img.thumb"); if (!im) return;
+  ev.stopPropagation(); ev.preventDefault(); showShot(im.dataset.shot);
+}, true);
+function showShot(f) { $("shotPop").style.display = "none"; $("shotBig").src = shotUrl(f, "full"); $("shotView").classList.add("on"); }
+
+// ---------------------------------------------------------------- job status
+$("scanBtn").onclick = async () => { if (!(await save())) return; const r = await api("/api/scan", {}); if (!r.ok) alert("Something is already running."); };
+$("stopBtn").onclick = () => api("/api/cancel", {});
+$("logBtn").onclick = () => { const l = $("log"); l.style.display = l.style.display === "block" ? "none" : "block"; };
+// ---------------------------------------------------------------- setup wizard
+const WZ_STEPS = ["Demos", "Tools", "Clips", "Ready"];
+let wzStep = 0, wzInfo = null, WZ = {}, wzBusy = false;
+const fmtMin = s => s < 90 ? `${Math.max(1, Math.round(s))} seconds` : `${Math.round(s / 60)} minutes`;
+async function wizard() {
+  $("wizard").classList.add("on"); wzStep = 0;
+  $("wzBody").innerHTML = '<p class="dim">Looking for Quake Live, your demos and the tools on this PC…</p>';
+  wzInfo = await api("/api/setup");
+  const acc = wzInfo.accounts.find(a => a.demo_dir.toLowerCase() === (S.demo_dir || "").toLowerCase()) || wzInfo.accounts[0];
+  const okFF = wzInfo.ffmpeg.filter(f => f.ok);
+  WZ = {demo_dir: S.demo_dir || (acc ? acc.demo_dir : ""), demos: acc ? acc.demos : wzInfo.demo_count,
+        me: S.me || (acc ? acc.steamid : ""), custom: acc && S.demo_dir && acc.demo_dir.toLowerCase() === S.demo_dir.toLowerCase() ? null : (S.demo_dir ? {demo_dir: S.demo_dir, demos: wzInfo.demo_count} : null),
+        wolfcam_exe: S.wolfcam_exe || (wzInfo.wolfcam[0] || {}).exe || "", ffmpeg_exe: (S.ffmpeg_exe && wzInfo.ffmpeg.some(f => f.exe === S.ffmpeg_exe && f.ok)) ? S.ffmpeg_exe : ((okFF[0] || {}).exe || ""),
+        output_dir: S.output_dir, lead: S.lead, tail: S.tail, preset: S.quality === "editing" ? "movie" : S.quality === "discord" ? "discord" : "standard",
+        index: true};
+  wzDraw();
+}
+async function wzRefresh() {
+  wzInfo = await api("/api/setup");
+  if (!WZ.wolfcam_exe || !wzInfo.wolfcam.some(w => w.exe === WZ.wolfcam_exe)) WZ.wolfcam_exe = (wzInfo.wolfcam[0] || {}).exe || "";
+  if (!wzInfo.ffmpeg.some(f => f.exe === WZ.ffmpeg_exe && f.ok)) WZ.ffmpeg_exe = (wzInfo.ffmpeg.find(f => f.ok) || {}).exe || "";
+  wzDraw();
+}
+const pickPath = (kind, title, start, filter) => api("/api/pick", {kind, title, start: start || "", filter: filter || ""}).then(r => r.path || "");
+function wzDraw() {
+  $("wzSteps").innerHTML = WZ_STEPS.map((s, i) => `<span class="${i === wzStep ? "on" : i < wzStep ? "done" : ""}">${i < wzStep ? "✓ " : `${i + 1} `}${s}</span>`).join("");
+  $("wzClose").style.display = S.setup_done ? "" : "none";
+  $("wzBack").style.visibility = wzStep ? "visible" : "hidden";
+  $("wzNext").textContent = wzStep === 3 ? "Finish" : "Next";
+  $("wzNote").textContent = "";
+  [wzDemos, wzTools, wzClips, wzReady][wzStep]();
+}
+function wzDemos() {
+  const accs = wzInfo.accounts, opts = [...accs.map(a => ({...a, kind: "acc"})), ...(WZ.custom ? [{...WZ.custom, kind: "custom"}] : [])];
+  $("wzBody").innerHTML = `${S.setup_done ? "" : `<h3>Welcome!</h3><p>QL Highlights finds your best moments in Quake Live demos (multi-kills, rail streaks, frag runs, kills on friends…),
+      shows your match stats, and turns moments into video clips. Setup takes about a minute; everything stays on this PC.</p>`}
+    <div class="sec">Your demos</div>
+    ${accs.length ? "" : `<p>No Quake Live demos were found in Steam's folders. Choose the folder your demos are in.</p>`}
+    ${opts.map((a, i) => `<label class="wopt ${a.demo_dir === WZ.demo_dir ? "on" : ""}"><input type="radio" name="wzd" value="${i}" ${a.demo_dir === WZ.demo_dir ? "checked" : ""}>
+      <div><div class="t">${a.kind === "acc" ? `${esc(a.name || "Quake Live account")} <span class="dim" style="font-weight:400">· ${a.steamid}</span>` : "Chosen folder"}</div><div class="s">${esc(a.demo_dir)}</div></div>
+      <div class="n"><b>${fmtN(a.demos)}</b> demos${a.shots ? `<br>${fmtN(a.shots)} screenshots` : ""}</div></label>`).join("")}
+    <button class="btn" id="wzOther">Choose another folder…</button>
+    <div class="sec">Your SteamID</div>
+    <p>QL Highlights uses it to tell which player in a demo is you. It's the number in your Quake Live folder's name (a SteamID64, 17 digits starting with 7656119).</p>
+    <div class="field-row"><input type="text" id="wzMe" value="${esc(WZ.me)}" style="width:240px" maxlength="17" placeholder="7656119…">
+      <span class="dim" id="wzMeName">${esc((accs.find(a => a.steamid === WZ.me) || {}).name || "")}</span></div>`;
+  document.querySelectorAll("[name=wzd]").forEach(r => r.onchange = () => {
+    const a = opts[+r.value]; WZ.demo_dir = a.demo_dir; WZ.demos = a.demos; if (a.steamid) WZ.me = a.steamid; wzDraw(); });
+  $("wzOther").onclick = async () => {
+    const d = await pickPath("folder", "Choose the folder with your Quake Live demos (.dm_91)", WZ.demo_dir); if (!d) return;
+    const n = (await api("/api/demo_count", {dir: d})).demos;
+    WZ.custom = {demo_dir: d, demos: n}; WZ.demo_dir = d; WZ.demos = n;
+    const m = d.match(/(7656119\d{10})/); if (m) WZ.me = m[1];
+    wzDraw();
+  };
+  $("wzMe").oninput = e => { WZ.me = e.target.value.trim(); $("wzMeName").textContent = (accs.find(a => a.steamid === WZ.me) || {}).name || ""; };
+  $("wzNote").textContent = WZ.demo_dir ? `${fmtN(WZ.demos || 0)} demos in the chosen folder.` : "";
+}
+function wzTools() {
+  const I = wzInfo, wsel = I.wolfcam.find(w => w.exe === WZ.wolfcam_exe), fsel = I.ffmpeg.find(f => f.exe === WZ.ffmpeg_exe);
+  const ic = (ok, opt) => `<div class="ic ${ok ? "ok" : opt ? "opt2" : "no"}">${ok ? "✓" : opt ? "!" : "✕"}</div>`;
+  const busy = wzBusy ? "disabled" : "";
+  $("wzBody").innerHTML = `<h3>Tools</h3><p>Finding moments and match stats only needs your demos. Making videos needs Quake Live, WolfcamQL and FFmpeg.</p>
+    <div class="tool">${ic(I.udt.ok)}<div><div class="what">Demo reader (UDT)<em>${I.udt.bundled ? "included with QL Highlights" : esc(I.udt.path)}</em></div>
+      ${I.udt.ok ? "" : `<div class="bad">UDT.dll is missing: ${esc(I.udt.path)}</div>`}</div></div>
+    <div class="tool">${ic(I.quakelive.length)}<div><div class="what">Quake Live<em>${I.quakelive.length ? esc(I.quakelive[0]) : "not found"}</em></div>
+      ${I.quakelive.length ? "" : `<div class="dim">WolfcamQL plays demos with Quake Live's own maps and models, so Quake Live has to be installed through Steam.</div>
+        <div class="acts"><a href="steam://store/282440">Open Quake Live in Steam</a></div>`}</div></div>
+    <div class="tool">${ic(wsel && wsel.paks, wsel && !wsel.paks)}<div><div class="what">WolfcamQL<em>plays the demos and records the video</em></div>
+      <div class="more">${I.wolfcam.map(w => `<label class="wopt ${w.exe === WZ.wolfcam_exe ? "on" : ""}"><input type="radio" name="wzw" value="${esc(w.exe)}" ${w.exe === WZ.wolfcam_exe ? "checked" : ""}>
+        <div><div class="t">${esc(w.source)}${w.version ? ` <span class="dim" style="font-weight:400">· ${esc(w.version)}</span>` : ""}</div><div class="s">${esc(w.exe)}</div>
+        ${w.paks ? "" : `<div class="s" style="color:var(--accent)">Needs Quake Live's files copied in before it can play demos.</div>`}</div></label>`).join("")}</div>
+      ${wsel && !wsel.paks && I.quakelive.length ? `<div class="acts"><button class="btn main" data-inst="paks" ${busy}>Copy Quake Live files into it</button></div>` : ""}
+      <div class="acts">${I.wolfcam.some(w => w.paks) ? "" : `<button class="btn main" data-inst="wolfcam" ${busy}>Download WolfcamQL (about 36 MB)</button>`}
+        <button class="btn" id="wzWolfPick" ${busy}>Choose wolfcamql.exe…</button></div>
+      <div class="help" style="margin-top:8px">${I.wolfcam.some(w => w.wolfwhisperer) ? "Wolf Whisperer found: its look and settings are used, and put back after every render."
+        : `The download is the official release from <a href="https://github.com/brugal/wolfcamql/releases" target="_blank" rel="noopener">github.com/brugal/wolfcamql</a>.
+           Prefer Wolf Whisperer (WolfcamQL with a player and video settings)? Install it from <a href="http://www.wolfwhisperer.net" target="_blank" rel="noopener">wolfwhisperer.net</a>, then press Check again.`}</div></div></div>
+    <div class="tool">${ic(fsel && fsel.ok)}<div><div class="what">FFmpeg<em>turns the recording into an MP4</em></div>
+      <div class="more">${I.ffmpeg.map(f => `<label class="wopt ${f.exe === WZ.ffmpeg_exe ? "on" : ""} ${f.ok ? "" : "off"}"><input type="radio" name="wzf" value="${esc(f.exe)}" ${f.exe === WZ.ffmpeg_exe ? "checked" : ""} ${f.ok ? "" : "disabled"}>
+        <div><div class="t">${esc(f.source)} <span class="dim" style="font-weight:400">· ${esc(f.version)}</span></div><div class="s">${esc(f.exe)}</div>
+        ${f.ok ? "" : `<div class="s" style="color:var(--bad)">Can't be used: ${esc(f.why)}.</div>`}</div></label>`).join("")}</div>
+      <div class="acts">${I.ffmpeg.some(f => f.ok) ? "" : `<button class="btn main" data-inst="ffmpeg" ${busy}>Download FFmpeg (about 95 MB)</button>`}
+        <button class="btn" id="wzFfPick" ${busy}>Choose ffmpeg.exe…</button></div>
+      ${I.ffmpeg.some(f => f.ok) ? "" : `<div class="help" style="margin-top:8px">The download is the official Windows build from <a href="https://github.com/BtbN/FFmpeg-Builds/releases" target="_blank" rel="noopener">github.com/BtbN/FFmpeg-Builds</a>, checked against its published checksum.</div>`}</div></div>
+    <div class="wz-prog" id="wzProg" style="display:${wzBusy ? "" : "none"}"><div id="wzProgT" class="dim"></div><div class="bar"><i id="wzProgB" style="width:0"></i></div></div>
+    <div class="acts" style="display:flex;margin-top:12px"><button class="btn sm" id="wzRecheck" ${busy}>Check again</button></div>`;
+  document.querySelectorAll("[name=wzw]").forEach(r => r.onchange = () => { WZ.wolfcam_exe = r.value; wzDraw(); });
+  document.querySelectorAll("[name=wzf]").forEach(r => r.onchange = () => { WZ.ffmpeg_exe = r.value; wzDraw(); });
+  $("wzRecheck").onclick = wzRefresh;
+  $("wzWolfPick").onclick = async () => { const f = await pickPath("file", "Find wolfcamql.exe", WZ.wolfcam_exe, "wolfcamql.exe|wolfcamql.exe|Programs|*.exe");
+    if (f) { await api("/api/settings", {wolfcam_exe: f}); S.wolfcam_exe = f; WZ.wolfcam_exe = f; wzRefresh(); } };
+  $("wzFfPick").onclick = async () => { const f = await pickPath("file", "Find ffmpeg.exe", WZ.ffmpeg_exe, "ffmpeg.exe|ffmpeg.exe|Programs|*.exe");
+    if (f) { await api("/api/settings", {ffmpeg_exe: f}); S.ffmpeg_exe = f; WZ.ffmpeg_exe = f; wzRefresh(); } };
+  document.querySelectorAll("[data-inst]").forEach(b => b.onclick = async () => {
+    if (b.dataset.inst === "paks") await api("/api/settings", {wolfcam_exe: WZ.wolfcam_exe});
+    const r = await api("/api/setup/install", {what: b.dataset.inst});
+    if (!r.ok) { alert("Something else is running. Wait for it to finish (or press Stop at the top), then try again."); return; }
+    wzBusy = true; wzDraw();
+  });
+  const missing = [!(wsel && wsel.paks) && "WolfcamQL", !(fsel && fsel.ok) && "FFmpeg", !I.quakelive.length && "Quake Live"].filter(Boolean);
+  $("wzNote").textContent = missing.length ? `Without ${missing.join(" and ")} you can scan, but not make videos yet.` : "Everything needed for videos is here.";
+}
+function wzClips() {
+  const P = [["discord", "Discord clip", "1080p, sharp textures, sized to fit Discord's upload limit (20 MB)."],
+             ["standard", "Standard", "1080p in your usual look, good quality, moderate file size."],
+             ["movie", "Movie / editing", "Detailed look, rendered at 1440p and scaled to 1080p, high quality for video editors. Large files."]];
+  $("wzBody").innerHTML = `<h3>Clips</h3><p>How videos are made. All of this can be changed later in Settings.</p>
+    <div class="sec">Save videos to</div>
+    <div class="field-row"><input type="text" class="wide" id="wzOut" value="${esc(WZ.output_dir)}"><button class="btn" id="wzOutPick">Browse…</button></div>
+    <div class="sec">Clip length</div>
+    <div class="fields">
+      <label class="field"><span class="lbl">Before the moment</span><span class="unit"><input type="number" id="wzLead" min="0" max="30" value="${WZ.lead}"><em>s</em></span></label>
+      <label class="field"><span class="lbl">After it</span><span class="unit"><input type="number" id="wzTail" min="0" max="30" value="${WZ.tail}"><em>s</em></span></label></div>
+    <div class="help">A single kill with 5 s before and 5 s after makes a clip of about 10 seconds; longer moments (frag runs) get longer clips.</div>
+    <div class="sec">Video style</div>
+    ${P.map(([k, n, d]) => `<label class="wopt ${WZ.preset === k ? "on" : ""}"><input type="radio" name="wzp" value="${k}" ${WZ.preset === k ? "checked" : ""}>
+      <div><div class="t">${n}</div><div class="s">${d}</div></div></label>`).join("")}`;
+  $("wzOut").oninput = e => WZ.output_dir = e.target.value;
+  $("wzOutPick").onclick = async () => { const d = await pickPath("folder", "Where should videos be saved?", WZ.output_dir); if (d) { WZ.output_dir = d; $("wzOut").value = d; } };
+  $("wzLead").oninput = e => WZ.lead = +e.target.value; $("wzTail").oninput = e => WZ.tail = +e.target.value;
+  document.querySelectorAll("[name=wzp]").forEach(r => r.onchange = () => { WZ.preset = r.value; wzDraw(); });
+}
+function wzReady() {
+  const I = wzInfo, w = I.wolfcam.find(x => x.exe === WZ.wolfcam_exe), f = I.ffmpeg.find(x => x.exe === WZ.ffmpeg_exe);
+  const row = (ok, k, v) => `<div class="${ok ? "ok" : "bad"}">${ok ? "✓" : "✕"}</div><div class="k">${k}</div><div class="v">${v}</div>`;
+  const todo = Math.max(0, (WZ.demos || 0) - I.indexed);
+  $("wzBody").innerHTML = `<h3>Ready</h3><p>Here's what QL Highlights will use.</p>
+    <div class="sum">${row(WZ.demos > 0, "Demos", `${fmtN(WZ.demos || 0)} in ${esc(WZ.demo_dir || "—")}`)}
+      ${row(/^7656119\d{10}$/.test(WZ.me), "Your SteamID", esc(WZ.me || "—"))}
+      ${row(w && w.paks, "WolfcamQL", w ? esc(w.exe) : "not set up — videos can't be made yet")}
+      ${row(f && f.ok, "FFmpeg", f ? `${esc(f.version)} · ${esc(f.exe)}` : "not set up — videos can't be made yet")}
+      ${row(true, "Videos go to", esc(WZ.output_dir))}</div>
+    ${todo ? `<label class="wopt ${WZ.index ? "on" : ""}"><input type="checkbox" id="wzIdx" ${WZ.index ? "checked" : ""}>
+      <div><div class="t">Read my demos now</div><div class="s">Fills the Matches tab with your stats, rivals and screenshots. ${fmtN(todo)} demos, about ${fmtMin(todo * 0.3)};
+        newest first, so recent games show up right away. You can use the app meanwhile.</div></div></label>` : ""}
+    <p style="margin-top:14px">Next: on the <b>Scan</b> tab, pick a date range and what to look for, then press Scan. Moments you like can be rendered from the <b>Moments</b> tab.</p>`;
+  if ($("wzIdx")) $("wzIdx").onchange = e => { WZ.index = e.target.checked; wzDraw(); };
+}
+async function wzSave() {
+  const o = {};
+  if (wzStep === 0) {
+    if (!WZ.demo_dir) { alert("Choose your demos folder first."); return false; }
+    if (!/^7656119\d{10}$/.test(WZ.me)) { alert("That SteamID doesn't look right: it should be 17 digits and start with 7656119."); return false; }
+    Object.assign(o, {demo_dir: WZ.demo_dir, me: WZ.me});
+  }
+  if (wzStep === 1) Object.assign(o, {wolfcam_exe: WZ.wolfcam_exe, ffmpeg_exe: WZ.ffmpeg_exe});
+  if (wzStep === 2) {
+    Object.assign(o, {output_dir: WZ.output_dir, lead: WZ.lead, tail: WZ.tail});
+    Object.assign(o, WZ.preset === "standard" ? {look: "mine", render_res: "1080", quality: "sharing", blur: 0} : {...PRESETS[WZ.preset], blur: 0});
+  }
+  if (wzStep === 3) o.setup_done = true;
+  const r = await api("/api/settings", o);
+  if (r.error) { alert(r.error); return false; }
+  S = (await api("/api/state")).settings; fill(); countDemos();
+  return true;
+}
+$("wzNext").onclick = async () => {
+  if (wzBusy) return;
+  if (!(await wzSave())) return;
+  if (wzStep < 3) { wzStep++; wzDraw(); return; }
+  $("wizard").classList.remove("on");
+  if (WZ.index && $("wzIdx")) { await api("/api/index", {}); tab("matches"); } else tab("scan");
+};
+$("wzBack").onclick = () => { if (!wzBusy && wzStep) { wzStep--; wzDraw(); } };
+$("wzClose").onclick = () => { if (!wzBusy) $("wizard").classList.remove("on"); };
+$("rerunSetup").onclick = () => wizard();
+$("quitBtn").onclick = async () => {
+  if (!confirm("Quit QL Highlights? Anything running stops. Start it again from its shortcut.")) return;
+  await api("/api/quit", {}); window.close(); document.body.innerHTML = '<p style="padding:40px;color:#9aa1ad;font:15px Segoe UI">QL Highlights has quit. You can close this tab.</p>';
+};
+document.querySelectorAll("[data-browse]").forEach(b => b.onclick = async () => {
+  const id = b.dataset.browse, kind = b.dataset.kind || "file";
+  const p = await pickPath(kind, kind === "folder" ? "Choose a folder" : `Find ${b.dataset.filter.split("|")[0]}`, $(id).value, b.dataset.filter);
+  if (p) $(id).value = p;
+});
+
+// ---------------------------------------------------------------- updates
+let UPD = null;
+async function checkUpdate(force) {
+  UPD = await api("/api/update" + (force ? "?force=1" : "")).catch(() => null);
+  const a = UPD && UPD.available, b = $("updBtn");
+  b.style.display = a ? "" : "none";
+  if (a) b.textContent = UPD.installed === a.version ? "Restart to finish update" : `Update to ${a.version}`;
+  return UPD;
+}
+function updDialog() {
+  const a = UPD.available, done = UPD.installed === a.version, busy = lastJob && lastJob.running;
+  $("updBox").innerHTML = `<div class="card-head"><h2>QL Highlights ${esc(a.version)}</h2><span class="summary">You have ${esc(UPD.current)}</span></div>
+    ${a.notes ? `<div class="notes">${esc(a.notes)}</div>` : ""}
+    <p class="dim" style="margin:12px 0">${done ? "The update is installed. Restart QL Highlights to use it; your settings and scans stay as they are."
+      : a.code ? "A small download (signed, checked before it's installed). Your settings, scans and videos stay as they are."
+      : "This version needs the full download: get the zip, unzip it over your current QL Highlights folder (or anywhere), and start it from there. Your settings and scans stay as they are."}</p>
+    <div class="row" style="justify-content:flex-end;gap:8px">
+      <button class="btn" id="updLater">Later</button>
+      ${done ? `<button class="btn main" id="updRestart" ${busy ? "disabled title='Wait for the current job to finish'" : ""}>Restart now</button>`
+        : a.code ? `<button class="btn main" id="updGo" ${busy ? "disabled title='Wait for the current job to finish'" : ""}>Install update</button>`
+        : `<a class="btn main" href="${esc(a.page)}" target="_blank" rel="noopener" style="text-decoration:none">Open the download page</a>`}</div>`;
+  $("updModal").classList.add("on");
+  $("updLater").onclick = () => $("updModal").classList.remove("on");
+  if ($("updGo")) $("updGo").onclick = async () => {
+    const r = await api("/api/update/install", {}); if (!r.ok) { alert("Something else is running. Try again when it's done."); return; }
+    $("updBox").innerHTML = '<p class="dim">Downloading and checking the update…</p>';
+    const wait = setInterval(async () => { if (lastJob && !lastJob.running) { clearInterval(wait);
+      if (/^Error/.test(lastJob.text)) { alert(lastJob.text); $("updModal").classList.remove("on"); return; }
+      await checkUpdate(); updDialog(); } }, 1000);
+  };
+  if ($("updRestart")) $("updRestart").onclick = async () => {
+    const r = await api("/api/restart", {}); if (r.error) { alert(r.error); return; }
+    document.body.innerHTML = '<p style="padding:40px;color:#9aa1ad;font:15px Segoe UI">Restarting QL Highlights…</p>';
+    setTimeout(() => window.close(), 300);
+  };
+}
+$("updBtn").onclick = updDialog;
+setTimeout(() => checkUpdate(false), 4000);
+
+async function poll() {
+  try {
+    const st = await api("/api/state");
+    if (!S) { S = st.settings; fill(); countDemos(); if (location.hash.length > 1 && $(location.hash.slice(1))) tab(location.hash.slice(1));
+              if (!S.setup_done) wizard(); }
+    const j = st.job;
+    $("jobText").textContent = j.text; $("jobText").title = j.text; $("job").classList.toggle("busy", j.running);
+    $("jobBar").style.width = j.total ? (100 * j.done / j.total) + "%" : (j.running ? "5%" : "0");
+    $("stopBtn").style.display = j.running ? "" : "none";
+    $("scanBtn").disabled = j.running; updateSel();
+    $("log").textContent = j.log.join("\n");
+    $("nMoments").textContent = st.counts.moments ? `(${st.counts.moments})` : "";
+    $("problems").style.display = st.problems.length ? "" : "none";
+    $("problems").innerHTML = st.problems.map(esc).join("<br>");
+    if (lastJob && lastJob.running && !j.running) { if (j.kind === "index") loadMatches(); else { loadMoments(); if (j.kind === "scan") tab("moments"); } }
+    if (j.running && j.kind === "render") drawMoments(j.status);
+    if (j.running && j.kind === "index" && $("matches").classList.contains("on") && Date.now() - (window.mtLoaded || 0) > 12000) { window.mtLoaded = Date.now(); loadMatches(); }
+    if (wzBusy) {           // a download/install from the setup wizard
+      $("wzProg").style.display = ""; $("wzProgT").textContent = j.text; $("wzProgB").style.width = j.total ? (100 * j.done / j.total) + "%" : "30%";
+      if (!j.running && lastJob) { wzBusy = false; if (/^Error/.test(j.text)) alert(j.text); wzRefresh(); }
+    }
+    lastJob = j;
+  } catch (e) { $("jobText").textContent = "Lost contact with QL Highlights. It may have quit: start it again from its shortcut."; }
+  setTimeout(poll, 1000);
+}
+
+// ---------------------------------------------------------------- moments
+async function loadMoments() {
+  const r = await api("/api/moments"); M = r.list;
+  $("openScan").style.display = r.name ? "" : "none";
+  $("openName").textContent = r.name || ""; $("openWhen").textContent = r.updated ? `· scanned ${r.updated} · ${r.scanned} demos` : "";
+  drawChips(); drawFilters(); drawMoments();
+}
+$("toScans").onclick = () => tab("scans");
+function drawChips() {
+  const counts = {}; M.forEach(m => counts[m.finder] = (counts[m.finder] || 0) + 1);
+  $("kindChips").innerHTML = Object.keys(FINDERS).filter(k => counts[k]).map(k =>
+    `<button data-k="${k}" class="${kindFilter.has(k) ? "on" : ""}">${FINDERS[k].name} · ${counts[k]}</button>`).join("");
+  document.querySelectorAll("#kindChips button").forEach(b => b.onclick = () => {
+    kindFilter.has(b.dataset.k) ? kindFilter.delete(b.dataset.k) : kindFilter.add(b.dataset.k); drawChips(); drawMoments();
+  });
+}
+// numbers behind each moment, read from its fields so older scans work too
+function metrics(m) {
+  const x = {}, st = m.stat || "";
+  const lg = /(\d+)\/(\d+) LG/.exec(st);
+  if (lg) { x.shots = +lg[2]; x.acc = x.shots ? Math.round(100 * +lg[1] / x.shots) : 0; }
+  const rl = /(\d+) rails? on them · (\d+) shots?/.exec(st);
+  if (rl) { x.rails = +rl[1]; x.rshots = +rl[2]; }
+  if (["fragrun", "impressive", "railstreak"].includes(m.finder)) x.count = m.score;
+  if (m.finder === "multirail") x.count = m.kills || +((/(\d+) kills/.exec(m.detail || "") || [])[1] || 0);
+  return x;
+}
+const COUNT_LABEL = {fragrun: "Kills in run", impressive: "Impressives", railstreak: "Rails in a row", multirail: "Kills per rail"};
+const num = id => $(id).value === "" ? null : Number($(id).value);
+function drawFilters() {
+  const opt = (id, vals, all) => { const cur = $(id).value;
+    $(id).innerHTML = `<option value="">${all}</option>` + vals.map(v => `<option${v === cur ? " selected" : ""}>${esc(v)}</option>`).join(""); };
+  opt("fMap", [...new Set(M.map(m => m.map).filter(Boolean))].sort(), "All maps");
+  opt("fWeapon", [...new Set(M.flatMap(m => (m.weapon || "").split(", ")).filter(Boolean))].sort(), "All weapons");
+  const has = {}; M.forEach(m => Object.keys(metrics(m)).forEach(k => has[k] = true));
+  document.querySelectorAll("#mFilters [data-metric]").forEach(el => el.style.display = has[el.dataset.metric] ? "" : "none");
+  const kinds = [...new Set(M.filter(m => COUNT_LABEL[m.finder]).map(m => m.finder))];
+  $("fCountLbl").textContent = kinds.length === 1 ? COUNT_LABEL[kinds[0]] : "Count (runs, streaks…)";
+  $("mFilters").style.display = M.length ? "" : "none";
+}
+function passFilters(m) {
+  if ($("fMap").value && m.map !== $("fMap").value) return false;
+  if ($("fWeapon").value && !(m.weapon || "").split(", ").includes($("fWeapon").value)) return false;
+  if ($("fRendered").value === "yes" && !m.file) return false;
+  if ($("fRendered").value === "no" && m.file) return false;
+  const x = metrics(m), lim = {acc: num("fAcc"), shots: num("fShots"), rails: num("fRails"), count: num("fCount")};
+  for (const k in lim) if (lim[k] !== null && x[k] !== undefined && x[k] < lim[k]) return false;   // moments without that number pass
+  const rs = num("fRShots"); if (rs !== null && x.rshots !== undefined && x.rshots > rs) return false;
+  return true;
+}
+["fMap", "fWeapon", "fRendered"].forEach(id => $(id).onchange = () => drawMoments());
+["fAcc", "fShots", "fRails", "fRShots", "fCount"].forEach(id => $(id).oninput = () => drawMoments());
+$("fReset").onclick = () => { ["fMap", "fWeapon", "fRendered", "fAcc", "fShots", "fRails", "fRShots", "fCount", "search"].forEach(id => $(id).value = "");
+  kindFilter.clear(); drawChips(); drawMoments(); };
+function shown() {
+  const q = $("search").value.trim().toLowerCase();
+  return M.filter(m => (!kindFilter.size || kindFilter.has(m.finder)) && passFilters(m) &&
+    (!q || [m.map, m.title, m.detail, m.date, m.who, m.demo, m.weapon, m.opponents, m.stat].join(" ").toLowerCase().includes(q)))
+    .sort((a, b) => ((a[sortKey] ?? "") > (b[sortKey] ?? "") ? 1 : (a[sortKey] ?? "") < (b[sortKey] ?? "") ? -1 : (a.t0 - b.t0)) * sortDir);
+}
+function drawMoments(status) {
+  status = status || (lastJob && lastJob.kind === "render" ? lastJob.status : {}) || {};
+  const list = shown();
+  $("fInfo").textContent = list.length === M.length ? `${M.length} moments` : `${list.length} of ${M.length} shown`;
+  $("mTable").classList.toggle("no-stat", !list.some(m => m.stat));
+  $("mTable").classList.toggle("no-det", !list.some(m => m.detail));
+  $("mEmpty").style.display = M.length ? "none" : "";
+  $("mBody").innerHTML = list.slice(0, 2000).map(m => {
+    const st = status[m.id];
+    const clip = st && st !== "done" ? `<span class="${st.startsWith("failed") ? "bad" : "dim"}">${esc(st)}</span>`
+               : m.file ? `<a class="link vid" data-open="${esc(m.file)}" title="${esc(m.file)} (click to show in folder)">✓ Video</a>`
+               : m.missing ? `<span class="bad" title="${esc(m.missing)} was rendered but is no longer in the video folder (moved, renamed or deleted). Put it back, or render again.">✗ Missing</span>` : "";
+    return `<tr data-id="${m.id}" class="${selected.has(m.id) ? "sel" : ""}"><td><input type="checkbox" ${selected.has(m.id) ? "checked" : ""}></td>
+      <td><button class="btn play" data-pv="${m.id}" title="Preview in WolfcamQL">▶</button></td>
+      <td>${esc(m.date)}</td><td>${esc(m.map)}</td><td class="k-${m.finder}">${esc(m.title)}</td>
+      <td>${esc(m.weapon)}</td><td class="opp" title="${esc(m.opponents)}">${esc(m.opponents)}</td><td class="c-stat">${esc(m.stat)}</td>
+      <td class="dim det c-det">${esc(m.detail)}</td><td class="num">${esc(m.round)}</td><td>${clip}</td></tr>`;
+  }).join("");
+  document.querySelectorAll("#mBody tr").forEach(tr => tr.onclick = e => {
+    if (e.target.dataset.open) { api("/api/open", {file: e.target.dataset.open}); return; }
+    if (e.target.dataset.pv) { preview(e.target.dataset.pv); return; }
+    const id = tr.dataset.id; selected.has(id) ? selected.delete(id) : selected.add(id); drawMoments();
+  });
+  updateSel();
+}
+async function preview(id) {
+  if (lastJob && lastJob.running) { alert("Wait for the current job to finish (or press Stop)."); return; }
+  const r = await api("/api/preview", {id});
+  if (r.error) alert(r.error); else if (!r.ok) alert("Something is already running.");
+}
+function updateSel() {
+  const n = selected.size, busy = lastJob && lastJob.running;
+  $("renderBtn").disabled = !n || busy;
+  $("renderBtn").textContent = n ? `Render ${n} clip${n > 1 ? "s" : ""}` : "Render selected";
+  $("selInfo").textContent = n ? `about ${Math.max(1, Math.round(n * 50 / 60))} min · a WolfcamQL window opens for each clip; leave it alone` : "Click rows to pick moments.";
+}
+$("selAll").onchange = () => { shown().forEach(m => $("selAll").checked ? selected.add(m.id) : selected.delete(m.id)); drawMoments(); };
+$("search").oninput = () => drawMoments();
+document.querySelectorAll("th[data-sort]").forEach(th => th.onclick = () => {
+  const k = th.dataset.sort; sortDir = sortKey === k ? -sortDir : (k === "date" || k === "statval" ? -1 : 1); sortKey = k; drawMoments();
+});
+$("renderBtn").onclick = async () => {
+  const r = await api("/api/render", {ids: [...selected]});
+  if (r.error) alert(r.error); else if (!r.ok) alert("Something is already running.");
+};
+
+// ---------------------------------------------------------------- scans
+const ICON = {
+  edit: '<svg viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"><path d="M11.5 2.5l2 2L6 12H4v-2z"/><path d="M10 4l2 2"/></svg>',
+  del: '<svg viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"><path d="M3 4.5h10M6.5 4.5V3h3v1.5M4.5 4.5l.6 8.5h5.8l.6-8.5"/></svg>'};
+let SCANS = null;
+function dayLabel(d) {
+  const t = new Date(), k = isoDay(t), y = new Date(t); y.setDate(t.getDate() - 1);
+  return d === k ? "Today" : d === isoDay(y) ? "Yesterday" : new Date(d + "T12:00").toLocaleDateString(undefined, {weekday: "long", month: "long", day: "numeric", year: "numeric"});
+}
+function scanSpan(st) {
+  if (!st) return "";
+  if (st.picked) return `<b>${st.picked.length}</b> picked demo${(st.picked || []).length === 1 ? "" : "s"}`;
+  const r = (RANGES.find(x => x[0] === st.range) || [])[1];
+  if (r && st.range !== "custom") return `<b>${r}</b>`;
+  return `<b>${st.date_from ? fmtDay(st.date_from) : "start"}</b> → <b>${st.date_to ? fmtDay(st.date_to) : "today"}</b>`;
+}
+async function loadScans() {
+  SCANS = await api("/api/scans"); drawScans();
+}
+$("sSearch").oninput = () => drawScans();
+function drawScans() {
+  const r = SCANS, q = $("sSearch").value.trim().toLowerCase();
+  const list = r.list.filter(s => !q || (s.name + " " + s.updated + " " + Object.keys(s.kinds || {}).map(k => FINDERS[k]?.name || k).join(" ")).toLowerCase().includes(q));
+  $("sEmpty").style.display = r.list.length ? "none" : "";
+  $("sCount").innerHTML = r.list.length ? `<b>${r.list.length}</b> scan${r.list.length === 1 ? "" : "s"}` : "";
+  let html = "", day = "";
+  list.forEach(s => {
+    const d = (s.updated || "").slice(0, 10);
+    if (d !== day) { day = d; html += `<div class="s-day">${esc(dayLabel(d))}</div>`; }
+    const kinds = Object.entries(s.kinds || {}).sort((a, b) => b[1] - a[1]);
+    const ons = Object.entries((s.settings || {}).finders || {}).filter(([, c]) => c.on).map(([k]) => k);
+    const tags = (ons.length ? ons : kinds.map(([k]) => k)).map(k => `<span class="tag"><b class="k-${k}">${esc(FINDERS[k]?.name || k)}</b> ${(s.kinds || {})[k] || 0}</span>`).join("");
+    const players = [...new Set([...((s.settings || {}).players || []), ...((s.settings || {}).death_players || [])].filter(p => p.on !== false && p.label).map(p => p.label))];
+    html += `<div class="scan ${s.id === r.open ? "open" : ""}">
+      <div style="min-width:0"><div class="ttl"><span class="n" title="${esc(s.name)}">${esc(s.name)}</span>${s.id === r.open ? '<span class="now">Showing</span>' : ""}</div>
+        <div class="tags"><span class="tag">${scanSpan(s.settings)}</span>${tags}${players.length && ons.some(k => k === "kills" || k === "deaths") ? `<span class="tag">vs <b>${esc(players.join(", "))}</b></span>` : ""}
+          <span class="tag">scanned ${esc((s.updated || "").slice(11))}</span></div></div>
+      <div class="nums"><div><b>${s.scanned}</b><span>demos</span></div><div><b>${s.moments}</b><span>moments</span></div><div><b class="${s.rendered ? "ok" : "dim"}">${s.rendered || 0}</b><span>rendered</span></div></div>
+      <div class="acts"><button class="btn" data-act="open" data-id="${s.id}" ${s.id === r.open ? 'disabled title="Already showing on the Moments tab"' : ""}>Open</button>
+        <button class="btn" data-act="use" data-id="${s.id}">Use settings</button>
+        <button class="icon-btn" title="Rename" data-act="rename" data-id="${s.id}" data-name="${esc(s.name)}">${ICON.edit}</button>
+        <button class="icon-btn del" title="Delete" data-act="delete" data-id="${s.id}">${ICON.del}</button></div></div>`;
+  });
+  $("sBody").innerHTML = html || (r.list.length ? '<div class="dim">No scans match.</div>' : "");
+  document.querySelectorAll("#sBody [data-act]").forEach(b => b.onclick = async () => {
+    const act = b.dataset.act, body = {id: b.dataset.id};
+    if (act === "rename") { const n = prompt("Name for this scan:", b.dataset.name); if (!n) return; body.name = n; }
+    if (act === "delete" && !confirm("Delete this scan from the history? Videos you rendered stay where they are.")) return;
+    const res = await api("/api/scans/" + act, body);
+    if (res.error) { alert(res.error); return; }
+    if (act === "open") { selected.clear(); tab("moments"); }
+    else if (act === "use") { S = (await api("/api/state")).settings; fill(); countDemos(); tab("scan"); }
+    else loadScans();
+  });
+}
+
+// ---------------------------------------------------------------- videos
+async function loadVideos() {
+  const r = await api("/api/videos");
+  $("vDir").textContent = r.dir;
+  $("vEmpty").style.display = r.list.length ? "none" : "";
+  $("vBody").innerHTML = r.list.map(v => `<tr><td>${esc(v.name)}</td>
+    <td>${v.title ? `${esc(v.title)} <span class="dim">· ${esc(v.map)} · ${esc(v.date)}</span>` : ""}</td>
+    <td class="dim">${esc(v.scan)}</td><td class="dim num">${v.mb} MB</td>
+    <td><a class="link" data-open="${esc(v.name)}">Show video</a>${v.demo ? ` · <a class="link" data-open="${esc(v.demo)}">Show demo clip</a>` : ""}</td></tr>`).join("");
+  document.querySelectorAll("#vBody [data-open]").forEach(a => a.onclick = () => api("/api/open", {file: a.dataset.open}));
+}
+$("openDir").onclick = () => api("/api/open", {});
+
+poll();
+</script>
+</body>
+</html>

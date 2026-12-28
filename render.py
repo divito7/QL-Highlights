@@ -1,0 +1,215 @@
+"""Turns moments into MP4s: UDT cuts a short demo, WolfcamQL plays and records it, ffmpeg encodes.
+Same pipeline as qlstats/render_kills_vs.py, made reusable."""
+import ctypes as C, os, re, shutil, subprocess, time
+import engine
+from cut_clips import Cut, CutByTimeArg
+from udt_patterns import ParseArg
+
+# Render quality. Every recording: framebuffer object (r_useFbo) so anti-aliasing really applies and the capture can be
+# bigger than the screen behind a small window, plus lossless HuffYUV capture (2-4x smaller temp files than raw).
+LOOKS = {
+    "mine": (),                                    # whatever Wolf Whisperer is set to
+    "sharp": ("+set", "r_picmip", "0"),            # Wolf Whisperer look, but full-detail textures
+    "cinematic": ("+set", "r_picmip", "0", "+set", "r_ext_texture_filter_anisotropic", "1", "+set", "r_ext_max_anisotropy", "16",
+                  "+set", "r_textureMode", "GL_LINEAR_MIPMAP_LINEAR", "+set", "r_dynamiclight", "1",
+                  "+set", "r_subdivisions", "1", "+set", "r_lodCurveError", "10000"),
+}
+QUALITY_CRF = {"editing": 12, "sharing": 18}
+AUDIO_KBPS = 192
+
+
+def capture_sizes(s):
+    """((capture w, h), (output w, h)) for the render_res setting."""
+    res = s.get("render_res", "1080")
+    cap = (2560, 1440) if res in ("1440to1080", "1440") else (1920, 1080)
+    out = (2560, 1440) if res == "1440" else (1920, 1080)
+    return cap, out
+
+
+def crf(s):
+    return QUALITY_CRF.get(s.get("quality"), s.get("crf", 18))
+
+
+def clip_window(m, s):
+    """(start_ms, end_ms) of the clip for a moment: lead-in, lead-out, plus handles for transitions."""
+    pre = (s["lead"] + s["handle"]) * 1000
+    post = (s["tail"] + s["handle"]) * 1000
+    return int(m["t0"] - pre), int(m["t1"] + post)
+
+
+def old_base(m):
+    """Names used before 0.5 (no moment id): who-date-map."""
+    return re.sub(r"[^a-z0-9_.-]+", "-", f"{m['who']}-{m['date']}-{m['map']}".lower()).strip("-")
+
+
+def file_name(m, out_dir, taken):
+    """who-date-map-<first 6 of the moment id>.mp4: the id ties the video to its moment even if records are lost."""
+    base = f"{old_base(m)}-{m['id'][:6]}"
+    name, n = base, 2
+    while name in taken or os.path.exists(os.path.join(out_dir, name + ".mp4")):
+        name = f"{base}-{n}"; n += 1
+    taken.add(name)
+    return name + ".mp4"
+
+
+WORK = os.path.join(os.path.dirname(os.path.abspath(__file__)), "work")   # app.py points this at its data folder
+
+
+def backup_cfg(wqd):
+    cfg = os.path.join(wqd, "q3config.cfg"); backup = cfg + ".before-highlights"
+    if os.path.exists(backup) or os.path.exists(backup + ".none"): return
+    if os.path.exists(cfg): shutil.copy2(cfg, backup)
+    else: open(backup + ".none", "w").close()        # a fresh WolfcamQL has no config yet: remove ours afterwards
+
+
+def restore_cfg(wqd):
+    """WolfcamQL saves our +set overrides into q3config.cfg on quit; put the user's copy back."""
+    cfg = os.path.join(wqd, "q3config.cfg"); backup = cfg + ".before-highlights"
+    if os.path.exists(backup + ".none"):
+        if os.path.exists(cfg): os.remove(cfg)
+        os.remove(backup + ".none"); return
+    if not os.path.exists(backup): return
+    shutil.copy2(backup, cfg)          # exactly as it was; audio rate is passed on the command line instead
+    os.remove(backup)
+
+
+class Renderer:
+    def __init__(self, settings, log):
+        self.s, self.log = settings, log
+        self.wq = os.path.dirname(settings["wolfcam_exe"])
+        self.wqd = os.path.join(self.wq, "wolfcam-ql")
+
+    def cut(self, m, folder, out_path):
+        start, end = clip_window(m, self.s)
+        with engine._lock:
+            u = engine.udt(self.s["udt_dll"])
+            u.udtCreateContext.restype = C.c_void_p
+            ctx = C.c_void_p(u.udtCreateContext())
+            arr = (Cut * 1)(Cut(out_path.encode("utf-8"), None, start, end, m["gs"], 0))
+            pa = ParseArg(OutputFolderPath=os.path.dirname(out_path).encode("utf-8"))
+            rc = u.udtCutDemoFileByTime(ctx, C.byref(pa), C.byref(CutByTimeArg(arr, None, 1, 0)),
+                                        os.path.join(folder, m["demo"]).encode("utf-8"))
+            u.udtDestroyContext(ctx)
+        return rc == 0 and os.path.isfile(out_path), (end - start) / 1000, end
+
+    def launch(self, demo_name, hook, w, h, extra=()):
+        """Starts WolfcamQL windowed on a demo in its demos folder; hook = commands run once the demo loads."""
+        with open(os.path.join(self.wqd, "cgamepostinit.cfg"), "w") as fh:
+            fh.write("\n".join(hook) + "\n")
+        pid = os.path.join(self.wqd, "wolfcamql.pid")      # left by a force-close -> "Abnormal Exit" prompt
+        if os.path.exists(pid): os.remove(pid)
+        ww = ("+exec", "defaultwolfwhisperer.cfg") if os.path.isfile(os.path.join(self.wqd, "defaultwolfwhisperer.cfg")) else ()
+        args = [self.s["wolfcam_exe"], "+set", "fs_homepath", self.wq, *ww,
+                "+set", "r_mode", "-1", "+set", "r_customwidth", str(w), "+set", "r_customheight", str(h),
+                "+set", "r_fullscreen", "0", "+set", "cg_drawFPS", "0", "+set", "cg_drawSpeed", "0",
+                "+set", "s_sdlSpeed", "44100", *LOOKS.get(self.s.get("look", "mine"), ()), *extra, "+demo", demo_name]
+        return subprocess.Popen(args, cwd=self.wq)
+
+    def cleanup_wolfcam(self, clip=None):
+        for f in ("cgamepostinit.cfg", "wolfcamql.pid"):
+            p = os.path.join(self.wqd, f)
+            if os.path.exists(p): os.remove(p)
+        if clip:
+            for p in (clip, os.path.join(self.wqd, "demos", os.path.basename(clip))):
+                if os.path.exists(p): os.remove(p)
+
+    def record(self, demo_name, clip_end_ms, clip_s, cancel):
+        vdir = os.path.join(self.wqd, "videos")
+        for f in os.listdir(vdir):
+            if f.startswith("hl_tmp"): os.remove(os.path.join(vdir, f))
+        (w, h), _ = capture_sizes(self.s)
+        blur = int(self.s.get("blur", 0) or 0)
+        p = self.launch(demo_name, ["video avi name hl_tmp", f"at {clip_end_ms - 120} stopvideo", f"at {clip_end_ms - 60} quit"],
+                        w, h, ("+set", "cl_aviFrameRate", str(self.s["fps"]), "+set", "cl_aviCodec", "huffyuv",
+                               "+set", "cl_aviAllowLargeFiles", "1", "+set", "r_useFbo", "1",
+                               "+set", "r_fboAntiAlias", str(self.s.get("aa", 4)),
+                               "+set", "r_visibleWindowWidth", "1280", "+set", "r_visibleWindowHeight", "720",
+                               "+set", "mme_blurFrames", str(blur), "+set", "mme_blurOverlap", "0"))
+        last, still, t0 = -1, 0, time.time()
+        frame_s = w * h * 3 * self.s["fps"]          # raw size per second: an upper bound now that capture is HuffYUV
+        limit = 120 + clip_s * 6 * max(1, blur) * (2 if w > 1920 else 1)   # generous: blur renders `blur` frames per frame
+        while p.poll() is None:
+            time.sleep(1)
+            size = sum(os.path.getsize(os.path.join(vdir, f)) for f in os.listdir(vdir) if f.startswith("hl_tmp") and f.endswith(".avi"))
+            still = still + 1 if size and size == last else 0
+            last = size
+            if cancel() or still >= 4 + blur or size / frame_s > clip_s + 2 or time.time() - t0 > limit:
+                p.kill(); p.wait(); break
+        pid = os.path.join(self.wqd, "wolfcamql.pid")
+        if os.path.exists(pid): os.remove(pid)
+        avis = sorted(f for f in os.listdir(vdir) if f.startswith("hl_tmp") and f.endswith(".avi"))
+        return [os.path.join(vdir, a) for a in avis]
+
+    def preview(self, m, folder):
+        """Cuts the clip and plays it in a 1280x720 WolfcamQL window (no recording); it closes at the clip's end.
+        Returns (Popen, clip path) or (None, error)."""
+        work = WORK; os.makedirs(work, exist_ok=True)
+        clip = os.path.join(work, f"pv_{m['id']}.dm_91")
+        ok, clip_s, end = self.cut(m, folder, clip)
+        if not ok: return None, "Could not cut the demo."
+        shutil.copy2(clip, os.path.join(self.wqd, "demos", os.path.basename(clip)))
+        backup_cfg(self.wqd)
+        return self.launch(os.path.basename(clip)[:-6], [f"at {end - 60} quit"], 1280, 720), clip
+
+    def encode(self, avi, clip_s, mp4, mid_=""):
+        part = mp4 + ".part"
+        cap, out = capture_sizes(self.s)
+        scale = ["-vf", f"scale={out[0]}:{out[1]}:flags=lanczos"] if cap != out else []
+        head = [self.s["ffmpeg_exe"], "-hide_banner", "-loglevel", "error", "-y", "-i", avi, "-t", f"{clip_s:.2f}",
+                "-r", str(self.s["fps"]), *scale, "-c:v", "libx264", "-preset", "slow"]
+        tail = ["-pix_fmt", "yuv420p", "-c:a", "aac", "-ac", "2", "-b:a", f"{AUDIO_KBPS}k", "-movflags", "+faststart",
+                "-metadata", f"comment=QL Highlights moment {mid_}", "-f", "mp4", part]
+        if self.s.get("quality") == "discord":
+            # two-pass to a size: 95% of the cap (Discord may count binary MB), minus the audio
+            cap_bits = float(self.s.get("discord_mb", 20)) * 1e6 * 8 * 0.95
+            v_kbps = max(500, min(40000, int(cap_bits / clip_s / 1000 - AUDIO_KBPS)))
+            log = os.path.join(os.path.dirname(part), "x264pass")
+            rate = ["-b:v", f"{v_kbps}k", "-maxrate", f"{int(v_kbps * 1.5)}k", "-bufsize", f"{v_kbps * 2}k", "-passlogfile", log]
+            p1 = subprocess.run(head + rate + ["-pass", "1", "-an", "-f", "null", "NUL"], capture_output=True, text=True,
+                                creationflags=0x08000000)
+            rc = p1 if p1.returncode else subprocess.run(head + rate + ["-pass", "2"] + tail, capture_output=True, text=True,
+                                                         creationflags=0x08000000)
+            for f in os.listdir(os.path.dirname(part)):
+                if f.startswith("x264pass"): os.remove(os.path.join(os.path.dirname(part), f))
+        else:
+            rc = subprocess.run(head + ["-crf", str(crf(self.s))] + tail, capture_output=True, text=True, creationflags=0x08000000)
+        if rc.returncode == 0:
+            os.replace(part, mp4); return True
+        if os.path.exists(part): os.remove(part)
+        self.log("ffmpeg: " + rc.stderr.strip()[-300:])
+        return False
+
+    def run(self, moments, folder, progress, cancel):
+        """Renders each moment; calls progress(index, moment_id, state, file). Restores the user's WolfcamQL config at the end."""
+        out_dir = self.s["output_dir"]; os.makedirs(out_dir, exist_ok=True)
+        work = WORK; os.makedirs(work, exist_ok=True)
+        backup_cfg(self.wqd)
+        taken, done = set(), 0
+        try:
+            for i, m in enumerate(moments):
+                if cancel(): break
+                progress(i, m["id"], "cutting", "")
+                clip = os.path.join(work, f"hl_{m['id']}.dm_91")
+                ok, clip_s, end = self.cut(m, folder, clip)
+                if not ok:
+                    progress(i, m["id"], "failed: could not cut the demo", ""); continue
+                shutil.copy2(clip, os.path.join(self.wqd, "demos", os.path.basename(clip)))
+                progress(i, m["id"], "recording", "")
+                avis = self.record(os.path.basename(clip)[:-6], end, clip_s, cancel)
+                if not avis:
+                    progress(i, m["id"], "failed: WolfcamQL made no video", ""); continue
+                progress(i, m["id"], "encoding", "")
+                name = file_name(m, out_dir, taken)
+                ok = self.encode(avis[0], clip_s, os.path.join(out_dir, name), m["id"])
+                for a in os.listdir(os.path.join(self.wqd, "videos")):
+                    if a.startswith("hl_tmp"): os.remove(os.path.join(self.wqd, "videos", a))
+                if ok and self.s.get("keep_demo_clips", True):   # the short demo, next to its video
+                    dd = os.path.join(out_dir, "demo-clips"); os.makedirs(dd, exist_ok=True)
+                    shutil.copy2(clip, os.path.join(dd, os.path.splitext(name)[0] + os.path.splitext(clip)[1]))
+                self.cleanup_wolfcam(clip)
+                done += ok
+                progress(i, m["id"], "done" if ok else "failed: encoding", name if ok else "")
+        finally:
+            self.cleanup_wolfcam()
+            restore_cfg(self.wqd)
+        return done

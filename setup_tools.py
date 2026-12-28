@@ -1,0 +1,313 @@
+"""First-run setup: finds what QL Highlights needs on this PC and fetches what is missing.
+
+Nothing here runs by itself; the setup wizard (and Settings) call these. Downloads come only from the projects' own
+GitHub release pages and are checked (SHA-256 where the project publishes one, size otherwise) before use.
+"""
+import glob, hashlib, json, os, re, shutil, string, subprocess, urllib.request, zipfile
+
+try:
+    import winreg
+except ImportError:          # not Windows: detection simply finds less
+    winreg = None
+
+UA = {"User-Agent": "QL-Highlights-setup"}
+WOLFCAM_API = "https://api.github.com/repos/brugal/wolfcamql/releases?per_page=10"
+FFMPEG_API = "https://api.github.com/repos/BtbN/FFmpeg-Builds/releases/latest"
+SID = re.compile(r"^7656119\d{10}$")
+NO_WINDOW = 0x08000000
+
+
+# ---------- Steam, Quake Live and the player's demos ----------
+
+def _reg(root, path, name):
+    if not winreg: return None
+    for view in (0, winreg.KEY_WOW64_32KEY, winreg.KEY_WOW64_64KEY):
+        try:
+            with winreg.OpenKey(root, path, 0, winreg.KEY_READ | view) as k:
+                return winreg.QueryValueEx(k, name)[0]
+        except OSError:
+            continue
+    return None
+
+
+def steam_root():
+    p = _reg(winreg.HKEY_CURRENT_USER, r"Software\Valve\Steam", "SteamPath") if winreg else None
+    p = p or (_reg(winreg.HKEY_LOCAL_MACHINE, r"SOFTWARE\Valve\Steam", "InstallPath") if winreg else None)
+    known = [r"C:\Program Files (x86)\Steam", r"C:\Program Files\Steam"]
+    for c in filter(None, [p, *known]):
+        c = os.path.normpath(c)
+        c = next((k for k in known if os.path.normcase(k) == os.path.normcase(c)), c)     # nicer casing for display
+        if os.path.isdir(c): return c
+    return ""
+
+
+def _vdf_values(path, key):
+    try: txt = open(path, encoding="utf-8", errors="replace").read()
+    except OSError: return []
+    return [v.replace("\\\\", "\\") for v in re.findall(r'"%s"\s+"([^"]*)"' % key, txt, re.I)]
+
+
+def steam_libraries():
+    root = steam_root()
+    libs = [root] if root else []
+    for p in _vdf_values(os.path.join(root, "steamapps", "libraryfolders.vdf"), "path") if root else []:
+        p = os.path.normpath(p)
+        if p.lower() not in (l.lower() for l in libs) and os.path.isdir(p): libs.append(p)
+    return libs
+
+
+def steam_users():
+    """steamid -> {"name", "recent"} from Steam's own list of accounts that signed in on this PC."""
+    root = steam_root(); out = {}
+    if not root: return out
+    try: txt = open(os.path.join(root, "config", "loginusers.vdf"), encoding="utf-8", errors="replace").read()
+    except OSError: return out
+    for sid, body in re.findall(r'"(7656119\d{10})"\s*\{([^}]*)\}', txt):
+        name = re.search(r'"PersonaName"\s+"([^"]*)"', body, re.I)
+        recent = re.search(r'"MostRecent"\s+"1"', body, re.I)
+        out[sid] = {"name": name.group(1) if name else "", "recent": bool(recent)}
+    return out
+
+
+def quakelive_dirs():
+    out = []
+    for lib in steam_libraries():
+        d = os.path.join(lib, "steamapps", "common", "Quake Live")
+        if os.path.isfile(os.path.join(d, "baseq3", "pak00.pk3")) or os.path.isdir(d): out.append(d)
+    return out
+
+
+def _count(folder, pattern):
+    try: return sum(1 for f in os.listdir(folder) if re.fullmatch(pattern, f, re.I))
+    except OSError: return 0
+
+
+def accounts():
+    """Every Quake Live account folder on this PC with its demos folder and how many demos it holds."""
+    users = steam_users(); out = []
+    for ql in quakelive_dirs():
+        try: names = os.listdir(ql)
+        except OSError: continue
+        for n in names:
+            if not SID.match(n): continue
+            demos = os.path.join(ql, n, "baseq3", "demos")
+            out.append({"steamid": n, "name": users.get(n, {}).get("name", ""), "recent": users.get(n, {}).get("recent", False),
+                        "demo_dir": demos, "demos": _count(demos, r".+\.dm_9[01]"),
+                        "shots": _count(os.path.join(ql, n, "baseq3", "screenshots"), r".+\.(jpg|png|tga)")})
+    out.sort(key=lambda a: (-a["demos"], not a["recent"]))
+    return out
+
+
+def count_demos(folder):
+    return _count(folder, r".+\.dm_9[01]")
+
+
+# ---------- WolfcamQL (renders the clips) ----------
+
+def _wolfcam_info(exe, source):
+    exe = os.path.normpath(exe); root = os.path.dirname(exe)
+    try: version = open(os.path.join(root, "version.txt"), encoding="utf-8", errors="replace").read().strip().splitlines()[0][:40]
+    except (OSError, IndexError): version = ""
+    ww = os.path.isfile(os.path.join(root, "wolfcam-ql", "defaultwolfwhisperer.cfg"))
+    return {"exe": exe, "source": "Wolf Whisperer" if ww else source, "version": version, "wolfwhisperer": ww,
+            "paks": os.path.isfile(os.path.join(root, "baseq3", "pak00.pk3"))}
+
+
+def wolfcam_candidates(current="", tools_dir=""):
+    seen, out = set(), []
+    def add(exe, source):
+        if exe and os.path.isfile(exe) and os.path.normcase(os.path.normpath(exe)) not in seen:
+            seen.add(os.path.normcase(os.path.normpath(exe))); out.append(_wolfcam_info(exe, source))
+    add(current, "Current setting")
+    if winreg:   # the Wolf Whisperer installer registers itself for uninstall; that gives its folder
+        for root in (winreg.HKEY_LOCAL_MACHINE, winreg.HKEY_CURRENT_USER):
+            for base in (r"SOFTWARE\Microsoft\Windows\CurrentVersion\Uninstall", r"SOFTWARE\WOW6432Node\Microsoft\Windows\CurrentVersion\Uninstall"):
+                try: k = winreg.OpenKey(root, base)
+                except OSError: continue
+                with k:
+                    for i in range(winreg.QueryInfoKey(k)[0]):
+                        try:
+                            sub = winreg.EnumKey(k, i)
+                            if "wolf" not in sub.lower(): continue
+                            with winreg.OpenKey(k, sub) as s:
+                                loc = winreg.QueryValueEx(s, "InstallLocation")[0]
+                            add(os.path.join(loc, "WolfcamQL", "wolfcamql.exe"), "Wolf Whisperer")
+                            add(os.path.join(loc, "wolfcamql.exe"), "WolfcamQL")
+                        except OSError:
+                            continue
+    for d in string.ascii_uppercase:
+        if os.path.exists(f"{d}:\\"):
+            add(f"{d}:\\Wolf Whisperer\\WolfcamQL\\wolfcamql.exe", "Wolf Whisperer")
+    for pf in filter(None, [os.environ.get("ProgramFiles"), os.environ.get("ProgramFiles(x86)")]):
+        add(os.path.join(pf, "Wolf Whisperer", "WolfcamQL", "wolfcamql.exe"), "Wolf Whisperer")
+    if tools_dir: add(os.path.join(tools_dir, "wolfcamql", "wolfcamql.exe"), "WolfcamQL (downloaded by QL Highlights)")
+    return out
+
+
+def copy_paks(wolfcam_exe, ql_dir):
+    """WolfcamQL plays demos with Quake Live's own maps and models: its readme says to copy the Quake Live paks into baseq3."""
+    src = os.path.join(ql_dir, "baseq3"); dst = os.path.join(os.path.dirname(wolfcam_exe), "baseq3")
+    paks = glob.glob(os.path.join(src, "*.pk3"))
+    if not paks: raise RuntimeError(f"No Quake Live paks in {src}. Is Quake Live installed through Steam?")
+    os.makedirs(dst, exist_ok=True); n = 0
+    for p in paks:
+        t = os.path.join(dst, os.path.basename(p))
+        if not os.path.exists(t) or os.path.getsize(t) != os.path.getsize(p):
+            shutil.copy2(p, t); n += 1
+    return n
+
+
+# ---------- FFmpeg (makes the MP4s) ----------
+
+def ffmpeg_info(exe):
+    try:
+        r = subprocess.run([exe, "-version"], capture_output=True, text=True, timeout=15, creationflags=NO_WINDOW)
+        first = (r.stdout or "").splitlines()[0] if r.stdout else ""
+    except (OSError, subprocess.SubprocessError, IndexError):
+        return None
+    m = re.search(r"version\s+(\S+)", first)
+    v = m.group(1) if m else "?"
+    major = re.match(r"n?(\d+)\.", v); nightly = re.match(r"N-(\d+)", v)
+    new = (int(nightly.group(1)) >= 90000) if nightly else (major is not None and int(major.group(1)) >= 4)   # N-90000 ~ FFmpeg 4.0 (2018)
+    x264 = "--enable-libx264" in r.stdout
+    return {"exe": os.path.normpath(exe), "version": v[:40], "ok": new and x264,
+            "why": "" if new and x264 else ("too old" if not new else "has no H.264 encoder (libx264)")}
+
+
+def ffmpeg_candidates(current="", tools_dir="", wolfcam_exes=()):
+    seen, out = set(), []
+    def add(exe, source):
+        if not exe or not os.path.isfile(exe): return
+        key = os.path.normcase(os.path.normpath(exe))
+        if key in seen: return
+        seen.add(key); info = ffmpeg_info(exe)
+        if info: info["source"] = source; out.append(info)
+    add(current, "Current setting")
+    if tools_dir: add(os.path.join(tools_dir, "ffmpeg", "ffmpeg.exe"), "Downloaded by QL Highlights")
+    add(shutil.which("ffmpeg") or "", "On the PATH")
+    for c in (r"C:\ffmpeg\bin\ffmpeg.exe", r"C:\Program Files\ffmpeg\bin\ffmpeg.exe"):
+        add(c, "Found on this PC")
+    for w in wolfcam_exes:      # Wolf Whisperer ships an FFmpeg too (often an old one)
+        for f in glob.glob(os.path.join(os.path.dirname(os.path.dirname(w)), "Stuff", "FFmpeg", "**", "ffmpeg.exe"), recursive=True):
+            add(f, "Wolf Whisperer's FFmpeg")
+    out.sort(key=lambda i: not i["ok"])
+    return out
+
+
+# ---------- downloads ----------
+
+def _get_json(url):
+    req = urllib.request.Request(url, headers={**UA, "Accept": "application/vnd.github+json"})
+    with urllib.request.urlopen(req, timeout=30) as r:
+        return json.load(r)
+
+
+def _download(url, out, size, progress, label):
+    req = urllib.request.Request(url, headers=UA); h = hashlib.sha256(); got = 0
+    with urllib.request.urlopen(req, timeout=60) as r, open(out, "wb") as fh:
+        size = size or int(r.headers.get("Content-Length") or 0)
+        while True:
+            b = r.read(1 << 20)
+            if not b: break
+            fh.write(b); h.update(b); got += len(b)
+            progress(f"{label}: {got / 1e6:.0f} of {size / 1e6:.0f} MB", got, size)
+    if size and got != size: raise RuntimeError(f"{label}: download was cut short ({got} of {size} bytes). Try again.")
+    return h.hexdigest()
+
+
+def _extract(zpath, dest, keep=lambda name: True):
+    """Unzips into dest, dropping the zip's single top folder, refusing paths that leave dest."""
+    with zipfile.ZipFile(zpath) as z:
+        names = [n for n in z.namelist() if not n.endswith("/")]
+        tops = {n.split("/", 1)[0] for n in z.namelist()}
+        strip = len(tops) == 1 and all("/" in n for n in names)
+        dest_real = os.path.realpath(dest)
+        for n in names:
+            rel = n.split("/", 1)[1] if strip else n
+            if not keep(rel): continue
+            t = os.path.realpath(os.path.join(dest, rel))
+            if not t.startswith(dest_real + os.sep): raise RuntimeError("The download has an unsafe file path; not installing it.")
+            os.makedirs(os.path.dirname(t), exist_ok=True)
+            with z.open(n) as src, open(t, "wb") as fh: shutil.copyfileobj(src, fh)
+
+
+def install_wolfcam(tools_dir, progress):
+    rel = _get_json(WOLFCAM_API)
+    a = next((a for r in rel if not r.get("draft") for a in r.get("assets") or []
+              if re.fullmatch(r"wolfcamql-[\w.]+\.zip", a["name"], re.I)), None)
+    if not a or not a["browser_download_url"].startswith("https://github.com/brugal/wolfcamql/"):
+        raise RuntimeError("No WolfcamQL download found on github.com/brugal/wolfcamql/releases.")
+    os.makedirs(tools_dir, exist_ok=True)
+    zpath = os.path.join(tools_dir, "wolfcamql-download.zip")
+    digest = _download(a["browser_download_url"], zpath, a.get("size", 0), progress, "Downloading WolfcamQL")
+    want = (a.get("digest") or "").removeprefix("sha256:")
+    if want and want.lower() != digest: os.remove(zpath); raise RuntimeError("WolfcamQL download did not match its published checksum.")
+    dest = os.path.join(tools_dir, "wolfcamql")
+    progress("Unpacking WolfcamQL", 0, 0)
+    _extract(zpath, dest); os.remove(zpath)
+    exe = os.path.join(dest, "wolfcamql.exe")
+    if not os.path.isfile(exe):
+        found = glob.glob(os.path.join(dest, "**", "wolfcamql.exe"), recursive=True)
+        if not found: raise RuntimeError("The WolfcamQL download has no wolfcamql.exe.")
+        exe = found[0]
+    return os.path.normpath(exe), a["name"]
+
+
+def install_ffmpeg(tools_dir, progress):
+    rel = _get_json(FFMPEG_API)
+    assets = {a["name"]: a for a in rel.get("assets") or []}
+    def pick(shared):
+        best = None
+        for n in assets:
+            m = re.fullmatch(r"ffmpeg-n(\d+)\.(\d+)-latest-win64-gpl%s-\1\.\2\.zip" % ("-shared" if shared else ""), n)
+            if m and (best is None or (int(m.group(1)), int(m.group(2))) > best[0]): best = ((int(m.group(1)), int(m.group(2))), n)
+        return best and best[1]
+    name = pick(True) or pick(False) or ("ffmpeg-master-latest-win64-gpl-shared.zip" if "ffmpeg-master-latest-win64-gpl-shared.zip" in assets else None)
+    if not name: raise RuntimeError("No Windows FFmpeg build found on github.com/BtbN/FFmpeg-Builds/releases.")
+    a = assets[name]; url = a["browser_download_url"]
+    if not re.match(r"https://github\.com/(BtbN|FFmpeg-Builds)/FFmpeg-Builds/", url):
+        raise RuntimeError("Unexpected FFmpeg download location; not installing it.")
+    sums = {}
+    if "checksums.sha256" in assets:
+        req = urllib.request.Request(assets["checksums.sha256"]["browser_download_url"], headers=UA)
+        with urllib.request.urlopen(req, timeout=30) as r:
+            for line in r.read().decode("utf-8", "replace").splitlines():
+                p = line.split()
+                if len(p) == 2: sums[p[1].lstrip("*")] = p[0].lower()
+    want = sums.get(name) or (a.get("digest") or "").removeprefix("sha256:")
+    os.makedirs(tools_dir, exist_ok=True)
+    zpath = os.path.join(tools_dir, "ffmpeg-download.zip")
+    digest = _download(url, zpath, a.get("size", 0), progress, "Downloading FFmpeg")
+    if want and want.lower() != digest: os.remove(zpath); raise RuntimeError("FFmpeg download did not match its published checksum.")
+    dest = os.path.join(tools_dir, "ffmpeg")
+    if os.path.isdir(dest): shutil.rmtree(dest, ignore_errors=True)
+    progress("Unpacking FFmpeg", 0, 0)
+    _extract(zpath, dest, keep=lambda rel: rel.startswith("bin/") or rel == "LICENSE.txt")
+    os.remove(zpath)
+    for f in os.listdir(os.path.join(dest, "bin")):          # flatten bin/ so the exe sits at tools\ffmpeg\ffmpeg.exe
+        shutil.move(os.path.join(dest, "bin", f), os.path.join(dest, f))
+    os.rmdir(os.path.join(dest, "bin"))
+    return os.path.normpath(os.path.join(dest, "ffmpeg.exe")), name
+
+
+# ---------- native file/folder pickers (the page cannot see real paths) ----------
+
+def pick(kind, title="", start="", filt=""):
+    """Opens a Windows folder or file dialog on top of everything; returns the chosen path or ""."""
+    esc = lambda s: (s or "").replace("'", "''")
+    if kind == "folder":
+        body = (f"$d = New-Object System.Windows.Forms.FolderBrowserDialog; $d.Description = '{esc(title)}'; "
+                f"$d.UseDescriptionForTitle = $true; $d.ShowNewFolderButton = $true; "
+                f"if (Test-Path -LiteralPath '{esc(start)}') {{ $d.SelectedPath = '{esc(start)}' }}; "
+                f"if ($d.ShowDialog($o) -eq 'OK') {{ $d.SelectedPath }}")
+    else:
+        body = (f"$d = New-Object System.Windows.Forms.OpenFileDialog; $d.Title = '{esc(title)}'; $d.Filter = '{esc(filt) or 'All files|*.*'}'; "
+                f"if (Test-Path -LiteralPath '{esc(start)}') {{ $d.InitialDirectory = (Split-Path -LiteralPath '{esc(start)}') }}; "
+                f"if ($d.ShowDialog($o) -eq 'OK') {{ $d.FileName }}")
+    ps = ("[Console]::OutputEncoding = [Text.Encoding]::UTF8; Add-Type -AssemblyName System.Windows.Forms; "
+          "[Windows.Forms.Application]::EnableVisualStyles(); "
+          "$o = New-Object System.Windows.Forms.Form -Property @{TopMost = $true; ShowInTaskbar = $false; WindowState = 'Minimized'}; "
+          "$o.Show(); $o.Hide(); " + body)
+    r = subprocess.run(["powershell", "-NoProfile", "-STA", "-Command", ps], capture_output=True, timeout=3600,
+                       creationflags=NO_WINDOW)
+    return r.stdout.decode("utf-8", "replace").strip()

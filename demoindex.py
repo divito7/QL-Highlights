@@ -1,0 +1,198 @@
+"""Per-demo match stats for the Matches tab, from UDT's JSON analysis (GameState + Obituaries + Stats + raw commands
+and config strings). One record per demo: your line of the scoreboard, everyone's line, the result, and who you killed
+and who killed you, by SteamID. About 0.1 s per demo.
+Also matches QL's end-of-match screenshots (baseq3/screenshots, named like the demo but with the match-end time)."""
+import bisect, ctypes as C, datetime as dt, json, os, re, shutil
+import engine
+
+PLUGINS = (1, 2, 3, 4, 5)        # GameState, Obituaries, Stats, RawCommands, RawConfigStrings
+CS_PLAYERS = 529
+NAMES_V = 2          # index records older than this have UDT's shortened names ("Wai Chang" -> "Chang")
+STAMP = re.compile(r"(\d{4})_(\d{2})_(\d{2})-(\d{2})_(\d{2})_(\d{2})")
+NAME = re.compile(r"^(?P<type>[A-Za-z0-9]+)-(?:.*-)?(?P<map>[^-]+)-\d{4}_\d{2}_\d{2}-\d{2}_\d{2}_\d{2}")
+
+
+WEAPONS = (("rail", "Rail"), ("lightning", "LG"), ("rocket", "Rocket"), ("grenade", "Grenade"), ("plasma", "Plasma"),
+           ("heavy machine", "HMG"), ("machine", "MG"), ("shotgun", "Shotgun"), ("gauntlet", "Gauntlet"), ("bfg", "BFG"),
+           ("nail", "Nailgun"), ("chain", "Chaingun"), ("prox", "Prox mine"), ("telefrag", "Telefrag"))
+
+
+def weapon_of(cause):
+    c = (cause or "").lower()
+    return next((w for k, w in WEAPONS if k in c), "Other")
+
+
+def stamp(fname):
+    m = STAMP.search(fname)
+    return dt.datetime(*map(int, m.groups())) if m else None
+
+
+class _ParseArg(C.Structure):
+    _pack_ = 1
+    _fields_ = [("PlugIns", C.POINTER(C.c_uint32)), ("OutputFolderPath", C.c_char_p), ("MessageCb", C.c_void_p),
+                ("ProgressCb", C.c_void_p), ("ProgressContext", C.c_void_p), ("CancelOperation", C.c_void_p),
+                ("PerformanceStats", C.c_void_p), ("Reserved1", C.c_void_p), ("PlugInCount", C.c_uint32),
+                ("GameStateIndex", C.c_int32), ("FileOffset", C.c_uint32), ("Flags", C.c_uint32),
+                ("MinProgressTimeMs", C.c_uint32), ("Reserved2", C.c_int32)]
+
+class _MultiParseArg(C.Structure):
+    _pack_ = 1
+    _fields_ = [("FilePaths", C.POINTER(C.c_char_p)), ("OutputErrorCodes", C.POINTER(C.c_int32)),
+                ("FileCount", C.c_uint32), ("MaxThreadCount", C.c_uint32)]
+
+class _JSONArg(C.Structure):
+    _pack_ = 1
+    _fields_ = [("ConsoleOutput", C.c_uint32), ("Reserved1", C.c_int32)]
+
+
+def _steam(val):
+    m = re.search(r"\\st\\(\d+)", val)
+    return m.group(1) if m else None
+
+
+def _name(val):
+    m = re.search(r"(?:^|\\)n\\([^\\]*)", val)
+    return re.sub(r"\^.", "", m.group(1)) if m else ""
+
+
+def _slot_history(j):
+    """{gs: [(time, slot, steamid, name)]} from the gamestate config strings plus later 'cs 529+n' updates."""
+    ev = {}
+    for c in j.get("rawConfigStrings", []):
+        i = c["index"]
+        if CS_PLAYERS <= i < CS_PLAYERS + 64:
+            ev.setdefault(c["gameStateNumber"], []).append((-1, i - CS_PLAYERS, _steam(c["rawString"]), _name(c["rawString"])))
+    for c in j.get("rawCommands", []):
+        m = re.match(r'cs (\d+) "(.*)', c["rawCommand"], re.S)
+        if m and CS_PLAYERS <= int(m.group(1)) < CS_PLAYERS + 64:
+            v = m.group(2).rstrip('"\n')
+            ev.setdefault(c["gameStateNumber"], []).append((c["serverTime"], int(m.group(1)) - CS_PLAYERS, _steam(v), _name(v)))
+    for k in ev: ev[k].sort(key=lambda e: e[0])
+    return ev
+
+
+def _slots_at(hist, t):
+    s = {}
+    for when, slot, sid, name in hist:
+        if when > t: break
+        s[slot] = (sid, name)
+    return s
+
+
+def record(fname, j, me):
+    """Index record for one demo's UDT JSON."""
+    rec = {"nv": NAMES_V, "file": fname, "date": engine.demo_date(fname), "map": engine.demo_map(fname),
+           "when": (stamp(fname) or dt.datetime(1970, 1, 1)).strftime("%Y-%m-%d %H:%M"), "played": False}
+    matches = j.get("matchStats") or []
+    if not matches: return rec
+    hist = _slot_history(j)
+    best = None
+    for m in matches:          # the match you played in (longest if several), else the last one
+        gsn = m.get("gameStateIndex", 0) + 1
+        slots = _slots_at(hist.get(gsn, []), m.get("endTime", 0))
+        mine = next((p for p in m.get("playerStats", []) if slots.get(p["clientNumber"], (None,))[0] == me
+                     and p.get("team") in ("red", "blue", "free")), None)
+        key = (mine is not None, m.get("duration", 0))
+        if best is None or key > best[0]: best = (key, m, gsn, slots, mine)
+    _, m, gsn, slots, mine = best
+    if m.get("map"): rec["map"] = m["map"].lower()
+    rec.update(type=m.get("gameTypeShort", ""), dur=round(m.get("duration", 0) / 1000), forfeit=bool(m.get("forfeited")),
+               winner=m.get("winner", ""), first=[m.get("firstPlaceScore"), m.get("secondPlaceScore")])
+    players = []
+    for p in m.get("playerStats", []):
+        sid, nm = slots.get(p["clientNumber"], (None, ""))
+        players.append({"sid": sid or "", "name": nm or p.get("cleanName"), "team": p.get("team", ""), "score": p.get("score", 0),
+                        "kills": p.get("kills", 0), "deaths": p.get("deaths", 0), "acc": p.get("accuracy", 0),
+                        "dmg": p.get("damageGiven", 0), "imp": p.get("impressives", 0), "exc": p.get("excellents", 0)})
+    rec["players"] = sorted(players, key=lambda p: -p["score"])
+    if mine and (mine.get("kills") or mine.get("deaths") or mine.get("damageGiven")):
+        rec["played"] = True
+        rec["me"] = {"team": mine.get("team"), "score": mine.get("score", 0), "kills": mine.get("kills", 0), "deaths": mine.get("deaths", 0),
+                     "acc": mine.get("accuracy", 0), "dmg": mine.get("damageGiven", 0), "imp": mine.get("impressives", 0),
+                     "exc": mine.get("excellents", 0), "gaunt": mine.get("gauntlets", 0), "perfect": mine.get("perfect", 0),
+                     "best": mine.get("bestWeapon", ""), "bestAcc": mine.get("bestWeaponAccuracy", 0),
+                     "name": slots.get(mine["clientNumber"], (None, ""))[1] or mine.get("cleanName", "")}
+        w = (m.get("winner") or "").lower()
+        if mine.get("team") in ("red", "blue"):
+            a, b = m.get("firstPlaceScore"), m.get("secondPlaceScore")
+            rec["result"] = "D" if a is not None and a == b else ("W" if w == mine["team"] else "L")
+        else:
+            rec["result"] = "W" if w and w == (mine.get("cleanName") or "").lower() else "L" if m.get("gameTypeShort") == "1v1" else ""
+        # who you killed / who killed you, inside this match
+        killed, killed_by, names, frags_w, deaths_w = {}, {}, {}, {}, {}
+        h = hist.get(gsn, [])
+        # CA rounds: who drew first blood (first death after each round start)
+        starts = sorted(c["serverTime"] for c in j.get("rawCommands", []) if c["gameStateNumber"] == gsn
+                        and re.match(r'cs 661 "\\round\\\d+"', c["rawCommand"]))
+        first = {}
+        for o in j.get("obituaries", []):
+            if o["gameStateNumber"] != gsn or o["causeOfDeath"] == "team switch": continue
+            r = sum(1 for s0 in starts if s0 <= o["serverTime"])
+            if r and r not in first: first[r] = o
+        fb = fd = 0
+        for o in first.values():
+            s = _slots_at(h, o["serverTime"])
+            if s.get(o["attackerClientNumber"], (None,))[0] == me and o["attackerClientNumber"] != o["targetClientNumber"]: fb += 1
+            if s.get(o["targetClientNumber"], (None,))[0] == me: fd += 1
+        rec.update(rounds=len(starts), fb=fb, fd=fd)
+        for o in j.get("obituaries", []):
+            if o["gameStateNumber"] != gsn or not (m.get("startTime", 0) <= o["serverTime"] <= m.get("endTime", 1 << 40)): continue
+            a, v = o["attackerClientNumber"], o["targetClientNumber"]
+            if a == v or a < 0 or a >= 64: continue
+            s = _slots_at(h, o["serverTime"])
+            asid, vsid = s.get(a, (None,))[0], s.get(v, (None,))[0]
+            w = weapon_of(o["causeOfDeath"])
+            if asid == me and vsid and vsid != me:
+                killed[vsid] = killed.get(vsid, 0) + 1; names[vsid] = s[v][1] or o.get("targetCleanName")
+                frags_w[w] = frags_w.get(w, 0) + 1
+            elif vsid == me and asid and asid != me:
+                killed_by[asid] = killed_by.get(asid, 0) + 1; names[asid] = s[a][1] or o.get("attackerCleanName")
+                deaths_w[w] = deaths_w.get(w, 0) + 1
+        rec.update(killed=killed, killedBy=killed_by, names=names, fragsW=frags_w, deathsW=deaths_w,
+                   window=[gsn, m.get("startTime", 0), m.get("endTime", 0)])
+    return rec
+
+
+def index_batch(dll, folder, files, me, tmp):
+    """{file: record} for a batch of demo file names."""
+    os.makedirs(tmp, exist_ok=True)
+    for f in os.listdir(tmp): os.remove(os.path.join(tmp, f))
+    with engine._lock:
+        u = engine.udt(dll)
+        plugins = (C.c_uint32 * len(PLUGINS))(*PLUGINS)
+        paths = (C.c_char_p * len(files))(*[os.path.join(folder, f).encode("utf-8") for f in files])
+        errs = (C.c_int32 * len(files))()
+        pa = _ParseArg(PlugIns=plugins, OutputFolderPath=tmp.encode("utf-8"), PlugInCount=len(PLUGINS), GameStateIndex=-1)
+        u.udtSaveDemoFilesAnalysisDataToJSON(C.byref(pa), C.byref(_MultiParseArg(paths, errs, len(files), 1)), C.byref(_JSONArg(0, 0)))
+    out = {}
+    for f in files:
+        p = os.path.join(tmp, os.path.splitext(f)[0] + ".json")
+        try: j = json.load(open(p, encoding="utf-8", errors="replace"))
+        except (OSError, ValueError): out[f] = {"file": f, "date": engine.demo_date(f), "map": engine.demo_map(f), "played": False, "error": True}; continue
+        try: out[f] = record(f, j, me)
+        except Exception as ex: out[f] = {"file": f, "date": engine.demo_date(f), "map": engine.demo_map(f), "played": False, "error": str(ex)[:200]}
+        os.remove(p)
+    shutil.rmtree(tmp, ignore_errors=True)
+    return out
+
+
+# ------------------------------------------------------------------------------------------------ screenshots
+def shot_index(shots_dir):
+    """{(type, map): sorted [(datetime, file)]} of QL's end-of-match screenshots."""
+    idx = {}
+    if not os.path.isdir(shots_dir): return idx
+    for f in os.listdir(shots_dir):
+        if not f.lower().endswith(".jpg"): continue
+        m, t = NAME.match(f), stamp(f)
+        if m and t: idx.setdefault((m.group("type").lower(), m.group("map").lower()), []).append((t, f))
+    for v in idx.values(): v.sort()
+    return idx
+
+
+def shot_for(demo, idx, window_min=90):
+    """The first screenshot of the same type and map taken after the demo started (within window_min)."""
+    m, t = NAME.match(demo), stamp(demo)
+    if not (m and t): return ""
+    shots = idx.get((m.group("type").lower(), m.group("map").lower()), [])
+    i = bisect.bisect_right(shots, (t, "\uffff"))          # first shot taken after the demo started
+    return shots[i][1] if i < len(shots) and shots[i][0] <= t + dt.timedelta(minutes=window_min) else ""

@@ -1,0 +1,20 @@
+# your data (when run from source the app keeps it here)
+settings.json
+settings.json.*
+moments.json
+renders.json
+demoindex.json
+scans/
+cache/
+work/
+window/
+tools/
+.session
+app.log
+NOTES-local.md
+# backups and build output
+*.bak*
+__pycache__/
+packaging/.venv/
+packaging/build/
+packaging/dist/
