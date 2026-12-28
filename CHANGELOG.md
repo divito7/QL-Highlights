@@ -1,5 +1,10 @@
 # Changelog
 
+## 0.10.1
+- The window opens sized to your screen (up to 1480 × 1180), centred, so the Scan tab fits without scrolling on most screens.
+- Running from source now uses the same data folder as the exe (%LOCALAPPDATA%\QL Highlights), so both see the same scans and stats.
+- Always uses the UDT that comes with the app.
+
 ## 0.10.0
 First public release.
 

@@ -31,7 +31,7 @@ cd QL-Highlights
 python app.py            # Python 3.11+, Pillow for screenshot previews
 ```
 
-Data stays next to the code when run from source (ignored by git); the packaged app keeps it in `%LOCALAPPDATA%\QL Highlights`.
+Settings, scans and caches live in `%LOCALAPPDATA%\QL Highlights`, whether run from source or as the exe.
 
 ## Building and releasing
 

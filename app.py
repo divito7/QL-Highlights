@@ -8,13 +8,14 @@ HERE = os.path.dirname(os.path.abspath(__file__))
 sys.path.insert(0, HERE)
 import engine, render, demoindex, setup_tools, updates                 # noqa: E402
 
-VERSION = "0.10.0"
+VERSION = "0.10.1"
 FROZEN = getattr(sys, "frozen", False)                  # running as the packaged QL Highlights.exe
 RES = getattr(sys, "_MEIPASS", HERE)                    # read-only files that ship with the app (page, UDT.dll)
 CODE = os.environ.get("QLH_CODE") or RES                # the page comes from an installed code update when there is one
 RUNTIME = int(os.environ.get("QLH_RUNTIME") or 0)       # set by the exe's launcher; 0 when run from source (no updates)
-# Where settings, scans and caches live: next to the code when run from source; in AppData for the packaged app.
-DATA = os.environ.get("QLH_DATA") or (os.path.join(os.environ.get("LOCALAPPDATA") or os.path.expanduser("~"), "QL Highlights") if FROZEN else HERE)
+# Where settings, scans and caches live, for the packaged app and when run from source alike (so both see the same
+# scans and stats). QLH_DATA points elsewhere, e.g. for tests.
+DATA = os.environ.get("QLH_DATA") or os.path.join(os.environ.get("LOCALAPPDATA") or os.path.expanduser("~"), "QL Highlights")
 os.makedirs(DATA, exist_ok=True)
 TOOLS = os.path.join(DATA, "tools")                     # WolfcamQL / FFmpeg downloaded by the setup wizard
 BUNDLED_UDT = os.path.join(RES, "udt", "UDT.dll")
@@ -96,7 +97,7 @@ class State:
         except (OSError, ValueError): saved = {}
         self.settings = merged(DEFAULTS, saved)
         if saved and "setup_done" not in saved: self.settings["setup_done"] = True     # set up before the wizard existed
-        if not os.path.isfile(self.settings["udt_dll"]) and os.path.isfile(BUNDLED_UDT): self.settings["udt_dll"] = BUNDLED_UDT
+        if os.path.isfile(BUNDLED_UDT): self.settings["udt_dll"] = BUNDLED_UDT       # always the UDT this version was tested with
         self.seen = time.time()          # last request from the page (the packaged app quits when nobody uses it)
         self.update = {"checked": 0, "info": None, "error": "", "installed": ""}
         try: self.moments = json.load(open(MOMENTS, encoding="utf-8"))
@@ -768,6 +769,20 @@ def quit_app():
     os._exit(0)
 
 
+def window_box():
+    """Size and place for the app window: as much of the screen as the Scan tab needs (so it opens without a
+    scrollbar on common screens), centred in the work area (the screen minus the taskbar)."""
+    try:
+        import ctypes
+        r = (ctypes.c_long * 4)()
+        ctypes.windll.user32.SystemParametersInfoW(0x30, 0, r, 0)        # SPI_GETWORKAREA, in this (unscaled) process's units
+        x0, y0, wa, ha = r[0], r[1], r[2] - r[0], r[3] - r[1]
+    except Exception:
+        x0, y0, wa, ha = 0, 0, 1600, 1000
+    w, h = min(1480, wa - 40), min(1180, ha - 30)
+    return w, h, x0 + (wa - w) // 2, y0 + max(0, (ha - h) // 2)
+
+
 def open_window(url):
     """The page in its own app window (Edge, else Chrome: no tabs or address bar) with its own profile, so the
     window is a process we can watch. Falls back to the default browser. Returns the process or None."""
@@ -776,8 +791,10 @@ def open_window(url):
         for r in filter(None, roots):
             exe = os.path.join(r, *parts)
             if os.path.isfile(exe):
+                w, h, x, y = window_box()
                 return subprocess.Popen([exe, "--app=" + url, "--user-data-dir=" + os.path.join(DATA, "window"), "--no-first-run",
-                                         "--no-default-browser-check", "--window-size=1440,920", "--disable-features=Translate"])
+                                         "--no-default-browser-check", f"--window-size={w},{h}", f"--window-position={x},{y}",
+                                         "--disable-features=Translate"])
     webbrowser.open(url)
     return None
 
