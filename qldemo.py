@@ -198,7 +198,7 @@ def records(path, cfg=None, want_records=True):
     clean = lambda s: re.sub(r"\^.", "", s)
     def name_of(s):
         m = _NAME.search(s); return clean(m.group(1)) if m else ""
-    rec = {"obits": [], "cmds": [], "cs": [], "pats": []}; names = {}; pend = {}; hits = {"F": [], "M": []}
+    rec = {"obits": [], "cmds": [], "cs": [], "pats": [], "dmg": []}; names = {}; pend = {}; hits = {"F": [], "M": []}
     for e in evs:
         if isinstance(e, dict):
             if "error" in e: raise ValueError(e["error"])
@@ -222,6 +222,8 @@ def records(path, cfg=None, want_records=True):
             if m and 529 <= int(m.group(1)) < 593: names[int(m.group(1)) - 529] = name_of(text[m.end():])
         elif k == "M" or k == "F":
             hits[k].append((e[1], e[2]))
+        elif k == "D":            # a damage number: (gs, t, clientNum the demo shows, target, damage, weapon)
+            rec["dmg"].append((e[2], e[1], e[3], e[4], e[5], e[6]))
         elif k == "K":
             _, t, gs, a, v, mod = e
             if mod >= len(MODS): continue

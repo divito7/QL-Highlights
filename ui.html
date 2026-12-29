@@ -92,7 +92,7 @@
   .chips { display: flex; gap: 6px; flex-wrap: wrap; }
   .chips button { background: var(--panel2); border: 1px solid var(--line); color: var(--dim); border-radius: 14px; padding: 4px 11px; cursor: pointer; font: inherit; font-size: 12.5px; }
   .chips button.on { color: #1b1408; background: var(--accent); border-color: var(--accent); }
-  .k-kills { color: var(--accent2); } .k-deaths { color: var(--bad); } .k-fragrun { color: #c69cf0; } .k-impressive { color: var(--info); }
+  .k-kills { color: var(--accent2); } .k-deaths { color: var(--bad); } .k-fragrun { color: #c69cf0; } .k-impressive { color: var(--info); } .k-clutch { color: #f0b35c; }
   .k-flick, .k-midair, .k-multirail, .k-railstreak, .k-railkills { color: var(--ok); } .k-lgkills { color: var(--info); }
   .dim { color: var(--dim); } .ok { color: var(--ok); } .bad { color: var(--bad); }
   .sticky { position: sticky; bottom: 0; background: var(--panel); border-top: 1px solid var(--line); padding: 12px 0 0; margin-top: 10px; display: flex; gap: 12px; align-items: center; }
@@ -291,7 +291,12 @@
   .evbox { max-height: min(56vh, 600px); overflow: auto; border: 1px solid var(--line); border-radius: 8px; }
   .evbox table { width: 100%; } .evbox thead th { position: sticky; top: 0; background: var(--panel); z-index: 1; }
   .evbox tr[data-t], .evbox tr[data-r] { cursor: pointer; } .evbox tr.sel td { background: #24303f; }
-  .evbox tr.died td { background: #2a1717; } .evbox td a { color: var(--accent); text-decoration: none; }
+  .evbox tr.died td { background: #2a1717; }
+  .evbox tr.rsep td { background: var(--panel2); color: var(--dim); font-size: 12px; padding-top: 5px; padding-bottom: 5px; cursor: default; }
+  .hl { display: inline-block; font-size: 11.5px; border: 1px solid var(--line); border-radius: 5px; padding: 0 6px; margin: 1px 3px 1px 0;
+        white-space: nowrap; color: var(--text); text-decoration: none; } a.hl:hover { border-color: var(--accent); }
+  .hl.burst { color: #c69cf0; } .hl.last { color: #f0b35c; } .hl.find { color: var(--info); }
+  .rtl { display: block; } .rtl .ax { stroke: var(--line); } .rtl .h { stroke: #6f8499; } .rtl .k { fill: var(--ok); } .rtl .d { stroke: var(--bad); stroke-width: 2; } .evbox td a { color: var(--accent); text-decoration: none; }
   .tm.red { color: #ff7b72; } .tm.blue { color: #79b8ff; }
   .clipbar { display: flex; align-items: center; gap: 10px; flex-wrap: wrap; margin-top: 12px; padding: 10px 12px; background: var(--panel2); border: 1px solid var(--line); border-radius: 8px; }
   .clipbar .field { flex-direction: row; align-items: center; gap: 6px; margin: 0; }
@@ -556,6 +561,7 @@
     <div class="wz-foot"><span class="note" id="wzNote"></span><button class="btn" id="wzBack">Back</button><button class="btn main" id="wzNext">Next</button></div>
   </div></div>
   <div class="modal" id="mtModal"><div class="box" id="mtDetail"></div></div>
+  <div class="modal" id="rendModal"><div class="box" id="rendBox" style="width:min(900px,100%)"></div></div>
   <img id="shotPop" alt="">
   <div class="modal" id="shotView" style="align-items:center;z-index:40;cursor:zoom-out" onclick="this.classList.remove('on')"><img id="shotBig" alt="" style="max-width:96vw;max-height:94vh;border-radius:8px"></div>
 
@@ -608,7 +614,7 @@
         <label class="field" id="discordField"><span class="lbl">Discord limit</span><span class="unit"><input type="number" id="discord_mb" min="5" max="1000"><em>MB</em></span></label>
         <label class="field"><span class="lbl">Frame rate</span><span class="unit"><input type="number" id="fps"><em>fps</em></span></label>
       </div>
-      <div class="help">Every render uses 4× anti-aliasing and lossless capture. These settings only apply to QL Highlights; Wolf Whisperer keeps its own.</div>
+      <div class="help">These are the starting values: when you render, a window lets you pick a preset (or one of your own) for all the clips or each one. Every render uses 4× anti-aliasing and lossless capture. These settings only apply to QL Highlights; Wolf Whisperer keeps its own.</div>
       <div class="row" style="margin:14px 0 0"><label class="field"><span class="lbl">CPU use</span><select id="cpu_use">
           <option value="light">Light: a quarter of the cores (best while gaming)</option><option value="balanced">Balanced: half the cores</option><option value="full">Full: all but two cores (fastest)</option></select></label>
         <span class="dim" style="font-size:13px">For slow finders and reading demos. Always runs at low priority, so other programs come first.</span></div>
@@ -619,6 +625,7 @@
       <h2>Tools</h2>
       <div class="field-row"><span class="lbl">UDT.dll</span><input type="text" class="wide" id="udt_dll"><button class="btn" data-browse="udt_dll" data-filter="UDT.dll|UDT.dll|DLL files|*.dll">Browse…</button></div>
       <div class="field-row"><span class="lbl">WolfcamQL</span><input type="text" class="wide" id="wolfcam_exe"><button class="btn" data-browse="wolfcam_exe" data-filter="wolfcamql.exe|wolfcamql.exe|Programs|*.exe">Browse…</button></div>
+      <div class="field-row" id="watchWWRow" hidden><span class="lbl"></span><label class="dim" title="Watch opens the demo through Wolf Whisperer, so its controls window comes up too. Previews and renders still use WolfcamQL on its own."><input type="checkbox" id="watch_ww"> Watch demos in Wolf Whisperer (with its controls)</label></div>
       <div class="field-row"><span class="lbl">FFmpeg</span><input type="text" class="wide" id="ffmpeg_exe"><button class="btn" data-browse="ffmpeg_exe" data-filter="ffmpeg.exe|ffmpeg.exe|Programs|*.exe">Browse…</button></div>
       <div class="help">With Wolf Whisperer, its WolfcamQL and its look are used; your WolfcamQL settings are put back after every render.</div>
     </div>
@@ -637,6 +644,7 @@ const FINDERS = {
   deaths:     {name: "Deaths from players", desc: "Every time one of the players you pick below killed you.", opts: []},
   fragrun:    {name: "Frag runs", desc: "Several of your kills in quick succession.", opts: [["min", "Min kills", ""], ["gap", "Max gap", "s"]]},
   impressive: {name: "Impressive rounds", desc: "Clan Arena rounds with many Impressives, from the scoreboard.", opts: [["min", "Min Impressives", ""]]},
+  clutch:     {name: "Last standing", desc: "Clan Arena rounds you won as your team's last player alive.", opts: [["min", "Min enemies", ""]]},
   midair:     {name: "Mid-airs", desc: "Rocket or BFG kills on airborne players (direct hits).", opts: [["distance", "Min distance", "units"], ["airms", "Min air time", "ms"]]},
   multirail:  {name: "Multi-kill rails", desc: "One rail shot killing several players.", opts: [["min", "Min kills", ""]]},
   flick:      {name: "Flick rails", desc: "Rail kills right after a fast turn.", opts: [["speed", "Turn speed", "°/s"], ["angle", "Turn angle", "°"]]},
@@ -675,6 +683,7 @@ function fill() {
   drawRange();
   $("skip_clips").checked = !!S.skip_clips;
   $("keep_demo_clips").checked = S.keep_demo_clips !== false;
+  $("watch_ww").checked = !!S.watch_ww; $("watchWWRow").hidden = !S.has_ww;
   $("cpu_use").value = S.cpu_use || "balanced";
   $("finders").innerHTML = Object.entries(FINDERS).map(([k, f]) => {
     const c = S.finders[k] || {};
@@ -792,6 +801,7 @@ function form() {
   o.blur = Number($("blur").value);
   o.discord_mb = Number($("discord_mb").value) || 20;
   o.keep_demo_clips = $("keep_demo_clips").checked;
+  o.watch_ww = $("watch_ww").checked;
   o.cpu_use = $("cpu_use").value;
   o.finders = {};
   document.querySelectorAll("[data-f]").forEach(el => {
@@ -804,7 +814,7 @@ function form() {
 async function save() {
   const r = await api("/api/settings", form());
   if (r.error) { alert(r.error); return false; }
-  S = (await api("/api/state")).settings; countDemos(); return true;
+  S = (await api("/api/state")).settings; $("watchWWRow").hidden = !S.has_ww; countDemos(); return true;
 }
 $("saveBtn").onclick = async () => { if (await save()) { $("saved").textContent = "Saved."; setTimeout(() => $("saved").textContent = "", 2000); } };
 // ---------------------------------------------------------------- render presets
@@ -829,6 +839,7 @@ function drawRange() {
   if (MODE === "pick") loadDemos();
 }
 document.querySelectorAll("#modeSeg button").forEach(b => b.onclick = () => { MODE = b.dataset.mode; drawRange(); save(); });
+$("watch_ww").addEventListener("change", save);
 ["demo_dir", "date_from", "date_to", "skip_clips"].forEach(id => $(id).addEventListener("change", () => { DEMOS = null; save(); }));
 const fmtDay = d => d ? new Date(d + "T12:00").toLocaleDateString(undefined, {month: "short", day: "numeric", year: "numeric"}) : "";
 async function countDemos() {
@@ -1262,7 +1273,7 @@ $("mtUse").onclick = async () => {
 };
 
 // ---- one game: event log, watching and cutting your own demo clip
-let EV = null, evTab = "kills", evMine = false, CLIP = null, evQ = "";
+let EV = null, evTab = "kills", evMine = false, CLIP = null, evQ = "", evMineR = localStorage.getItem("qlhRoundsMine") !== "0", evSort = "n";
 const clk = c => c == null ? "" : `${c < 0 ? "-" : ""}${Math.floor(Math.abs(c) / 60)}:${String(Math.abs(c) % 60).padStart(2, "0")}`;
 const unclk = s => { s = (s || "").trim(); if (!s) return null; const neg = s.startsWith("-"), p = s.replace("-", "").split(":").map(Number);
   if (p.some(isNaN)) return null; const v = p.length > 1 ? p[0] * 60 + p[1] : p[0]; return neg ? -v : v; };
@@ -1296,7 +1307,7 @@ function clipFromInputs() {
   if (r0 && EV.rounds.length) {
     const a = EV.rounds[r0 - 1], b = EV.rounds[Math.min(r1, EV.rounds.length) - 1];
     if (!a || !b || r1 < r0) return null;
-    return {t0: a.t - 2000, t1: b.te + 1000};
+    return {t0: a.t - 2000, t1: (b.end || b.te) + 1000};
   }
   const f = unclk($("clFrom").value), to = unclk($("clTo").value);
   if (f == null || to == null) return CLIP;
@@ -1307,7 +1318,7 @@ function drawLog() {
   const who = (n, team) => `<span class="tm ${esc(team || "")}">${esc(n || "")}</span>`;
   const rows = {
     kills: `<table><thead><tr><th class="num">Time</th>${R ? '<th class="num">Rnd</th>' : ""}<th>Killer</th><th>Weapon</th><th>Victim</th><th></th></tr></thead><tbody>${
-      kills.map((k, i) => `<tr class="${k.me === "k" ? "me" : k.me === "d" ? "died" : ""}" data-t="${k.t}" title="Click to make this the clip">
+      kills.map((k, i) => (R && k.r && (i === 0 || kills[i - 1].r !== k.r) ? roundSep(e.rounds[k.r - 1]) : "") + `<tr class="${k.me === "k" ? "me" : k.me === "d" ? "died" : ""}" data-t="${k.t}" title="Click to make this the clip">
         <td class="num">${clk(k.c)}</td>${R ? `<td class="num">${k.r || ""}</td>` : ""}<td>${k.a ? who(k.a, k.at) : '<span class="dim">world</span>'}</td>
         <td><span class="legend"><span>${WCOL[k.w] ? `<i class="sw" style="background:${WCOL[k.w]}"></i>` : ""}${esc(k.w === "Other" ? k.how : k.w)}</span></span></td>
         <td>${who(k.v, k.vt)}</td><td class="num"><a href="#" data-watch="${k.t}" title="Watch from 5 s before to 5 s after">watch</a></td></tr>`).join("")
@@ -1316,7 +1327,7 @@ function drawLog() {
       e.chat.map(c => `<tr class="${c.me ? "me" : ""}" data-t="${c.t}"><td class="num">${clk(c.c)}</td>${R ? `<td class="num">${c.r || ""}</td>` : ""}
         <td style="white-space:nowrap">${esc(c.n)}${c.team ? ' <span class="dim">(team)</span>' : ""}</td><td>${esc(c.msg)}</td></tr>`).join("")
       || '<tr><td colspan="4" class="dim">Nobody said anything.</td></tr>'}</tbody></table>`,
-    rounds: `<table><thead><tr><th class="num">Round</th><th class="num">Start</th><th class="num">End</th><th class="num">Length</th><th class="num">Kills</th><th class="num">Yours</th><th>You</th><th></th></tr></thead><tbody>${
+    rounds: evMineR ? roundsMine(e) : `<table><thead><tr><th class="num">Round</th><th class="num">Start</th><th class="num">End</th><th class="num">Length</th><th class="num">Kills</th><th class="num">Yours</th><th>You</th><th></th></tr></thead><tbody>${
       e.rounds.map(r => `<tr data-r="${r.n}" title="Click to make this round the clip"><td class="num">${r.n}</td><td class="num">${clk(r.c)}</td><td class="num">${clk(r.ce)}</td>
         <td class="num">${clk(r.ce - r.c)}</td><td class="num">${r.kills}</td><td class="num">${r.mine || ""}</td><td>${r.died ? '<span class="dim">died</span>' : "survived"}</td>
         <td class="num"><a href="#" data-wr="${r.n}">watch</a></td></tr>`).join("")}</tbody></table>`,
@@ -1325,6 +1336,9 @@ function drawLog() {
   if (!R && evTab === "rounds") evTab = "kills";
   $("mdLog").innerHTML = `<div class="row" style="gap:6px;margin:0 0 8px">${tabs.map(([k, l]) => `<button class="btn ${k === evTab ? "on" : ""}" data-tab="${k}">${l}</button>`).join("")}
       ${evTab === "kills" ? `<label style="margin-left:12px"><input type="checkbox" id="evMine" ${evMine ? "checked" : ""}> Only my kills and deaths</label>` : ""}
+      ${evTab === "rounds" ? `<label style="margin-left:12px" title="Your result, damage, kills and highlights in each round"><input type="checkbox" id="evMineR" ${evMineR ? "checked" : ""}> My results</label>
+        ${evMineR ? `<select id="evSort" title="Order the rounds" style="margin-left:8px">${[["n", "Round order"], ["dmg", "Most damage"], ["k", "Most kills"], ["hl", "Highlights first"]]
+          .map(([k, l]) => `<option value="${k}" ${k === evSort ? "selected" : ""}>${l}</option>`).join("")}</select>` : ""}` : ""}
       <input type="text" id="evQ" placeholder="Search names, weapons, messages…" autocomplete="off" style="margin-left:auto;width:260px">
       <span class="dim" id="evN" style="font-size:13px;min-width:70px"></span></div>
     <div class="evbox">${rows[evTab]}</div>
@@ -1340,15 +1354,19 @@ function drawLog() {
   $("mdLog").querySelectorAll("[data-tab]").forEach(b => b.onclick = () => { evTab = b.dataset.tab; drawLog(); });
   $("evQ").value = evQ; $("evQ").oninput = () => { evQ = $("evQ").value; evFilter(); }; evFilter();
   if ($("evMine")) $("evMine").onchange = ev => { evMine = ev.target.checked; drawLog(); };
+  if ($("evMineR")) $("evMineR").onchange = ev => { evMineR = ev.target.checked; localStorage.setItem("qlhRoundsMine", evMineR ? "1" : "0"); drawLog(); };
+  if ($("evSort")) $("evSort").onchange = ev => { evSort = ev.target.value; drawLog(); };
+  $("mdLog").querySelectorAll("[data-w0]").forEach(a => a.onclick = ev => { ev.preventDefault(); ev.stopPropagation();
+    demoAct("/api/watch", {f: EV.file, gs: EV.gs, t0: Math.max(EV.first - 3000, +a.dataset.w0), t1: +a.dataset.w1}, "Cutting and opening WolfcamQL…"); });
   if (CLIP) setClip(CLIP.t0, CLIP.t1);
   $("mdLog").querySelectorAll("tr[data-t]").forEach(tr => tr.onclick = () => { setClip(+tr.dataset.t - 5000, +tr.dataset.t + 3000);
     $("mdLog").querySelectorAll("tr.sel").forEach(x => x.classList.remove("sel")); tr.classList.add("sel"); });
-  $("mdLog").querySelectorAll("tr[data-r]").forEach(tr => tr.onclick = () => { const r = EV.rounds[+tr.dataset.r - 1]; setClip(r.t - 2000, r.te + 1000);
+  $("mdLog").querySelectorAll("tr[data-r]").forEach(tr => tr.onclick = () => { const r = EV.rounds[+tr.dataset.r - 1]; setClip(r.t - 2000, (r.end || r.te) + 1000);
     $("clR0").value = $("clR1").value = r.n; $("mdLog").querySelectorAll("tr.sel").forEach(x => x.classList.remove("sel")); tr.classList.add("sel"); });
   $("mdLog").querySelectorAll("[data-watch]").forEach(a => a.onclick = ev => { ev.preventDefault(); ev.stopPropagation(); const t = +a.dataset.watch;
     demoAct("/api/watch", {f: EV.file, gs: EV.gs, t0: Math.max(EV.first - 3000, t - 5000), t1: t + 5000}, "Cutting and opening WolfcamQL…"); });
   $("mdLog").querySelectorAll("[data-wr]").forEach(a => a.onclick = ev => { ev.preventDefault(); ev.stopPropagation(); const r = EV.rounds[+a.dataset.wr - 1];
-    demoAct("/api/watch", {f: EV.file, gs: EV.gs, t0: r.t - 2000, t1: r.te + 1000}, "Cutting and opening WolfcamQL…"); });
+    demoAct("/api/watch", {f: EV.file, gs: EV.gs, t0: r.t - 2000, t1: (r.end || r.te) + 1000}, "Cutting and opening WolfcamQL…"); });
   ["clFrom", "clTo"].forEach(id => $(id).oninput = () => { CLIP = null; $("clR0").value = $("clR1").value = ""; });
   ["clR0", "clR1"].forEach(id => $(id).oninput = () => { const c = clipFromInputs(); if (c) { CLIP = c;
     $("clFrom").value = clk(Math.round((c.t0 - EV.start) / 1000)); $("clTo").value = clk(Math.round((c.t1 - EV.start) / 1000)); } });
@@ -1357,6 +1375,72 @@ function drawLog() {
   $("clWatch").onclick = () => go("/api/watch", {}, "Cutting and opening WolfcamQL…");
   $("clSave").onclick = () => go("/api/democlip", {}, "Saving…");
   $("clSaveOpen").onclick = () => go("/api/democlip", {open: true}, "Saving and opening WolfcamQL…");
+}
+
+const fmtDmg = r => r.dmg != null ? fmtN(r.dmg) : r.dmgj ? `<span title="No scoreboard between these rounds: damage over rounds ${r.dmgj.r}">${fmtN(r.dmgj.dmg)} <span class="dim">(R${r.dmgj.r})</span></span>` : '<span class="dim">–</span>';
+const resBadge = r => r.res ? `<span class="res ${r.res}">${r.res === "W" ? "Win" : "Loss"}</span>` : "";
+function roundSep(r) {          // Kills tab: a line with your round before its first kill
+  if (!r || r.res === undefined) return "";
+  return `<tr class="rsep"><td colspan="6">Round ${r.n} ${resBadge(r)}${r.score ? ` <span>${r.score.join("–")}</span>` : ""} · ${r.kt.length} kill${r.kt.length === 1 ? "" : "s"} · ${fmtDmg(r)} damage${r.dt ? " · died" : ""}</td></tr>`;
+}
+// Rail kills at a minimum of 1 hit would list every rail kill: shown as a highlight only from 2 hits up
+const showHL = m => m.f !== "railkills" || ((S.finders || {}).railkills || {}).min >= 2;
+function roundHL(r) {           // highlight badges; each one opens that part in WolfcamQL
+  const w = (t0, t1, cls, label, tip) => `<a href="#" class="hl ${cls}" data-w0="${t0 - 3000}" data-w1="${t1 + 2000}" title="${esc(tip)}">${esc(label)}</a>`;
+  const out = [];
+  if (r.burst) out.push(w(r.burst.t0, r.burst.t1, "burst", `${r.burst.n}K in ${((r.burst.t1 - r.burst.t0) / 1000).toFixed(1)} s`, "Your best burst: watch it"));
+  if (r.last) out.push(w(r.last.t, r.end || r.te, "last", `Last standing 1v${r.last.n}`, "You were your team's last player alive and won: watch from there"));
+  (r.found || []).filter(m => showHL(m) && !["clutch", "fragrun"].includes(m.f)).forEach(m => out.push(w(m.t0, m.t1, "find", m.title, "Found by the finder: watch it")));
+  if (r.imp) out.push(`<span class="hl" title="Impressives this round">${r.imp} imp</span>`);
+  return out.join("");
+}
+function roundLine(r) {         // the round as a line: your hits (ticks), kills (dots) and death (cross)
+  const W = 150, H = 18, t0 = r.t, span = Math.max(1000, (r.end || r.te) - r.t), x = t => 3 + (W - 6) * Math.min(1, Math.max(0, (t - t0) / span));
+  const hs = r.hits.map(h => Array.isArray(h) ? h : [h, 0]);      // [time, damage]: bigger hits, taller ticks
+  return `<svg class="rtl" width="${W}" height="${H}" viewBox="0 0 ${W} ${H}"><title>${hs.length} hits, ${r.kt.length} kills${r.dt ? ", died" : ""}</title>
+    <line class="ax" x1="3" y1="${H / 2}" x2="${W - 3}" y2="${H / 2}"/>
+    ${hs.map(([t, d]) => { const hh = d ? Math.min(8, 2 + d / 15) : 4;
+      return `<line class="h" x1="${x(t).toFixed(1)}" y1="${(H / 2 - hh).toFixed(1)}" x2="${x(t).toFixed(1)}" y2="${(H / 2 + hh).toFixed(1)}"/>`; }).join("")}
+    ${r.kt.map(t => `<circle class="k" cx="${x(t).toFixed(1)}" cy="${H / 2}" r="4"/>`).join("")}
+    ${r.dt ? `<path class="d" d="M${x(r.dt) - 4},${H / 2 - 4}l8,8m0,-8l-8,8"/>` : ""}</svg>`;
+}
+function roundsMine(e) {
+  if (e.rounds[0] && e.rounds[0].res === undefined) return `<div class="dim" style="padding:14px">Couldn't read your round results from this demo${e.rounds[0].cardErr ? ": " + esc(e.rounds[0].cardErr) : "."}</div>`;
+  const dm = r => r.dmg != null ? r.dmg : r.dmgj ? r.dmgj.dmg / (r.dmgj.r.split("–").reduce((a, b) => b - a + 1)) : -1;
+  const hlN = r => (r.burst ? r.burst.n : 0) + (r.last ? 3 + r.last.n : 0) + (r.found || []).filter(m => showHL(m) && !["clutch", "fragrun"].includes(m.f)).length * 2 + (r.imp || 0);
+  const key = {n: r => -r.n, dmg: dm, k: r => r.kt.length * 1000 + dm(r), hl: r => hlN(r) * 10000 + dm(r)}[evSort] || (r => -r.n);
+  const list = [...e.rounds].sort((a, b) => key(b) - key(a));
+  return `<table><thead><tr><th class="num">Round</th><th class="num">Time</th><th>Result</th><th class="num">Kills</th><th>You killed</th><th class="num">Damage</th><th>Highlights</th><th>In the round</th><th></th></tr></thead><tbody>${
+    list.map(r => { const vic = e.kills.filter(k => k.r === r.n && k.me === "k").map(k => k.v);
+      return `<tr data-r="${r.n}" title="Click to make this round the clip">
+      <td class="num">${r.n}</td><td class="num" style="white-space:nowrap">${clk(r.c)}–${clk(r.ce)}</td>
+      <td style="white-space:nowrap">${resBadge(r)} ${r.score ? `<span class="dim">${r.score.join("–")}</span>` : ""} <span class="dim">· ${r.dt ? "died" : "survived"}</span></td>
+      <td class="num">${r.kt.length || ""}</td><td>${vic.map(esc).join(", ")}</td><td class="num" style="white-space:nowrap">${fmtDmg(r)}</td>
+      <td>${roundHL(r)}</td><td>${roundLine(r)}</td>
+      <td class="num"><a href="#" data-wr="${r.n}" title="Watch the whole round">watch</a></td></tr>`; }).join("")}</tbody></table>`;
+}
+
+async function scanGame(file) {     // Scan this game: every finder but Kills on / Deaths from, listed in the summary
+  if ($("mdLog").style.display !== "none") toggleLog(file);           // back to the summary, where the list goes
+  $("mdHL").innerHTML = '<div class="dim" style="padding:10px 0">Scanning this game for highlights…</div>';
+  if (!EV || EV.file !== file) {
+    const e = await api("/api/events?f=" + encodeURIComponent(file));
+    if (e.error) { $("mdHL").innerHTML = `<div class="dim" style="padding:10px 0">${esc(e.error)}</div>`; return; }
+    EV = Object.assign(e, {file}); CLIP = null;
+  }
+  const list = (EV.found || []).filter(m => m.f !== "railkills" || showHL(m)), R = EV.rounds.length;
+  const name = f => (FINDERS[f] || {}).name || f;
+  $("mdHL").innerHTML = `<div class="h3" style="margin-top:4px">Highlights in this game <span class="dim">${list.length}</span></div>
+    ${EV.foundErr ? `<div class="dim">The scan didn't work: ${esc(EV.foundErr)}</div>` : list.length ? `<div class="evbox" style="max-height:260px;margin-bottom:10px"><table><thead><tr><th class="num">Time</th>${R ? '<th class="num">Rnd</th>' : ""}
+      <th>Highlight</th><th>Finder</th><th>Weapon</th><th>Opponents</th><th></th></tr></thead><tbody>${list.map(m => `<tr data-t="${m.t0}">
+      <td class="num">${clk(Math.round((m.t0 - EV.start) / 1000))}</td>${R ? `<td class="num">${m.r || ""}</td>` : ""}
+      <td>${esc(m.title)}${m.detail ? ` <span class="dim">· ${esc(m.detail)}</span>` : ""}</td><td class="dim">${esc(name(m.f))}</td>
+      <td>${esc(m.weapon)}</td><td>${esc(m.opp)}</td>
+      <td class="num" style="white-space:nowrap"><a href="#" data-hw="${m.t0}|${m.t1}">watch</a> · <a href="#" data-hs="${m.t0}|${m.t1}" title="Save this part as its own demo in the demo-clips folder">save clip</a></td></tr>`).join("")}</tbody></table></div>`
+      : '<div class="dim" style="margin-bottom:10px">Nothing found with your finder settings.</div>'}`;
+  const part = s => { const [a, b] = s.split("|").map(Number); return {f: EV.file, gs: EV.gs, t0: Math.max(EV.first - 3000, a - 3000), t1: b + 2000}; };
+  $("mdHL").querySelectorAll("[data-hw]").forEach(a => a.onclick = ev => { ev.preventDefault(); demoAct("/api/watch", part(a.dataset.hw), "Cutting and opening WolfcamQL…"); });
+  $("mdHL").querySelectorAll("[data-hs]").forEach(a => a.onclick = ev => { ev.preventDefault(); demoAct("/api/democlip", part(a.dataset.hs), "Saving…"); });
 }
 
 function evFilter() {        // hides rows that don't contain every word typed (any order)
@@ -1387,7 +1471,7 @@ async function openMatch(file) {
     <div class="mstrip">${[[me.score, "score"], [`${me.kills} <small>/ ${me.deaths}</small>`, "kills / deaths"], [`${me.acc}%`, "accuracy"], [fmtN(me.dmg), "damage"],
       [me.imp, "impressives"], [me.exc, "excellents"], ...(r.type === "CA" ? [[`${r.fb} <small>/ ${r.fd}</small>`, "first blood / death"]] : [])]
       .map(([b, s]) => `<div><b>${b}</b><span>${s}</span></div>`).join("")}</div>
-    <div id="mdMain"><div class="mtop" style="${m.shot ? "" : "grid-template-columns:1fr"}">
+    <div id="mdMain"><div id="mdHL"></div><div class="mtop" style="${m.shot ? "" : "grid-template-columns:1fr"}">
       ${m.shot ? `<img class="shot" src="${shotUrl(m.shot, "pop")}" alt="End-of-match scoreboard" title="Click for the full screenshot" style="cursor:zoom-in" onclick="showShot('${esc(m.shot)}')">` : ""}
       <div><div class="h3">Weapons</div>${wrows ? `<table><thead><tr><th>Weapon</th><th class="num">Hits / shots</th><th class="num">Accuracy</th><th class="num">Frags</th></tr></thead><tbody>${wrows}</tbody></table>`
         : '<div class="dim">No per-weapon numbers for this game.</div>'}
@@ -1399,13 +1483,13 @@ async function openMatch(file) {
       <span class="dim" id="mdMsg" style="margin-left:auto;font-size:13px"></span>
       <button class="btn" id="mdLogBtn" title="Kills, chat and rounds from the demo, and cutting your own clip">Event log</button>
       <button class="btn" id="mdWatch" title="Open the whole game in WolfcamQL to watch it">Watch demo</button>
-      <button class="btn" id="mdScan">Scan this game</button></div>`;
+      <button class="btn" id="mdScan" title="Run every finder (except Kills on / Deaths from players) on this game with your settings and list what it finds here">Scan this game</button></div>`;
   $("mtModal").classList.add("on");
   $("mdClose").onclick = () => $("mtModal").classList.remove("on");
   EV = EV && EV.file === r.file ? EV : null;
   $("mdLogBtn").onclick = () => toggleLog(r.file);
   $("mdWatch").onclick = () => demoAct("/api/watch", {f: r.file}, "Opening WolfcamQL…");
-  $("mdScan").onclick = async () => { PICKED = new Set([r.file]); MODE = "pick"; DEMOS = null; await save(); drawRange(); countDemos(); $("mtModal").classList.remove("on"); tab("scan"); };
+  $("mdScan").onclick = () => scanGame(r.file);
 }
 $("mtModal").onclick = ev => { if (ev.target.id === "mtModal") $("mtModal").classList.remove("on"); };
 document.addEventListener("keydown", ev => { if (ev.key === "Escape") { if ($("shotView").classList.contains("on")) $("shotView").classList.remove("on"); else $("mtModal").classList.remove("on"); } });
@@ -1719,11 +1803,11 @@ function metrics(m) {
   if (lg) { x.shots = +lg[2]; x.acc = x.shots ? Math.round(100 * +lg[1] / x.shots) : 0; }
   const rl = /(\d+) rails? on them · (\d+) shots?/.exec(st);
   if (rl) { x.rails = +rl[1]; x.rshots = +rl[2]; }
-  if (["fragrun", "impressive", "railstreak"].includes(m.finder)) x.count = m.score;
+  if (["fragrun", "impressive", "railstreak", "clutch"].includes(m.finder)) x.count = m.score;
   if (m.finder === "multirail") x.count = m.kills || +((/(\d+) kills/.exec(m.detail || "") || [])[1] || 0);
   return x;
 }
-const COUNT_LABEL = {fragrun: "Kills in run", impressive: "Impressives", railstreak: "Rails in a row", multirail: "Kills per rail"};
+const COUNT_LABEL = {fragrun: "Kills in run", impressive: "Impressives", clutch: "Enemies left", railstreak: "Rails in a row", multirail: "Kills per rail"};
 const num = id => $(id).value === "" ? null : Number($(id).value);
 function drawFilters() {
   const opt = (id, vals, all) => { const cur = $(id).value;
@@ -1797,10 +1881,91 @@ $("search").oninput = () => drawMoments();
 document.querySelectorAll("th[data-sort]").forEach(th => th.onclick = () => {
   const k = th.dataset.sort; sortDir = sortKey === k ? -sortDir : (k === "date" || k === "statval" ? -1 : 1); sortKey = k; drawMoments();
 });
-$("renderBtn").onclick = async () => {
-  const r = await api("/api/render", {ids: [...selected]});
-  if (r.error) alert(r.error); else if (!r.ok) alert("Something is already running.");
-};
+$("renderBtn").onclick = () => openRender([...selected]);
+
+// ---------------------------------------------------------------- render window: video settings per render
+const VKEYS = ["look", "render_res", "quality", "blur", "discord_mb", "fps"];
+const BUILTIN = [
+  {name: "Discord clip", look: "sharp", render_res: "1080", quality: "discord", blur: 0, discord_mb: 20, fps: 60, tip: "Your look with sharp textures, 1080p, sized to fit Discord"},
+  {name: "Movie / editing", look: "cinematic", render_res: "1440to1080", quality: "editing", blur: 0, discord_mb: 20, fps: 60, tip: "Cinematic look, rendered at 1440p and scaled to 1080p, editing quality"},
+  {name: "Sharing", look: "mine", render_res: "1080", quality: "sharing", blur: 0, discord_mb: 20, fps: 60, tip: "Your look, 1080p, CRF 18: good quality, smaller files"}];
+const SETTINGS_NAME = "Settings defaults";
+function allPresets() {
+  const mine = (S.video_presets || []).map(p => Object.assign({}, p, {own: true}));
+  const def = Object.assign({name: SETTINGS_NAME, tip: "The video settings on the Settings tab"}, ...VKEYS.map(k => ({[k]: S[k]})));
+  return [def, ...BUILTIN, ...mine];
+}
+const presetOf = name => allPresets().find(p => p.name === name);
+const vSummary = v => [($("look").querySelector(`option[value="${v.look}"]`) || {}).textContent?.split(" (")[0],
+  {"1080": "1080p", "1440to1080": "1440p → 1080p", "1440": "1440p"}[v.render_res],
+  v.quality === "discord" ? `Discord ${v.discord_mb} MB` : v.quality === "editing" ? "Editing CRF 12" : "Sharing CRF 18",
+  +v.blur ? `blur ${v.blur}` : "", `${v.fps} fps`].filter(Boolean).join(" · ");
+let RW = null;           // the open render window: {ids, all: {...settings, preset}, per: {id: preset name or ""}}
+function openRender(ids) {
+  const start = presetOf(S.last_preset) || presetOf(SETTINGS_NAME);
+  RW = {ids, all: Object.assign({}, ...VKEYS.map(k => ({[k]: start[k]})), {preset: start.name}), per: {}, front: !!S.render_front};
+  drawRender(); $("rendModal").classList.add("on");
+}
+function drawRender() {
+  const P = allPresets(), list = RW.ids.map(id => M.find(m => m.id === id)).filter(Boolean);
+  const opts = (sel, extra) => (extra || "") + P.map((p, i) => `${i === 1 || (p.own && !P[i - 1].own) ? '<option disabled>──────────</option>' : ""}
+      <option value="${esc(p.name)}" ${p.name === sel ? "selected" : ""} title="${esc(p.tip || "")}">${esc(p.name)}${p.own ? " (yours)" : ""}</option>`).join("");
+  const a = RW.all, edited = !presetOf(a.preset) || VKEYS.some(k => String(presetOf(a.preset)[k]) !== String(a[k]));
+  const len = m => { const s = (m.t1 - m.t0) / 1000 + (S.lead || 0) + (S.tail || 0); return `${Math.round(s)} s`; };
+  $("rendBox").innerHTML = `<div class="card-head"><h2>Render ${list.length} clip${list.length === 1 ? "" : "s"}</h2></div>
+    <div class="h3">Video settings for all clips</div>
+    <div class="row" style="gap:8px;margin:4px 0 8px"><select id="rwPreset" style="min-width:240px">${opts(edited ? "" : a.preset, edited ? '<option value="" selected>Custom (changed below)</option>' : "")}</select>
+      <button class="btn" id="rwSave" title="Keep these settings as a preset of your own">Save as preset…</button>
+      ${presetOf(a.preset) && presetOf(a.preset).own && !edited ? '<button class="btn" id="rwDel" title="Delete this preset of yours">Delete preset</button>' : ""}
+      <span class="dim" style="font-size:13px;margin-left:auto">${esc(vSummary(a))}</span></div>
+    <div class="qgrid">
+      <label class="field"><span class="lbl">Look</span><select id="rw_look">${$("look").innerHTML}</select></label>
+      <label class="field"><span class="lbl">Resolution</span><select id="rw_render_res">${$("render_res").innerHTML}</select></label>
+      <label class="field"><span class="lbl">Quality</span><select id="rw_quality">${$("quality").innerHTML}</select></label>
+      <label class="field"><span class="lbl">Motion blur</span><select id="rw_blur">${$("blur").innerHTML}</select></label>
+      <label class="field" style="${a.quality === "discord" ? "" : "display:none"}"><span class="lbl">Discord limit</span><span class="unit"><input type="number" id="rw_discord_mb" min="5" max="1000"><em>MB</em></span></label>
+      <label class="field"><span class="lbl">Frame rate</span><span class="unit"><input type="number" id="rw_fps" min="24" max="240"><em>fps</em></span></label></div>
+    <div class="h3" style="margin-top:14px">Clips</div>
+    <div class="evbox" style="max-height:min(36vh,360px)"><table><thead><tr><th>Moment</th><th>Map</th><th>Date</th><th class="num">Length</th><th>Settings</th></tr></thead><tbody>${
+      list.map(m => { const pr = RW.per[m.id] || "", v = pr ? presetOf(pr) : a;
+        return `<tr><td>${esc(m.title)}</td><td>${esc(m.map)}</td><td>${esc(m.date)}</td><td class="num">${len(m)}</td>
+        <td><select data-rwc="${m.id}" title="${esc(vSummary(v))}">${opts(pr, `<option value="" ${pr ? "" : "selected"}>Same as above</option><option disabled>──────────</option>`)}</select></td></tr>`; }).join("")}</tbody></table></div>
+    <div class="row" style="margin-top:12px"><label title="WolfcamQL records the same either way. Shown, you can watch the clip being made; it takes the front of your screen for each clip. Left alone, Windows may keep it minimized or behind other windows."><input type="checkbox" id="rwFront" ${RW.front ? "checked" : ""}> Show WolfcamQL while it records <span class="dim">(brings its window to the front for each clip; off, it may stay minimized or behind)</span></label></div>
+    <div class="row" style="margin-top:10px;gap:8px"><span class="dim" style="font-size:13px">Clips set to "Same as above" use the settings at the top. Your choices are remembered for next time.</span>
+      <button class="btn" id="rwClose" style="margin-left:auto">Cancel</button><button class="main btn" id="rwGo">Render ${list.length} clip${list.length === 1 ? "" : "s"}</button></div>`;
+  VKEYS.forEach(k => { const el = $("rw_" + k); el.value = a[k];
+    el.onchange = () => { a[k] = el.type === "number" ? Number(el.value) : el.value; drawRender(); }; });
+  $("rwPreset").onchange = ev => { const p = presetOf(ev.target.value); if (!p) return;
+    VKEYS.forEach(k => a[k] = p[k]); a.preset = p.name; drawRender(); };
+  document.querySelectorAll("[data-rwc]").forEach(s => s.onchange = () => { RW.per[s.dataset.rwc] = s.value; drawRender(); });
+  $("rwClose").onclick = () => $("rendModal").classList.remove("on");
+  $("rwFront").onchange = ev => { RW.front = ev.target.checked; };
+  $("rwSave").onclick = async () => {
+    const name = (prompt("Name for this preset:", presetOf(a.preset) && presetOf(a.preset).own ? a.preset : "") || "").trim().slice(0, 60);
+    if (!name) return;
+    if (name === SETTINGS_NAME || BUILTIN.some(p => p.name === name)) return alert("That name is taken by a built-in preset; pick another.");
+    const mine = (S.video_presets || []).filter(p => p.name !== name);
+    if (mine.length < (S.video_presets || []).length && !confirm(`Replace your preset "${name}"?`)) return;
+    mine.push(Object.assign({name}, ...VKEYS.map(k => ({[k]: a[k]}))));
+    const r = await api("/api/settings", {video_presets: mine}); if (r.error) return alert(r.error);
+    S.video_presets = mine; a.preset = name; drawRender(); };
+  if ($("rwDel")) $("rwDel").onclick = async () => {
+    if (!confirm(`Delete your preset "${a.preset}"?`)) return;
+    const mine = (S.video_presets || []).filter(p => p.name !== a.preset);
+    const r = await api("/api/settings", {video_presets: mine}); if (r.error) return alert(r.error);
+    S.video_presets = mine; Object.keys(RW.per).forEach(id => { if (RW.per[id] === a.preset) RW.per[id] = ""; });
+    const d = presetOf(SETTINGS_NAME); VKEYS.forEach(k => a[k] = d[k]); a.preset = d.name; drawRender(); };
+  $("rwGo").onclick = async () => {
+    const custom = !presetOf(a.preset) || VKEYS.some(k => String(presetOf(a.preset)[k]) !== String(a[k]));
+    const allV = Object.assign({}, ...VKEYS.map(k => ({[k]: a[k]})), {preset: custom ? "Custom" : a.preset});
+    const video = {}; RW.ids.forEach(id => { const p = RW.per[id] && presetOf(RW.per[id]);
+      video[id] = p ? Object.assign({}, ...VKEYS.map(k => ({[k]: p[k]})), {preset: p.name}) : allV; });
+    if (!custom) { api("/api/settings", {last_preset: a.preset}); S.last_preset = a.preset; }
+    $("rendModal").classList.remove("on");
+    S.render_front = RW.front;
+    const r = await api("/api/render", {ids: RW.ids, video, front: RW.front});
+    if (r.error) alert(r.error); else if (!r.ok) alert("Something is already running."); };
+}
 
 // ---------------------------------------------------------------- scans
 const ICON = {

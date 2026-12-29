@@ -8,7 +8,7 @@ HERE = os.path.dirname(os.path.abspath(__file__))
 sys.path.insert(0, HERE)
 import engine, render, demoindex, setup_tools, updates                 # noqa: E402
 
-VERSION = "0.10.8"
+VERSION = "0.10.9"
 FROZEN = getattr(sys, "frozen", False)                  # running as the packaged QL Highlights.exe
 RES = getattr(sys, "_MEIPASS", HERE)                    # read-only files that ship with the app (page, UDT.dll)
 CODE = os.environ.get("QLH_CODE") or RES                # the page comes from an installed code update when there is one
@@ -30,10 +30,10 @@ THUMBS = os.path.join(DATA, "cache", "thumbs")
 render.WORK = os.path.join(DATA, "work")
 SCAN_ID = re.compile(r"^\d{8}-\d{6}$")
 VIDEO_ID = re.compile(r"-([0-9a-f]{6})(?:-\d+)?\.mp4$")   # moment id at the end of video names (0.5+)
-FINDER_NAMES = {"kills": "Kills on", "deaths": "Deaths from", "fragrun": "Frag runs", "impressive": "Impressives",
+FINDER_NAMES = {"kills": "Kills on", "deaths": "Deaths from", "fragrun": "Frag runs", "impressive": "Impressives", "clutch": "Last standing",
                 "midair": "Mid-airs", "multirail": "Multi-rails", "flick": "Flicks", "railstreak": "Rail streaks",
                 "lgkills": "LG kills", "railkills": "Rail kills"}
-MIN_KEY = {"fragrun": "min", "impressive": "min", "multirail": "min", "railstreak": "min", "lgkills": "min", "railkills": "min"}
+MIN_KEY = {"fragrun": "min", "impressive": "min", "clutch": "min", "multirail": "min", "railstreak": "min", "lgkills": "min", "railkills": "min"}
 PORT = 8766
 
 DEFAULTS = {
@@ -46,7 +46,7 @@ DEFAULTS = {
     "me": "",
     "players": [],
     "finders": {"kills": {"on": True}, "deaths": {"on": False}, "fragrun": {"on": True, "min": 3, "gap": 3},
-                "impressive": {"on": True, "min": 4}, "flick": {"on": False, "speed": 800, "angle": 40},
+                "impressive": {"on": True, "min": 4}, "clutch": {"on": False, "min": 1}, "flick": {"on": False, "speed": 800, "angle": 40},
                 "midair": {"on": True, "distance": 300, "airms": 300}, "multirail": {"on": True, "min": 2},
                 "railstreak": {"on": False, "min": 5, "split": True},
                 "lgkills": {"on": False, "min": 50, "shots": 10}, "railkills": {"on": False, "min": 1}},
@@ -55,7 +55,10 @@ DEFAULTS = {
     "udt_dll": BUNDLED_UDT,
     "wolfcam_exe": "",
     "ffmpeg_exe": "",
-    "width": 1920, "height": 1080, "fps": 60, "crf": 18, "keep_demo_clips": True, "cpu_use": "balanced",
+    "width": 1920, "height": 1080, "fps": 60, "crf": 18, "keep_demo_clips": True, "watch_ww": False,
+    "video_presets": [],        # your own render presets: {name, look, render_res, quality, blur, discord_mb, fps}
+    "last_preset": "",          # what the render window picked last time
+    "render_front": False,      # bring WolfcamQL's window to the front while it records (else it may stay behind) "cpu_use": "balanced",
     "look": "mine", "render_res": "1080", "quality": "sharing", "blur": 0, "aa": 4, "discord_mb": 20,
 }
 
@@ -82,6 +85,24 @@ def resolve_range(s, today=None):
     if key == "this_year": return f(t.replace(month=1, day=1)), f(t)
     if key == "all": return "", ""
     return s.get("date_from", ""), s.get("date_to", "")
+
+
+VIDEO_KEYS = ("look", "render_res", "quality", "blur", "discord_mb", "fps")
+
+
+def clean_video(v):
+    """The video settings of one clip from the render window, kept only if valid (anything else: Settings' value)."""
+    out = {}
+    if v.get("look") in render.LOOKS: out["look"] = v["look"]
+    if v.get("render_res") in ("1080", "1440to1080", "1440"): out["render_res"] = v["render_res"]
+    if v.get("quality") in ("discord", "sharing", "editing"): out["quality"] = v["quality"]
+    try:
+        if int(v.get("blur", -1)) in (0, 4, 8): out["blur"] = int(v["blur"])
+        if 5 <= float(v.get("discord_mb", 0)) <= 1000: out["discord_mb"] = float(v["discord_mb"])
+        if 24 <= int(v.get("fps", 0)) <= 240: out["fps"] = int(v["fps"])
+    except (TypeError, ValueError): pass
+    if isinstance(v.get("preset"), str): out["preset"] = v["preset"][:60]
+    return out
 
 
 def merged(base, over):
@@ -381,8 +402,28 @@ class State:
         cache = self.__dict__.setdefault("_events", {})
         if key not in cache:
             if len(cache) >= 6: cache.pop(next(iter(cache)))
-            cache[key] = demoindex.events(self.settings["udt_dll"], p, self.settings["me"], os.path.join(DATA, "work", "events"))
+            ev = demoindex.events(self.settings["udt_dll"], p, self.settings["me"], os.path.join(DATA, "work", "events"))
+            try: self.round_moments(p, ev)
+            except Exception as ex: self.log(f"Highlights for {os.path.basename(p)}: {ex}"); ev["foundErr"] = str(ex)
+            cache[key] = ev
         return cache[key]
+
+    def round_moments(self, p, ev):
+        """Every finder except Kills on / Deaths from players, with your thresholds, run on this one game (even finders
+        you have off): ev["found"] lists all it found (Scan this game shows them), and each round of the event log
+        lists its own (a flick rail, a mid-air, an LG kill...)."""
+        s = self.settings
+        fs = {k: dict(v, on=k not in ("kills", "deaths")) for k, v in s["finders"].items()}
+        cfg = dict(fs, me=s["me"], players=[], death_players=[])
+        found = engine._scan_part(s["udt_dll"], os.path.dirname(p), [os.path.basename(p)], cfg).get(os.path.basename(p)) or []
+        ev["found"] = []
+        for m in sorted(found, key=lambda m: m["t0"]):
+            if m.get("gs") != ev.get("gs"): continue
+            r = next((r for r in ev.get("rounds", []) if r["t"] <= m["t0"] <= r.get("end", r["te"]) + 500), None)
+            x = {"f": m["finder"], "title": m["title"], "t0": m["t0"], "t1": m["t1"], "detail": m.get("detail", ""),
+                 "weapon": m.get("weapon", ""), "opp": m.get("opponents", ""), "r": r["n"] if r else None}
+            ev["found"].append(x)
+            if r is not None: r.setdefault("found", []).append(x)
 
     def demo_action(self, save, b):
         """Watch a whole demo or a part of it in WolfcamQL, or save a part as its own demo in demo-clips."""
@@ -543,7 +584,7 @@ class State:
         self.job["text"] = f"Found {len(allm)} moments in {self.moments['scanned']} demos."
         self.log(self.job["text"])
 
-    def render(self, ids):
+    def render(self, ids, video=None):
         want = [m for m in self.moments["list"] if m["id"] in set(ids)]
         want.sort(key=lambda m: (m["date"], m["demo"], m["t0"]))
         self.job.update(total=len(want), done=0, status={m["id"]: "waiting" for m in want},
@@ -556,6 +597,7 @@ class State:
                 m = next(x for x in want if x["id"] == mid_)
                 demo = os.path.splitext(file)[0] + ".dm_91"   # render.py cuts to .dm_91
                 self.renders[mid_] = {"file": file, "at": time.strftime("%Y-%m-%d %H:%M"), "title": m["title"], "map": m["map"],
+                                      "preset": (video or {}).get(mid_, {}).get("preset", ""),
                                       "date": m["date"], "scan": self.moments.get("name", ""),
                                       "demo": f"demo-clips/{demo}" if os.path.isfile(os.path.join(self.settings["output_dir"], "demo-clips", demo)) else ""}
                 self.save_renders()
@@ -564,7 +606,7 @@ class State:
                 self.log(f"{i + 1}/{len(want)} {state} {file}")
             left = (time.time() - t0) / max(1, self.job["done"]) * (len(want) - self.job["done"]) if self.job["done"] else 0
             self.job["text"] = f"Clip {i + 1} of {len(want)}: {state}" + (f" · about {left / 60:.0f} min left" if left else "")
-        n = r.run(want, self.moments["folder"], progress, lambda: self.cancel)
+        n = r.run(want, self.moments["folder"], progress, lambda: self.cancel, video or {})
         self.job["text"] = f"Rendered {n} of {len(want)} clips." + (" Stopped." if self.cancel else "")
         self.log(self.job["text"])
 
@@ -583,7 +625,6 @@ class State:
                 if self.cancel or time.time() - t0 > 180: p.kill(); p.wait()
         finally:
             r.cleanup_wolfcam(clip)
-            render.restore_cfg(r.wqd)
         self.job["text"] = "Preview finished."
 
     def start(self, kind, fn, *a):
@@ -784,7 +825,8 @@ def handler(st, key, port):
             if u.path == "/api/setup": return self._send(200, st.setup_info())
             if u.path == "/api/update": return self._send(200, st.update_info(parse_qs(u.query).get("force") == ["1"]))
             if u.path == "/api/state":
-                return self._send(200, {"settings": st.settings, "job": st.job, "problems": st.check(),
+                ww = bool(render.wolf_whisperer(st.settings.get("wolfcam_exe")))     # the Watch-in-Wolf-Whisperer option
+                return self._send(200, {"settings": dict(st.settings, has_ww=ww), "job": st.job, "problems": st.check(),
                                         "counts": {"moments": len(st.moments["list"]), "scanned": st.moments.get("scanned", 0)}})
             if u.path == "/api/moments": return self._send(200, st.with_files())
             if u.path == "/api/scans": return self._send(200, {"list": st.scan_index(), "open": st.moments.get("scan", "")})
@@ -861,7 +903,9 @@ def handler(st, key, port):
             if p == "/api/render":
                 ids = [i for i in body.get("ids", []) if isinstance(i, str)]
                 if not ids: return self._send(400, {"error": "Pick some moments first."})
-                return self._send(200, {"ok": st.start("render", st.render, ids)})
+                video = {i: clean_video(v) for i, v in (body.get("video") or {}).items() if i in ids and isinstance(v, dict)}
+                if isinstance(body.get("front"), bool): st.settings["render_front"] = body["front"]; st.save()
+                return self._send(200, {"ok": st.start("render", st.render, ids, video)})
             if p == "/api/preview":
                 mid_ = body.get("id")
                 if not isinstance(mid_, str): return self._send(400, {"error": "No moment given."})
@@ -959,6 +1003,12 @@ def main():
     except (OSError, ValueError, KeyError):
         pass
     st = State(); key = secrets.token_urlsafe(24)
+    try:     # a render or preview that never finished (closed or crashed mid-clip) left WolfcamQL's files swapped
+        exe = st.settings.get("wolfcam_exe") or ""
+        if os.path.isfile(exe):
+            fixed = render.repair_cfg(os.path.join(render.wolfcam_home(exe), "wolfcam-ql"))
+            if fixed: st.log("Put back WolfcamQL settings left by an unfinished render: " + ", ".join(fixed))
+    except OSError as e: st.log(f"Could not check WolfcamQL's settings: {e}")
     try: srv = http.server.ThreadingHTTPServer(("127.0.0.1", PORT), None); port = PORT
     except OSError: srv = http.server.ThreadingHTTPServer(("127.0.0.1", 0), None); port = srv.server_address[1]
     srv.RequestHandlerClass = handler(st, key, port)

@@ -17,6 +17,8 @@
 //!                                                         i32::MIN before the first one, as UDT stamps them)
 //!   ["K", time, gs, attacker, target, cause]              a kill, by UDT's rules (new event, valid cause of death;
 //!                                                         attacker -1 = the world)
+//!   ["D", time, gs, viewed, target, damage, weapon]       a damage number shown to the player the demo is showing
+//!                                                         (viewed = its clientNum; the server sends these to the attacker)
 //! and with flags 8 / 16 (qlh_read_ex), UDT 1.3.1's mid-air and flick-rail searches for the demo taker (pat.rs):
 //!   ["M", gs, time] / ["F", gs, time]                     one per qualifying kill
 //!
@@ -40,7 +42,7 @@ const SVC_BASELINE: i64 = 4;
 const SVC_SERVERCOMMAND: i64 = 5;
 const SVC_SNAPSHOT: i64 = 7;
 const SVC_EOF: i64 = 8;
-pub(crate) const N_KEEP: usize = 25;
+pub(crate) const N_KEEP: usize = 27;
 pub(crate) const N_PKEEP: usize = 12;
 const N_OUT: usize = 10;          // fields sent with rail events (the first ten kept)
 // flags for qlh_read
@@ -326,6 +328,9 @@ fn read(data: &[u8], flags: i32, args: pat::Args, out: &mut Vec<u8>) -> Result<(
                         if records && new_event {
                             if let Some((a, v, md)) = pat::obituary(e) {
                                 out.extend_from_slice(format!("[\"K\",{},{},{},{},{}],\n", t, gs, a, v, md).as_bytes());
+                            } else if e.v[E_TYPE] == ET_DAMAGEPLUM {
+                                out.extend_from_slice(format!("[\"D\",{},{},{},{},{},{}],\n", t, gs, ps.client_num(), e.v[E_CLIENT],
+                                                              e.v[E_TIME], e.v[E_GEN1]).as_bytes());
                             }
                         }
                     }
@@ -401,4 +406,4 @@ pub extern "C" fn qlh_free(p: *mut u8, len: usize) {
 }
 
 #[no_mangle]
-pub extern "C" fn qlh_version() -> i32 { 2 }
+pub extern "C" fn qlh_version() -> i32 { 3 }   // 3: damage lines ("D")

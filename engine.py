@@ -19,8 +19,8 @@ import impressives as _imp                                           # noqa: E40
 
 CS_PLAYERS, CS_ROUND = 529, 661
 DEMO_EXT = (".dm_91", ".dm_90", ".dm_73")
-ENGINE_VERSION = 2   # 2: weapon + opponents on every moment
-FINDERS = ("kills", "deaths", "fragrun", "impressive", "flick", "midair", "multirail", "railstreak", "lgkills", "railkills")
+ENGINE_VERSION = 3   # 2: weapon + opponents on every moment; 3: whole opponent names (0.10.8), Last standing
+FINDERS = ("kills", "deaths", "fragrun", "impressive", "clutch", "flick", "midair", "multirail", "railstreak", "lgkills", "railkills")
 WEAPON_FINDERS = ("lgkills", "railkills")   # need weaponstats (snapshot entities, ~4 s per demo)
 
 class MultiRailArg(C.Structure):
@@ -205,6 +205,93 @@ def enrich(moments, tl, cfg, pad=300):
         elif m["finder"] in ("midair", "flick") and ks: m["detail"] = ""
 
 
+_TEAM = re.compile(r"\\t\\(\d+)")
+_RSTART = re.compile(r'cs 661 "\\round\\(\d+)"')
+
+
+def clutches(rec, me):
+    """CA rounds your team won while you were its last player alive: [(gs, round, t_last, t_end, enemies alive then,
+    your kills after)]. Who starts a round comes from the scoreboard sent during the countdown before it (players on
+    red or blue marked alive; the player configstrings if there's none), who is still alive from the kill feed; the
+    round's winner is the team whose score (configstring 6 red, 7 blue) goes up as it ends. Enemies alive when you
+    became last = enemy deaths from then to the round's end (in a won round every one of them dies). Rounds where your
+    team started with one player don't count (every round would)."""
+    out = []
+    by_gs = {}
+    for idx, gs, s in rec["cs"]:
+        by_gs.setdefault(gs, []).append((-1, 0, "cs", idx, s))
+    for t, gs, s in rec["cmds"]:
+        m = re.match(r'cs (\d+) "(.*)"\s*$', s, re.S)
+        if not m: continue
+        idx = int(m.group(1))
+        if idx == CS_ROUND:
+            r = _RSTART.match(s)
+            if r: by_gs.setdefault(gs, []).append((t, 0, "start", int(r.group(1)), ""))    # round start first at a tie
+            elif "\\time\\" in s: by_gs.setdefault(gs, []).append((t, 0, "countdown", 0, ""))
+        elif idx in (6, 7) or CS_PLAYERS <= idx < CS_PLAYERS + 64:
+            by_gs.setdefault(gs, []).append((t, 2, "cs", idx, m.group(2)))
+    for t, gs, s in rec["cmds"]:
+        if s.startswith("scores_ca "):
+            try:
+                n = s.split()[1:]; F = 16
+                rows = [n[3 + i * F: 3 + (i + 1) * F] for i in range(int(n[0]))]
+                roster = {int(r[0]): int(r[1]) for r in rows if len(r) == F and r[15] == "1" and r[1] in ("1", "2")}
+            except (ValueError, IndexError): continue
+            by_gs.setdefault(gs, []).append((t, 2, "sb", roster, ""))
+    for gs, t, a, v, *_ in rec["obits"]:
+        by_gs.setdefault(gs, []).append((t, 1, "kill", a, v))
+    for gs, evs in by_gs.items():
+        evs.sort(key=lambda e: (e[0], e[1]))
+        sid, team, score = {}, {}, {}
+        rnd = alive = last = decided = sb = None; ended = countdown = -1
+        def finish():
+            nonlocal alive, last, decided
+            x = decided[1]
+            mine = next((s for s, i in sid.items() if i == me), None)
+            if last and mine is not None and team.get(mine) == (1 if x == 6 else 2):
+                out.append((gs, rnd, last[0], decided[0], last[3], last[2]))
+            ended = decided[0]
+            alive = last = decided = None
+        for t, _, kind, x, y in evs:
+            # commands carry the previous snapshot's time: the kill that decides a round can come up to a snapshot after
+            # the score change, so the round is closed at the first event after that
+            if decided and t > decided[0] + 100: finish()
+            if kind == "cs":
+                if CS_PLAYERS <= x < CS_PLAYERS + 64:
+                    slot = x - CS_PLAYERS; sid[slot] = steam(y) if y else None
+                    tm = _TEAM.search(y or ""); team[slot] = int(tm.group(1)) if tm else 0
+                elif x in (6, 7):
+                    old = score.get(x); score[x] = y
+                    if alive is not None and old is not None and y != old and t >= 0 and not decided:
+                        decided = (t, x)                                   # the round is decided
+            elif kind == "sb":
+                sb = (t, x)
+            elif kind == "countdown":
+                countdown = t
+            elif kind == "start":
+                rnd = x; last = None
+                if sb and sb[0] >= countdown > ended:             # sent during this round's countdown: who is playing
+                    for s, tm in sb[1].items(): team[s] = tm
+                    alive = set(sb[1])
+                else: alive = {s for s, tm in team.items() if tm in (1, 2) and sid.get(s)}
+                mine = next((s for s, i in sid.items() if i == me), None)
+                if mine is None or mine not in alive or sum(1 for s in alive if team[s] == team[mine]) < 2: alive = None
+            elif kind == "kill" and alive is not None:
+                a, v = x, y
+                if last and a >= 0 and sid.get(a) == me and a != v: last[2] += 1
+                if last and team.get(v) in (1, 2) and team.get(v) != team.get(next((s for s, i in sid.items() if i == me), -1)):
+                    last[3] += 1                                  # an enemy who was still alive when you became last
+                alive.discard(v)
+                mine = next((s for s, i in sid.items() if i == me), None)
+                if mine is None or mine not in alive:                 # you died: no clutch this round
+                    if not decided: alive = last = None
+                    continue
+                if last is None and [s for s in alive if team.get(s) == team[mine]] == [mine]:
+                    last = [t, sum(1 for s in alive if team.get(s) not in (team[mine], 0)), 0, 0]
+        if decided: finish()
+    return out
+
+
 def life_starts(rec):
     """{gs: sorted round-start times} and {gs: [(death time, victim slot)]} - a player's life starts at the later of the two."""
     rs, deaths = {}, {}
@@ -288,6 +375,11 @@ def find(demo, rec, pats, cfg, tl=None):
                 if r["impressives"] >= cfg["impressive"]["min"]:
                     add("impressive", r["gameState"], r["startMs"], r["endMs"], f"{r['impressives']} Impressives",
                         f"impressive{r['impressives']}", f"{r['kills']} kills · {r['damage']} damage", r["rounds"], r["impressives"])
+    if rec and cfg.get("clutch", {}).get("on"):
+        for gs, rnd, t0, t1, n, k in clutches(rec, me):
+            if n >= cfg["clutch"]["min"]:
+                add("clutch", gs, t0, t1, f"Last standing · won 1v{n}", f"clutch1v{n}", f"{k} kill{'s' if k != 1 else ''} after",
+                    rnd, n)
     if rec and cfg["multirail"]["on"]:     # one rail shot = your rail kills at the same server time
         shots = {}
         for gs, t, a, v, mod, *_ in tl:
@@ -413,7 +505,7 @@ def parallel_udt(fn, items, min_each=4):
 def _scan_part(dll, folder, files, cfg):
     """Reads a slice of demos and runs all enabled finders on them, inside one worker process."""
     paths = [os.path.join(folder, f) for f in files]
-    needs_parse = any(cfg[k]["on"] for k in FINDERS)
+    needs_parse = any(cfg.get(k, {}).get("on") for k in FINDERS)
     recs, pats = _udt_part(dll, paths, cfg, needs_parse)
     tls = {i: _timeline(r) for i, r in recs.items()}
     me = cfg["me"].strip()

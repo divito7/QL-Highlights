@@ -84,6 +84,99 @@ def _slots_at(hist, t):
     return s
 
 
+BURST_GAP = 3000      # kills at most this far apart make one burst (the Frag runs default)
+
+
+def round_cards(path, gs, me, rounds, kills, clock, total_dmg=None):
+    """Adds what the round cards show to each CA round of events(): when it really ended, win or loss and the team
+    score after it, your damage and Impressives from the scoreboard (the difference between the one sent before the
+    round and the one after it; None when one is missing), your hit times (only while the demo shows you), your kill
+    and death times, your best burst and Last standing. The round dicts are changed in place."""
+    import impressives, qldemo
+    rec = qldemo.records(path)
+    evs = sorted(((t, s) for t, g, s in rec["cmds"] if g == gs and t >= 0), key=lambda e: e[0])
+    cs = {i: s for i, g, s in rec["cs"] if g == gs}
+    team_of = lambda v: (re.search(r"\\t\\(\d+)", v) or [0, "0"])[1]
+    slots = {i: (_steam(cs[CS_PLAYERS + i]), team_of(cs[CS_PLAYERS + i])) for i in range(64) if CS_PLAYERS + i in cs}
+    sbs, marks, info = [], [], {}        # marks: (t, kind, value) for round ends and team scores
+    starts = {r["t"] for r in rounds}
+    score = {6: cs.get(6, "0"), 7: cs.get(7, "0")}
+    for t, s in evs:
+        if s.startswith("scores_ca "):
+            try: sbs.append((t, impressives.scoreboard(s)))
+            except (ValueError, IndexError): pass
+            continue
+        m = _CS_RE.match(s)
+        if not m: continue
+        idx, val = int(m.group(1)), m.group(2).rstrip('"\n')
+        if CS_PLAYERS <= idx < CS_PLAYERS + 64: slots[idx - CS_PLAYERS] = (_steam(val), team_of(val))
+        elif idx in (6, 7):
+            if val != score[idx]: marks.append((t, "score", idx)); score[idx] = val
+            marks.append((t, "scores", (score[6], score[7])))
+        elif idx == 662 and val == "-1": marks.append((t, "end", None))
+        elif idx == 661 and t in starts and "\\time\\" not in val:
+            sl = next((k for k, v in slots.items() if v[0] == me), None)
+            rn = re.search(r"\\round\\(\d+)", val)
+            info[t] = (sl, slots[sl][1] if sl is not None else "0", int(rn.group(1)) if rn else 0)
+    # the damage numbers the game shows over players hit: (time, attacker slot, amount); a telefrag shows 100,000,
+    # which the game's own stats don't count
+    plums = [(t, a, d) for g, t, _, a, d, w in rec.get("dmg", []) if g == gs and 0 < d < 10000]
+    clutch = {c[1]: c for c in engine.clutches(rec, me) if c[0] == gs}
+    block, before, last_after = [], None, None
+    for i, r in enumerate(rounds):
+        s, nxt = r["t"], r["te"]
+        sl, team, real_n = info.get(s, (None, "0", 0))
+        end = next((t for t, k, _ in marks if k == "end" and s < t <= nxt), None)
+        r["end"] = end or nxt; r["ce"] = clock(r["end"])
+        won = next((v for t, k, v in marks if k == "score" and s < t <= nxt + 200), None)
+        r["res"] = "" if won is None or team not in ("1", "2") else ("W" if (won == 6) == (team == "1") else "L")
+        sc = next((v for t, k, v in reversed(marks) if k == "scores" and t <= nxt + 200), None)
+        r["score"] = ([int(sc[0]), int(sc[1])] if team == "1" else [int(sc[1]), int(sc[0])]) if sc and team in ("1", "2") else None
+        r["dmg"] = r["imp"] = r["dmgj"] = None
+        if not block:                      # damage: scoreboard before the first round of a block of rounds ...
+            prev_end = rounds[i - 1]["end"] if i else -1
+            before = last_after or next((b for t, b in reversed(sbs) if prev_end - 50 <= t <= s), None)
+            if real_n == 1 and sl is not None: before = {sl: {"dmg": 0, "imp": 0}}     # a match's stats start at 0
+        block.append(r)
+        last_r = i == len(rounds) - 1      # the last round's scoreboard can come well after the match ends
+        after = last_after = next((b for t, b in sbs if r["end"] - 50 <= t and (last_r or t <= nxt + 100)), None)
+        if after or i == len(rounds) - 1:  # ... and the first one after a round: rounds without one in between join
+            if sl is not None and before and after and sl in before and sl in after and after[sl]["dmg"] >= before[sl]["dmg"]:
+                d, im = after[sl]["dmg"] - before[sl]["dmg"], after[sl]["imp"] - before[sl]["imp"]
+                if len(block) == 1: r["dmg"], r["imp"] = d, im
+                else:
+                    for x in block: x["dmgj"] = {"r": f'{block[0]["n"]}–{block[-1]["n"]}', "dmg": d, "imp": im}
+            block = []
+        mine_d = [(t, d) for t, a, d in plums if a == sl and s <= t <= r["end"] + 200] if sl is not None else []
+        r["hits"] = [[t, d] for t, d in mine_d]
+        if plums:                          # damage from the damage numbers: exact for every round
+            r["dmg"], r["dmgj"] = sum(d for _, d in mine_d), None
+        mine = [k for k in kills if s <= k["t"] <= r["end"] + 200]
+        r["kt"] = [k["t"] for k in mine if k["me"] == "k"]
+        r["dt"] = next((k["t"] for k in mine if k["me"] == "d"), None)
+        best, run = None, []
+        for t in r["kt"]:
+            run = run + [t] if run and t - run[-1] <= BURST_GAP else [t]
+            if len(run) >= 2 and (not best or len(run) > best["n"] or (len(run) == best["n"] and run[-1] - run[0] < best["t1"] - best["t0"])):
+                best = {"n": len(run), "t0": run[0], "t1": run[-1]}
+        r["burst"] = best
+        c = clutch.get(r["n"])
+        r["last"] = {"n": c[4], "t": c[2]} if c else None
+    if plums:
+        for r in rounds: r["dmgj"] = None    # every round has its own damage: no joined blocks
+    # demos that stop before the final scoreboard: the closing rounds get the match total minus the rest
+    tail = []
+    for r in reversed(rounds):
+        if r["dmg"] is not None or r["dmgj"]: break
+        tail.insert(0, r)
+    if tail and total_dmg and not plums and all(r["dmg"] is not None or r["dmgj"] for r in rounds[:len(rounds) - len(tail)]):
+        known = sum(r["dmg"] for r in rounds if r["dmg"] is not None) + sum({r["dmgj"]["r"]: r["dmgj"]["dmg"] for r in rounds if r["dmgj"]}.values())
+        if total_dmg >= known:
+            if len(tail) == 1: tail[0]["dmg"] = total_dmg - known
+            else:
+                for r in tail: r["dmgj"] = {"r": f'{tail[0]["n"]}–{tail[-1]["n"]}', "dmg": total_dmg - known, "imp": None}
+
+
 def record(fname, j, me):
     """Index record for one demo's UDT JSON."""
     rec = {"nv": NAMES_V, "file": fname, "date": engine.demo_date(fname), "map": engine.demo_map(fname),
@@ -240,6 +333,9 @@ def events(dll, path, me, tmp):
         ks = [k for k in kills if s <= k["t"] < e]
         rounds.append({"n": i + 1, "t": s, "te": e, "c": clock(s), "ce": clock(e), "kills": len(ks),
                        "mine": sum(k["me"] == "k" for k in ks), "died": any(k["me"] == "d" for k in ks)})
+    if rounds:
+        try: round_cards(path, gsn - 1, me, rounds, kills, clock, (rec.get("me") or {}).get("dmg"))
+        except Exception as ex: rounds[0]["cardErr"] = str(ex)          # the plain round list still works
     return {"gs": gsn - 1, "start": t0, "end": t1, "kills": kills, "chat": chat, "rounds": rounds,
             "first": min([k["t"] for k in kills] + [c["t"] for c in chat] + [t0 or 0]), "last": max([k["t"] for k in kills] + [t1 or 0])}
 

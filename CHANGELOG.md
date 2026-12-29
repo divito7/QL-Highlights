@@ -1,5 +1,46 @@
 # Changelog
 
+## 0.10.9
+- New finder, Last standing: Clan Arena rounds your team won while you were its last player alive, titled with how
+  many enemies were left (for example "Last standing · won 1v3"). "Min enemies" sets how many there must have been.
+  Rounds where your team started with only you don't count.
+- Renders and previews no longer touch your WolfcamQL settings at all. They run WolfcamQL with its own settings
+  folder in the app's data folder, starting from copies of your configs each time, so clips keep your look and
+  your own files are only ever read. (Before, a render swapped your settings for its own and put yours back
+  afterwards; if the app closed or crashed mid-render, an old copy could later be put back over changes you'd made
+  since.) Captures are now made in the app's data folder, so it needs the free disk space there.
+- If an older version left a copy of your settings behind, the app repairs it once: it puts back only what a render
+  changed (its video settings, and your key binds if they were cleared) and keeps everything else as it is now.
+- Settings: "Watch demos in Wolf Whisperer (with its controls)", shown when WolfcamQL is the one inside Wolf
+  Whisperer. Watch then opens the demo through Wolf Whisperer, so its controls window comes up too.
+- Moments found before 0.10.8 are found again on the next scan (they kept shortened opponent names).
+- Event log, Rounds: a "My results" checkbox (on by default) adds, for each round, win or loss and the score after it,
+  whether you died, your kills and who, your damage, and highlights: your best burst ("2K in 1.3 s"), Last standing,
+  Impressives, and anything the finders spot in that round with your thresholds (a flick rail, a mid-air, an LG
+  kill...), even finders you have off. Click a highlight to watch it. A line per round shows your hits, kills and
+  death in time, and the rounds can be ordered by damage, kills or highlights. Damage per round comes from the damage
+  numbers the game shows over players you hit, which the reader now picks up, so every round has its own (they add
+  up to the match's damage).
+- Event log, Kills: a line with your result, kills and damage at the start of each round.
+- Render window: pressing Render opens a window to choose the video settings before anything is recorded: a preset
+  for all the clips (Discord clip, Movie / editing, Sharing, your Settings defaults, or presets of your own), with
+  look, resolution, quality, motion blur, Discord limit and frame rate shown and changeable, and a different preset
+  for any single clip. "Save as preset…" keeps the current settings under a name of your own (and Delete preset
+  removes one). The window starts on the preset you used last. The Settings tab's video settings are the defaults.
+  It also has "Show WolfcamQL while it records": on, WolfcamQL's window comes to the front for each clip so you can
+  watch it being made; off, Windows may leave it minimized or behind (the video is the same either way).
+- Fixed: long clips (like a Last standing round) could end early in the video. When a capture briefly stopped
+  growing, the app took WolfcamQL for stuck after 4 seconds and stopped it; at 1440p a long clip is several GB and
+  Windows can hold the writes that long. It now waits 30 seconds, and logs why whenever it has to stop WolfcamQL.
+  And a video that comes out shorter than its clip (the recording stopped early for any reason) is now marked
+  "failed: recording stopped early (31 of 54 s)" instead of done; the short video is kept, to look at or delete.
+- "Scan this game" (in a match's window) now scans just that game for highlights, right there: every finder except
+  Kills on / Deaths from players, with your settings (even finders you have off), listed with the time, round,
+  weapon and opponents, and a watch and save-clip link for each. It no longer takes you to the Scan page.
+- Fixed: rail hits on the player in slot 0 of a game weren't counted, and when you were in slot 0 other players'
+  rail hits could be counted as yours. This affected Rail kills, rail streaks and the hits-per-victim numbers.
+- Watching a round now stops when the round ends, not when the next one starts.
+
 ## 0.10.8
 - Much faster scans: about 3x faster than 0.10.7 with every finder on (300 demos: 42 s before, about 14 s now), with the
   same moments.

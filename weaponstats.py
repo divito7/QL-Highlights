@@ -66,13 +66,13 @@ def analyse(path, entities=True, min_streak=0, split_streaks=True):
                 if streaks: streaks.shot(t, ps["pers"], nh)
                 if entities and nh > 0:
                     new = [e for k, e in ents.items() if k >= 64 and (k not in prev[1] or prev[1][k] is not e)]
-                    trail = next((e for e in new if e.get("eType") == ET_RAILTRAIL and e.get("clientNum") == me), None)
+                    trail = next((e for e in new if e.get("eType") == ET_RAILTRAIL and e.get("clientNum", 0) == me), None)
                     hits = [e for e in new if e.get("eType") == ET_RAILHIT and e.get("weapon") == RAIL]
                     if trail and len(hits) > nh:      # someone else's rail landed too: keep the ones on my line
                         a, b = vec(trail, "origin2_"), vec(trail, "pos.trBase")
                         hits.sort(key=lambda e: seg_dist(vec(e, "pos.trBase"), a, b))
                         hits = hits[:nh]
-                    cur["rail"].append((t, [e.get("otherEntityNum") for e in hits]))
+                    cur["rail"].append((t, [e.get("otherEntityNum", 0) for e in hits]))
         prev = (ps, ents)
     if streaks:
         return out, streaks.finish()

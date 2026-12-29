@@ -33,6 +33,19 @@ def crf(s):
     return QUALITY_CRF.get(s.get("quality"), s.get("crf", 18))
 
 
+SHORT_SLACK = 1.5      # a video this much shorter than its clip means the recording stopped early
+
+
+def video_seconds(ffmpeg, path):
+    """A finished video's length in seconds (from FFmpeg's reading of it), or None if it can't tell."""
+    try:
+        r = subprocess.run([ffmpeg, "-hide_banner", "-i", path], capture_output=True, text=True, timeout=60,
+                           creationflags=NO_WINDOW)
+    except (OSError, subprocess.SubprocessError): return None
+    m = re.search(r"Duration: (\d+):(\d+):(\d+(?:\.\d+)?)", r.stderr)
+    return int(m.group(1)) * 3600 + int(m.group(2)) * 60 + float(m.group(3)) if m else None
+
+
 def clip_window(m, s):
     """(start_ms, end_ms) of the clip for a moment: lead-in, lead-out, plus handles for transitions."""
     pre = (s["lead"] + s["handle"]) * 1000
@@ -78,45 +91,121 @@ def wolfcam_home(exe):
     return appdata
 
 
-USER_FILES = ("q3config.cfg", "cgamepostinit.cfg")    # WolfcamQL files a render changes; put back exactly afterwards
+def render_home():
+    """WolfcamQL's home for renders and previews, in the app's data folder. It starts with copies of the user's
+    configs, so clips have their look, and WolfcamQL saves its settings, demos and videos here: the user's own
+    WolfcamQL files are only ever read."""
+    return os.path.join(os.path.dirname(WORK), "wolfcam-home")
 
 
-def backup_cfg(wqd):
-    os.makedirs(wqd, exist_ok=True)
-    for name in USER_FILES:
-        cfg = os.path.join(wqd, name); backup = cfg + ".before-highlights"
-        if os.path.exists(backup) or os.path.exists(backup + ".none"): continue
-        if os.path.exists(cfg): shutil.copy2(cfg, backup)
-        else: open(backup + ".none", "w").close()    # not there before: remove ours afterwards
+_NO_LINK = (".log", ".pid", ".tmp")
 
 
-def restore_hook(wqd):
-    """Between clips: the user's own cgamepostinit.cfg back (or none), keeping the backup for the next clip."""
-    cfg = os.path.join(wqd, "cgamepostinit.cfg"); backup = cfg + ".before-highlights"
-    if os.path.exists(backup): shutil.copy2(backup, cfg)
-    elif os.path.exists(cfg): os.remove(cfg)
+def sync_home(user_home, install):
+    """Fresh copies of the user's configs in the render home before every launch (a render's settings never carry
+    over to the next clip). If their home isn't the install folder WolfcamQL reads anyway, their other files there
+    (custom paks, HUDs, sounds) are hard-linked in: read-only for WolfcamQL, nothing is written to them."""
+    home = render_home(); wqd = os.path.join(home, "wolfcam-ql"); user_wqd = os.path.join(user_home, "wolfcam-ql")
+    for d in ("demos", "videos"): os.makedirs(os.path.join(wqd, d), exist_ok=True)
+    for f in os.listdir(wqd):
+        if f.lower().endswith(".cfg"): os.remove(os.path.join(wqd, f))
+    if os.path.isdir(user_wqd):
+        for f in os.listdir(user_wqd):
+            p = os.path.join(user_wqd, f)
+            if f.lower().endswith(".cfg") and os.path.isfile(p) and ".before-highlights" not in f: shutil.copy2(p, os.path.join(wqd, f))
+    if os.path.normcase(os.path.abspath(user_home)) == os.path.normcase(os.path.abspath(install)): return home, wqd
+    for sub in ("wolfcam-ql", "baseq3"):
+        src = os.path.join(user_home, sub)
+        for root, dirs, files in os.walk(src):
+            rel = os.path.relpath(root, src)
+            if rel == ".": dirs[:] = [d for d in dirs if d.lower() not in ("demos", "videos", "screenshots")]
+            for f in files:
+                low = f.lower()
+                if (rel == "." and sub == "wolfcam-ql" and low.endswith(".cfg")) or low.endswith(_NO_LINK) or ".before-highlights" in low: continue
+                s, d = os.path.join(root, f), os.path.join(home, sub, rel, f)
+                try:
+                    if os.path.exists(d):
+                        if os.path.getsize(d) == os.path.getsize(s) and int(os.path.getmtime(d)) == int(os.path.getmtime(s)): continue
+                        os.remove(d)
+                    os.makedirs(os.path.dirname(d), exist_ok=True)
+                    if low.endswith(".cfg"): shutil.copy2(s, d)            # text WolfcamQL could write: a copy, never a link
+                    else:
+                        try: os.link(s, d)
+                        except OSError:
+                            if os.path.getsize(s) < 64_000_000: shutil.copy2(s, d)
+                except OSError: pass
+    return home, wqd
 
 
 def user_hook(wqd):
-    """The user's own cgamepostinit.cfg, which a render runs before its own commands."""
+    """The user's own cgamepostinit.cfg, which a render runs before its own commands (not a hook an older version
+    left behind)."""
     for p in (os.path.join(wqd, "cgamepostinit.cfg.before-highlights"), os.path.join(wqd, "cgamepostinit.cfg")):
         if os.path.exists(p) and not os.path.exists(os.path.join(wqd, "cgamepostinit.cfg.before-highlights.none")):
-            try: return open(p, encoding="utf-8", errors="replace").read().rstrip("\n")
+            try: text = open(p, encoding="utf-8", errors="replace").read().rstrip("\n")
             except OSError: return ""
+            return "" if _ours(text) else text
     return ""
 
 
-def restore_cfg(wqd):
-    """WolfcamQL saves our +set overrides into q3config.cfg on quit, and renders write their own cgamepostinit.cfg:
-    put the user's files back exactly as they were."""
-    for name in USER_FILES:
-        cfg = os.path.join(wqd, name); backup = cfg + ".before-highlights"
-        if os.path.exists(backup + ".none"):
-            if os.path.exists(cfg): os.remove(cfg)
-            os.remove(backup + ".none"); continue
-        if not os.path.exists(backup): continue
-        shutil.copy2(backup, cfg)
-        os.remove(backup)
+# settings a render or preview sets on WolfcamQL's command line (launch, record, LOOKS): WolfcamQL saves them into
+# q3config.cfg when it quits, so these are what a leftover backup is used to put back
+RENDER_CVARS = {"r_mode", "r_customwidth", "r_customheight", "r_fullscreen", "cg_drawfps", "cg_drawspeed", "s_sdlspeed",
+                "cl_aviframerate", "cl_avicodec", "cl_aviallowlargefiles", "r_usefbo", "r_fboantialias",
+                "r_visiblewindowwidth", "r_visiblewindowheight", "mme_blurframes", "mme_bluroverlap"} | \
+               {v.lower() for look in LOOKS.values() for k, v in zip(look, look[1:]) if k == "+set"}
+_SETA = re.compile(r'^\s*seta?\s+(\S+)', re.I)
+_BIND = re.compile(r'^\s*bind\s+(\S+)', re.I)
+
+
+def _ours(hook_text):
+    """True if a cgamepostinit.cfg is one a render or preview wrote (it ends by quitting at a set time)."""
+    lines = [l.strip() for l in hook_text.splitlines() if l.strip()]
+    return bool(lines) and (re.match(r"^at \d+ quit$", lines[-1]) is not None or any("hl_tmp" in l for l in lines))
+
+
+def repair_cfg(wqd):
+    """A backup left by a render or preview of an older version (0.10.8 and before swapped the user's files) that never
+    finished (the app closed or crashed mid-clip). Copying it back
+    whole would undo everything changed in WolfcamQL since, so put back only what a render changes: its own
+    settings, and the key binds if a render's unbindall wiped them; keep the rest of the current files. Returns the
+    names of the files repaired."""
+    done = []
+    q3 = os.path.join(wqd, "q3config.cfg"); qb = q3 + ".before-highlights"
+    if os.path.exists(qb + ".none"):
+        os.remove(qb + ".none"); done.append("q3config.cfg")       # there was none before: keep the one there now
+    elif os.path.exists(qb):
+        if os.path.exists(q3):
+            old = open(qb, encoding="utf-8", errors="replace").read().splitlines()
+            cur = open(q3, encoding="utf-8", errors="replace").read().splitlines()
+            ocv = {m.group(1).lower(): l for l in old if (m := _SETA.match(l))}
+            obinds = [l for l in old if _BIND.match(l)]
+            nbinds = sum(1 for l in cur if _BIND.match(l))
+            take_binds = nbinds < len(obinds) / 2                       # a render's unbindall left (almost) none
+            out, seen = [], set()
+            for l in cur:
+                m = _SETA.match(l)
+                if m and m.group(1).lower() in RENDER_CVARS:
+                    k = m.group(1).lower(); seen.add(k)
+                    if k in ocv: out.append(ocv[k])
+                    continue                                            # not in the old file: drop it
+                if take_binds and (_BIND.match(l) or l.strip().lower() == "unbindall"): continue
+                out.append(l)
+            out += [ocv[k] for k in sorted(RENDER_CVARS & set(ocv) - seen)]
+            if take_binds: out = ["unbindall"] + obinds + out
+            with open(q3, "w", encoding="utf-8", newline="\n") as fh: fh.write("\n".join(out) + "\n")
+        else: shutil.copy2(qb, q3)
+        os.remove(qb); done.append("q3config.cfg")
+    hk = os.path.join(wqd, "cgamepostinit.cfg"); hb = hk + ".before-highlights"
+    if os.path.exists(hb) or os.path.exists(hb + ".none"):
+        cur = open(hk, encoding="utf-8", errors="replace").read() if os.path.exists(hk) else ""
+        if os.path.exists(hk) and _ours(cur):                           # still ours: the user's own back (or none)
+            if os.path.exists(hb): shutil.copy2(hb, hk)
+            else: os.remove(hk)
+        for p in (hb, hb + ".none"):
+            if os.path.exists(p): os.remove(p)
+        done.append("cgamepostinit.cfg")
+    return done
 
 
 def cut_demo(dll, src, gs, start, end, out_path):
@@ -144,15 +233,35 @@ def watch(settings, src):
             except OSError: pass
     name = f"qlh_watch_{int(time.time())}"
     shutil.copy2(src, os.path.join(demos, name + os.path.splitext(src)[1]))
-    hook = os.path.join(wqd, "cgamepostinit.cfg")         # a render's leftover hook would record and quit
-    if os.path.exists(hook) and "hl_tmp" in open(hook, encoding="utf-8", errors="replace").read(): restore_cfg(wqd)
+    repair_cfg(wqd)                                      # an older version's leftover render hook would record and quit
     pid = os.path.join(wqd, "wolfcamql.pid")
     if os.path.exists(pid): os.remove(pid)
+    wwx = wolf_whisperer(exe)
+    if settings.get("watch_ww") and wwx:
+        demo = name + os.path.splitext(src)[1]
+        if wolf_whisperer_running():                     # a second copy only hands over .dm_73 demos: tell the open one
+            with open(os.path.join(wqd, "newdemo.txt"), "w") as fh: fh.write(demo)
+        else:
+            subprocess.Popen([wwx, os.path.join(demos, demo)], cwd=os.path.dirname(wwx))
+        return
     ww = own_configs(wqd)
     # nextdemo runs when the demo ends: quit, so the window closes by itself (a temporary setting, never saved)
     p = subprocess.Popen([exe, "+set", "fs_homepath", home, *ww, "+set", "nextdemo", "quit", "+demo", name], cwd=wq)
-    import threading
     threading.Thread(target=bring_to_front, args=(p,), daemon=True).start()
+
+
+def wolf_whisperer(exe):
+    """WolfWhisperer.exe if this WolfcamQL is the one inside a Wolf Whisperer install (it sits a folder up), else None."""
+    p = os.path.join(os.path.dirname(os.path.dirname(exe or "")), "WolfWhisperer.exe")
+    return p if exe and os.path.isfile(p) and os.path.isfile(os.path.join(os.path.dirname(exe), "wolfcam-ql", "defaultwolfwhisperer.cfg")) else None
+
+
+def wolf_whisperer_running():
+    try:
+        out = subprocess.run(["tasklist", "/FI", "IMAGENAME eq WolfWhisperer.exe", "/NH"], capture_output=True, text=True,
+                             creationflags=NO_WINDOW, timeout=10).stdout
+        return "wolfwhisperer.exe" in out.lower()
+    except (OSError, subprocess.SubprocessError): return False
 
 
 def bring_to_front(proc, seconds=40):
@@ -200,7 +309,9 @@ class Renderer:
     def __init__(self, settings, log):
         self.s, self.log = settings, log
         self.wq = os.path.dirname(settings["wolfcam_exe"])                  # install folder (the program, game data)
-        self.home = wolfcam_home(settings["wolfcam_exe"])                   # configs, demos, videos
+        self.user_home = wolfcam_home(settings["wolfcam_exe"])              # the user's configs: only read
+        self.user_wqd = os.path.join(self.user_home, "wolfcam-ql")
+        self.home = render_home()                                           # renders' own: configs, demos, videos
         self.wqd = os.path.join(self.home, "wolfcam-ql")
 
     def cut(self, m, folder, out_path):
@@ -218,12 +329,13 @@ class Renderer:
 
     def launch(self, demo_name, hook, w, h, extra=()):
         """Starts WolfcamQL windowed on a demo in its demos folder; hook = commands run once the demo loads."""
-        own = user_hook(self.wqd)                     # the user's own post-load settings run first, then ours
+        sync_home(self.user_home, self.wq)
+        own = user_hook(self.user_wqd)                # the user's own post-load settings run first, then ours
         with open(os.path.join(self.wqd, "cgamepostinit.cfg"), "w") as fh:
             fh.write((own + "\n" if own else "") + "\n".join(hook) + "\n")
         pid = os.path.join(self.wqd, "wolfcamql.pid")      # left by a force-close -> "Abnormal Exit" prompt
         if os.path.exists(pid): os.remove(pid)
-        ww = own_configs(self.wqd)
+        ww = own_configs(self.user_wqd)
         args = [self.s["wolfcam_exe"], "+set", "fs_homepath", self.home, *ww,
                 "+set", "r_mode", "-1", "+set", "r_customwidth", str(w), "+set", "r_customheight", str(h),
                 "+set", "r_fullscreen", "0", "+set", "cg_drawFPS", "0", "+set", "cg_drawSpeed", "0",
@@ -231,7 +343,6 @@ class Renderer:
         return subprocess.Popen(args, cwd=self.wq, creationflags=BELOW_NORMAL)
 
     def cleanup_wolfcam(self, clip=None):
-        restore_hook(self.wqd)
         p = os.path.join(self.wqd, "wolfcamql.pid")
         if os.path.exists(p): os.remove(p)
         if clip:
@@ -248,7 +359,7 @@ class Renderer:
         free = shutil.disk_usage(vdir).free
         if free < need:
             raise RuntimeError(f"Not enough free disk space for the capture: {free / 1e9:.1f} GB free on the drive with "
-                               f"WolfcamQL, about {need / 1e9:.0f} GB needed. Free some space and render again.")
+                               f"the app's data folder, about {need / 1e9:.0f} GB needed. Free some space and render again.")
         (w, h), _ = capture_sizes(self.s)
         blur = int(self.s.get("blur", 0) or 0)
         # unbindall: keys pressed while the window is recording (alt-tab, typing elsewhere) can't show menus or info
@@ -259,15 +370,27 @@ class Renderer:
                                "+set", "r_fboAntiAlias", str(self.s.get("aa", 4)),
                                "+set", "r_visibleWindowWidth", "1280", "+set", "r_visibleWindowHeight", "720",
                                "+set", "mme_blurFrames", str(blur), "+set", "mme_blurOverlap", "0"))
+        if self.s.get("render_front"):          # the render window's "Show WolfcamQL while it records"
+            threading.Thread(target=bring_to_front, args=(p,), daemon=True).start()
         last, still, t0 = -1, 0, time.time()
         frame_s = w * h * 3 * self.s["fps"]          # raw size per second: an upper bound now that capture is HuffYUV
         limit = 120 + clip_s * 6 * max(1, blur) * (2 if w > 1920 else 1)   # generous: blur renders `blur` frames per frame
+        # WolfcamQL stops the video and quits by itself at the clip's end (the hook above); these only catch a hang.
+        # A capture that stops growing for a while isn't proof of one: a long clip at 1440p is several GB, and Windows
+        # can hold WolfcamQL's writes for seconds while it catches up on the disk (4 s here cut long clips short).
+        stall = 30 + 4 * blur
         while p.poll() is None:
             time.sleep(1)
             size = sum(os.path.getsize(os.path.join(vdir, f)) for f in os.listdir(vdir) if f.startswith("hl_tmp") and f.endswith(".avi"))
             still = still + 1 if size and size == last else 0
             last = size
-            if cancel() or still >= 4 + blur or size / frame_s > clip_s + 2 or time.time() - t0 > limit:
+            why = ("cancelled" if cancel() else f"the capture stopped growing for {still} s" if still >= stall
+                   else "the capture is longer than the clip" if size / frame_s > clip_s + 2
+                   else f"it ran over {limit:.0f} s" if time.time() - t0 > limit else "")
+            if why:
+                if why != "cancelled":
+                    self.log(f"Stopped WolfcamQL {time.time() - t0:.0f} s into recording a {clip_s:.0f} s clip: {why} "
+                             f"({size / 1e9:.1f} GB captured).")
                 p.kill(); p.wait(); break
         pid = os.path.join(self.wqd, "wolfcamql.pid")
         if os.path.exists(pid): os.remove(pid)
@@ -281,7 +404,6 @@ class Renderer:
         clip = os.path.join(work, f"pv_{m['id']}.dm_91")
         ok, clip_s, end = self.cut(m, folder, clip)
         if not ok: return None, "Could not cut the demo."
-        backup_cfg(self.wqd)
         os.makedirs(os.path.join(self.wqd, "demos"), exist_ok=True)
         shutil.copy2(clip, os.path.join(self.wqd, "demos", os.path.basename(clip)))
         p = self.launch(os.path.basename(clip)[:-6], [f"at {end - 60} quit"], 1280, 720)
@@ -316,16 +438,18 @@ class Renderer:
         self.log("ffmpeg: " + rc.stderr.strip()[-300:])
         return False
 
-    def run(self, moments, folder, progress, cancel):
-        """Renders each moment; calls progress(index, moment_id, state, file). Restores the user's WolfcamQL config at the end."""
+    def run(self, moments, folder, progress, cancel, video=None):
+        """Renders each moment; calls progress(index, moment_id, state, file). video = {moment id: video settings}
+        from the render window (look, resolution, quality, blur, Discord limit, frame rate), over Settings'."""
+        base = self.s
         out_dir = self.s["output_dir"]; os.makedirs(out_dir, exist_ok=True)
         os.makedirs(os.path.join(self.wqd, "demos"), exist_ok=True)     # nor, sometimes, a demos folder
         work = WORK; os.makedirs(work, exist_ok=True)
-        backup_cfg(self.wqd)
         taken, done = set(), 0
         try:
             for i, m in enumerate(moments):
                 if cancel(): break
+                self.s = dict(base, **{k: v for k, v in (video or {}).get(m["id"], {}).items() if k != "preset"})
                 progress(i, m["id"], "cutting", "")
                 clip = os.path.join(work, f"hl_{m['id']}.dm_91")
                 ok, clip_s, end = self.cut(m, folder, clip)
@@ -345,9 +469,18 @@ class Renderer:
                     dd = os.path.join(out_dir, "demo-clips"); os.makedirs(dd, exist_ok=True)
                     shutil.copy2(clip, os.path.join(dd, os.path.splitext(name)[0] + os.path.splitext(clip)[1]))
                 self.cleanup_wolfcam(clip)
+                state = "done" if ok else "failed: encoding"
+                if ok:      # the video ends at the clip's length unless the recording stopped early
+                    got = video_seconds(self.s["ffmpeg_exe"], os.path.join(out_dir, name))
+                    if got is not None and got < clip_s - SHORT_SLACK:
+                        state = f"failed: recording stopped early ({got:.0f} of {clip_s:.0f} s); the short video was kept"
+                        self.log(f"{name}: the recording stopped early, {got:.1f} of {clip_s:.1f} s. The short video was kept; "
+                                 "delete it and render again.")
+                        ok = False
                 done += ok
-                progress(i, m["id"], "done" if ok else "failed: encoding", name if ok else "")
+                progress(i, m["id"], state, name if state == "done" or state.startswith("failed: recording") else "")
         finally:
+            self.s = base
             self.cleanup_wolfcam()
-            restore_cfg(self.wqd)
+
         return done
