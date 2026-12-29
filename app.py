@@ -8,7 +8,7 @@ HERE = os.path.dirname(os.path.abspath(__file__))
 sys.path.insert(0, HERE)
 import engine, render, demoindex, setup_tools, updates                 # noqa: E402
 
-VERSION = "0.10.10"
+VERSION = "0.10.11"
 FROZEN = getattr(sys, "frozen", False)                  # running as the packaged QL Highlights.exe
 RES = getattr(sys, "_MEIPASS", HERE)                    # read-only files that ship with the app (page, UDT.dll)
 CODE = os.environ.get("QLH_CODE") or RES                # the page comes from an installed code update when there is one
@@ -491,6 +491,31 @@ class State:
             self.job["text"] = f"Found {n} highlights in {len(todo)} games."
         self.log(self.job["text"])
 
+    def scan_games(self, files):
+        """Scan these games (Matches tab): every highlight in exactly these games, like Scan this game, whatever the
+        Scan tab is set to; known games are instant. The result opens on the Moments tab and is kept in Scans."""
+        s = self.settings; folder = s["demo_dir"]
+        files = [f for f in dict.fromkeys(files) if os.path.isfile(os.path.join(folder, f))]
+        self.find_highlights(files, keep_text=True)
+        hl = self.hl_cache(); rk = (s["finders"].get("railkills") or {}).get("min", 1) >= 2
+        allm = [m for f in files for m in (hl.get(self.demo_key(f)) or []) if rk or m["finder"] != "railkills"]
+        allm.sort(key=lambda m: (m["date"], m["demo"], m["t0"]), reverse=True)
+        done = sum(1 for f in files if self.demo_key(f) in hl)
+        self.moments = {"folder": folder, "list": allm, "scanned": done}
+        if not self.cancel:
+            snap = {"demo_dir": folder, "date_from": "", "date_to": "", "skip_clips": s["skip_clips"], "me": s["me"],
+                    "players": [], "death_players": [], "finders": self.hl_cfg_finders(), "picked": sorted(files)}
+            dates = sorted(engine.demo_date(f) for f in files if engine.demo_date(f))
+            span = f"{dates[0]} → {dates[-1]}" if dates and dates[0] != dates[-1] else (dates[0] if dates else "")
+            name = f"All highlights · {len(files)} game{'s' if len(files) != 1 else ''}" + (f" · {span}" if span else "")
+            self.moments.update(self.store_scan(snap, allm, done, name=name))
+        self.save_moments()
+        self.job["text"] = f"Found {len(allm)} highlights in {done} games."
+        self.log(self.job["text"])
+
+    def hl_cfg_finders(self):
+        return {k: v for k, v in self.hl_cfg().items() if k in FINDER_NAMES}
+
     def demo_action(self, save, b):
         """Watch a whole demo or a part of it in WolfcamQL, or save a part as its own demo in demo-clips."""
         if self.job["running"] and self.job["kind"] == "render": raise RuntimeError("WolfcamQL is busy rendering. Try again when it's done.")
@@ -969,6 +994,10 @@ def handler(st, key, port):
                 return self._send(200, {"ok": True})
             if p == "/api/index":
                 return self._send(200, {"ok": st.start("index", st.index_demos)})
+            if p == "/api/scangames":
+                files = [f for f in body.get("files", []) if isinstance(f, str) and "/" not in f and "\\" not in f]
+                if not files: return self._send(400, {"error": "No games to scan."})
+                return self._send(200, {"ok": st.start("games", st.scan_games, files)})
             if p == "/api/highlights":
                 return self._send(200, {"ok": st.start("highlights", st.find_highlights)})
             if p == "/api/scan":

@@ -1,5 +1,15 @@
 # Changelog
 
+## 0.10.11
+- Matches: "Scan these games" now finds every highlight in exactly the games listed (every finder but Kills on /
+  Deaths from players, with your thresholds), like Scan this game, and opens them on the Moments tab to preview and
+  render; it's kept in Scans as "All highlights · N games". It no longer changes the Scan tab, which stays the place
+  to pick finders, settings, a time frame or demos. Games already looked through are instant.
+- Matches: the separate "Find highlights in N games" button is gone; Scan these games does that for the games
+  listed (pick All time with no filters for every game). A note says how many listed games aren't checked yet.
+- Matches: click a highlight badge to open that game straight on its Rounds with My results and Highlights first;
+  the rounds with the highlight you clicked are marked and listed on top.
+
 ## 0.10.10
 - Fixed Last standing listing rounds you didn't win alone (for example "won 1v4 · 0 kills after" while a teammate
   was still alive). Who starts each round came from the scoreboard's alive marks, which during the countdown still

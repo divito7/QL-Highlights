@@ -232,6 +232,8 @@
   .thumb { width: 64px; height: 36px; object-fit: cover; border-radius: 4px; display: block; background: #0b0c0e; }
   .hlb { display: inline-block; font-size: 11.5px; line-height: 17px; border: 1px solid var(--line); border-radius: 9px; padding: 0 7px; margin: 1px 3px 1px 0; white-space: nowrap; background: var(--panel2); }
   .hlb b { font-weight: 700; margin-left: 3px; }
+  a.hlb { text-decoration: none; cursor: pointer; } a.hlb:hover { border-color: currentColor; }
+  tr.hlmark td { background: rgba(240, 179, 92, .10); } tr.hlmark td:first-child { box-shadow: inset 3px 0 0 var(--accent); }
   td.hlc { max-width: 300px; white-space: normal; }
   #mtHLChips { display: flex; flex-wrap: wrap; gap: 6px; }
   .res { display: inline-block; min-width: 22px; text-align: center; font-weight: 700; font-size: 12px; border-radius: 4px; padding: 1px 6px; }
@@ -489,13 +491,13 @@
         <label class="field" id="mtPWrap" style="position:relative"><span class="lbl">Player</span>
           <input type="text" id="mtPS" placeholder="Search any player…" autocomplete="off" style="width:200px"><span class="chip" id="mtPlayer" title="Show all players again"></span>
           <div class="pdrop" id="mtPD"></div></label>
-        <div class="mf-end"><span class="dim" id="mtInfo"></span><button class="btn" id="mtUse" title="Switch the Scan tab to Pick demos with exactly these games">Scan these games</button></div>
+        <div class="mf-end"><span class="dim" id="mtInfo"></span><button class="btn" id="mtUse" title="Find every highlight in exactly these games (every finder but Kills on / Deaths from players, with your thresholds), like Scan this game, and open them on the Moments tab. Your Scan tab settings stay as they are.">Scan these games</button></div>
       </div>
       <div class="mfilters" id="mtHLRow" style="border:0;padding-top:0">
         <label class="field"><span class="lbl">Highlights</span><span class="chips" id="mtHLChips"></span></label>
         <label class="field"><span class="lbl">Weapon</span><select id="mtHLW"><option value="">Any</option><option>Railgun</option><option>Lightning</option><option>Rocket</option><option>Grenade</option><option>Shotgun</option><option>Plasma</option></select></label>
         <label class="field"><span class="lbl">At least</span><span class="unit"><input type="number" id="mtHLMin" min="0" max="50" value="0" style="width:60px"><em>highlights</em></span></label>
-        <div class="mf-end"><span class="dim" id="mtHLNote"></span><button class="btn" id="mtHLFind" title="Look for highlights in your games that haven't been looked through yet, with every finder but Kills on / Deaths from players, using your thresholds">Find highlights</button></div>
+        <div class="mf-end"><span class="dim" id="mtHLNote"></span></div>
       </div>
     </div>
     <div id="mtEmpty" class="card empty" style="display:none"></div>
@@ -960,12 +962,12 @@ function hlOf(m) {          // this game's highlights that pass the chosen kinds
   return (m.hl || []).filter(h => hlKeep(h) && (!mtHLK.size || mtHLK.has(h[0])) && (!w || (h[1] || "").includes(w)));
 }
 function hlBadges(m) {
-  if (!m.hl) return '<span class="dim" style="font-size:12px" title="Not looked through yet: open the game, or press Find highlights">not checked</span>';
+  if (!m.hl) return '<span class="dim" style="font-size:12px" title="Not looked through yet: open the game, or press Scan these games">not checked</span>';
   const L = (m.hl || []).filter(hlKeep);
   if (!L.length) return '<span class="dim">–</span>';
   const by = {}; L.forEach(h => (by[h[0]] = by[h[0]] || []).push(h[2]));
   return Object.keys(FINDERS).filter(k => by[k]).map(k =>
-    `<span class="hlb k-${k}" title="${esc(by[k].join("\n"))}">${esc(HL1[k] || hlName(k))}${by[k].length > 1 ? `<b>×${by[k].length}</b>` : ""}</span>`).join("");
+    `<a href="#" class="hlb k-${k}" data-hlk="${k}" title="${esc(by[k].join("\n"))}\n\nClick to see the rounds">${esc(HL1[k] || hlName(k))}${by[k].length > 1 ? `<b>×${by[k].length}</b>` : ""}</a>`).join("");
 }
 function drawHLChips(list) {
   const n = {}; list.forEach(m => new Set((m.hl || []).filter(hlKeep).map(h => h[0])).forEach(k => n[k] = (n[k] || 0) + 1));
@@ -975,9 +977,7 @@ function drawHLChips(list) {
   document.querySelectorAll("#mtHLChips [data-k]").forEach(b => b.onclick = () => {
     mtHLK.has(b.dataset.k) ? mtHLK.delete(b.dataset.k) : mtHLK.add(b.dataset.k); mtPage = 1; mtFilter(); });
 }
-$("mtHLFind").onclick = async () => {
-  const r = await api("/api/highlights", {}); if (!r.ok) alert("Something is already running.");
-};
+
 $("mtPlayer").onclick = () => { mtPlayer = ""; mtPage = 1; mtFilter(); setTimeout(() => $("mtPS").focus(), 0); };
 let mtPHits = [], mtPHl = 0;
 function mtPSearch() {
@@ -1031,10 +1031,9 @@ function mtFilter() {
   $("mtPlayer").style.display = mtPlayer ? "" : "none";
   $("mtPlayer").innerHTML = mtPlayer ? `${esc(pName(mtPlayer))} &nbsp;✕` : "";
   $("mtInfo").textContent = `${MTF.length} game${MTF.length === 1 ? "" : "s"}`;
-  const todo = MT.hlTodo || 0, busy = lastJob && lastJob.running;
-  $("mtHLFind").style.display = todo ? "" : "none"; $("mtHLFind").disabled = !!busy;
-  $("mtHLFind").textContent = `Find highlights in ${fmtN(todo)} game${todo === 1 ? "" : "s"}`;
-  $("mtHLNote").textContent = todo ? (hlOn ? `Games not looked through yet are left out.` : "") : "Highlights known for every game.";
+  const todo = MTF.filter(m => !m.hl).length, todoIn = inRange.filter(m => !m.hl).length;
+  $("mtHLNote").textContent = hlOn ? (todoIn ? `${fmtN(todoIn)} game${todoIn === 1 ? "" : "s"} here not checked yet are left out: clear these filters and press Scan these games to include them.` : "")
+    : todo ? `${fmtN(todo)} of these game${todo === 1 ? "" : "s"} not checked yet: Scan these games finds their highlights.` : "";
   const none = !MT.indexed ? "No demos indexed yet. Press <b>Index new demos</b> to read the match stats from every demo (about a tenth of a second each, plus a moment for weapon accuracy)."
     : !MTF.length ? "No games you played match these filters." : "";
   $("mtEmpty").style.display = none ? "" : "none"; $("mtEmpty").innerHTML = none;
@@ -1309,17 +1308,20 @@ function drawMtRows() {
   html += `<button data-pg="${mtPage + 1}" ${mtPage === pages ? "disabled" : ""} title="Next page">›</button>`;
   $("mtPages").innerHTML = pages > 1 ? html : "";
   document.querySelectorAll("#mtPages [data-pg]").forEach(b => b.onclick = () => { mtPage = +b.dataset.pg; drawMtRows(); $("mtTable").scrollIntoView({block: "start"}); window.scrollBy(0, -70); });
-  document.querySelectorAll("#mtRows tr").forEach(tr => tr.onclick = () => openMatch(tr.dataset.f));
+  document.querySelectorAll("#mtRows tr").forEach(tr => tr.onclick = ev => {
+    const b = ev.target.closest("[data-hlk]");          // a highlight badge: straight to the rounds it's in
+    if (b) { ev.preventDefault(); openMatch(tr.dataset.f, {kind: b.dataset.hlk}); } else openMatch(tr.dataset.f); });
 }
 $("mtPer").value = String(mtPer);
 $("mtPer").onchange = () => { mtPer = localStorage.mtPer = +$("mtPer").value; mtPage = 1; drawMtRows(); };
-$("mtUse").onclick = async () => {
+$("mtUse").onclick = async () => {        // every highlight in exactly these games, like Scan this game
   if (!MTF.length) return;
-  PICKED = new Set(MTF.map(m => m.file)); MODE = "pick"; DEMOS = null;
-  await save(); drawRange(); countDemos(); tab("scan");
+  const r = await api("/api/scangames", {files: MTF.map(m => m.file)});
+  if (r.error) alert(r.error); else if (!r.ok) alert("Something is already running.");
 };
 
 // ---- one game: event log, watching and cutting your own demo clip
+let EVK = "";          // the highlight kind a Matches badge was clicked for: its rounds are marked
 let EV = null, evTab = "kills", evMine = false, CLIP = null, evQ = "", evMineR = localStorage.getItem("qlhRoundsMine") !== "0", evSort = "n";
 const clk = c => c == null ? "" : `${c < 0 ? "-" : ""}${Math.floor(Math.abs(c) / 60)}:${String(Math.abs(c) % 60).padStart(2, "0")}`;
 const unclk = s => { s = (s || "").trim(); if (!s) return null; const neg = s.startsWith("-"), p = s.replace("-", "").split(":").map(Number);
@@ -1455,11 +1457,13 @@ function roundsMine(e) {
   if (e.rounds[0] && e.rounds[0].res === undefined) return `<div class="dim" style="padding:14px">Couldn't read your round results from this demo${e.rounds[0].cardErr ? ": " + esc(e.rounds[0].cardErr) : "."}</div>`;
   const dm = r => r.dmg != null ? r.dmg : r.dmgj ? r.dmgj.dmg / (r.dmgj.r.split("–").reduce((a, b) => b - a + 1)) : -1;
   const hlN = r => (r.burst ? r.burst.n : 0) + (r.last ? 3 + r.last.n : 0) + (r.found || []).filter(m => showHL(m) && !["clutch", "fragrun"].includes(m.f)).length * 2 + (r.imp || 0);
-  const key = {n: r => -r.n, dmg: dm, k: r => r.kt.length * 1000 + dm(r), hl: r => hlN(r) * 10000 + dm(r)}[evSort] || (r => -r.n);
+  const marked = r => EVK && (r.found || []).some(m => m.f === EVK) ? 1e12 : 0;     // the clicked badge's rounds on top
+  const key = {n: r => -r.n, dmg: dm, k: r => r.kt.length * 1000 + dm(r), hl: r => marked(r) + hlN(r) * 10000 + dm(r)}[evSort] || (r => -r.n);
   const list = [...e.rounds].sort((a, b) => key(b) - key(a));
   return `<table><thead><tr><th class="num">Round</th><th class="num">Time</th><th>Result</th><th class="num">Kills</th><th>You killed</th><th class="num">Damage</th><th>Highlights</th><th>In the round</th><th></th></tr></thead><tbody>${
     list.map(r => { const vic = e.kills.filter(k => k.r === r.n && k.me === "k").map(k => k.v);
-      return `<tr data-r="${r.n}" title="Click to make this round the clip">
+      const mark = EVK && (r.found || []).some(m => m.f === EVK);
+      return `<tr data-r="${r.n}" class="${mark ? "hlmark" : ""}" title="${mark ? `Has the ${esc(HL1[EVK] || EVK)} you clicked. ` : ""}Click to make this round the clip">
       <td class="num">${r.n}</td><td class="num" style="white-space:nowrap">${clk(r.c)}–${clk(r.ce)}</td>
       <td style="white-space:nowrap">${resBadge(r)} ${r.score ? `<span class="dim">${r.score.join("–")}</span>` : ""} <span class="dim">· ${r.dt ? "died" : "survived"}</span></td>
       <td class="num">${r.kt.length || ""}</td><td>${vic.map(esc).join(", ")}</td><td class="num" style="white-space:nowrap">${fmtDmg(r)}</td>
@@ -1498,7 +1502,8 @@ function evFilter() {        // hides rows that don't contain every word typed (
 }
 
 // ---- one game
-async function openMatch(file) {
+async function openMatch(file, go) {
+  EVK = go ? go.kind : "";
   const r = await api("/api/match?f=" + encodeURIComponent(file)), m = MT.list.find(x => x.file === file) || {};
   if (r.error) return alert(r.error);
   const me = r.me || {}, wacc = m.wacc || {};
@@ -1537,6 +1542,10 @@ async function openMatch(file) {
   $("mdLogBtn").onclick = () => toggleLog(r.file);
   $("mdWatch").onclick = () => demoAct("/api/watch", {f: r.file}, "Opening WolfcamQL…");
   $("mdScan").onclick = () => scanGame(r.file);
+  if (go) {          // from a highlight badge: the Rounds tab with your results, highlights first
+    evTab = "rounds"; evMineR = true; localStorage.setItem("qlhRoundsMine", "1"); evSort = "hl";
+    await toggleLog(r.file);
+  }
 }
 $("mtModal").onclick = ev => { if (ev.target.id === "mtModal") $("mtModal").classList.remove("on"); };
 document.addEventListener("keydown", ev => { if (ev.key === "Escape") { if ($("shotView").classList.contains("on")) $("shotView").classList.remove("on"); else $("mtModal").classList.remove("on"); } });
@@ -1815,7 +1824,7 @@ async function poll() {
     $("nMoments").textContent = st.counts.moments ? `(${st.counts.moments})` : "";
     $("problems").style.display = st.problems.length ? "" : "none";
     $("problems").innerHTML = st.problems.map(esc).join("<br>");
-    if (lastJob && lastJob.running && !j.running) { if (j.kind === "index" || j.kind === "highlights") loadMatches(); else { loadMoments(); if (j.kind === "scan") tab("moments"); } }
+    if (lastJob && lastJob.running && !j.running) { if (j.kind === "index" || j.kind === "highlights") loadMatches(); else { loadMoments(); if (j.kind === "scan" || j.kind === "games") { tab("moments"); if (j.kind === "games") loadMatches(); } } }
     if (j.running && j.kind === "render") drawMoments(j.status);
     if (j.running && (j.kind === "index" || j.kind === "highlights") && $("matches").classList.contains("on") && Date.now() - (window.mtLoaded || 0) > 12000) { window.mtLoaded = Date.now(); loadMatches(); }
     if (wzBusy) {           // a download/install from the setup wizard
