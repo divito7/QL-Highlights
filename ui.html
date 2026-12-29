@@ -230,6 +230,10 @@
   .best .noimg { width: 100%; aspect-ratio: 16/9; background: #0b0c0e; display: grid; place-items: center; color: var(--dim); font-size: 12px; }
   .best .t { padding: 8px 11px 10px; } .best .t b { font-size: 18px; } .best .t .cap { color: var(--dim); font-size: 12px; }
   .thumb { width: 64px; height: 36px; object-fit: cover; border-radius: 4px; display: block; background: #0b0c0e; }
+  .hlb { display: inline-block; font-size: 11.5px; line-height: 17px; border: 1px solid var(--line); border-radius: 9px; padding: 0 7px; margin: 1px 3px 1px 0; white-space: nowrap; background: var(--panel2); }
+  .hlb b { font-weight: 700; margin-left: 3px; }
+  td.hlc { max-width: 300px; white-space: normal; }
+  #mtHLChips { display: flex; flex-wrap: wrap; gap: 6px; }
   .res { display: inline-block; min-width: 22px; text-align: center; font-weight: 700; font-size: 12px; border-radius: 4px; padding: 1px 6px; }
   .res.W { background: rgba(10, 172, 35, .18); color: #4fd468; } .res.L { background: rgba(220, 60, 61, .18); color: #f07576; } .res.D { background: var(--panel2); color: var(--dim); }
   #mtTable td { white-space: nowrap; }
@@ -487,6 +491,12 @@
           <div class="pdrop" id="mtPD"></div></label>
         <div class="mf-end"><span class="dim" id="mtInfo"></span><button class="btn" id="mtUse" title="Switch the Scan tab to Pick demos with exactly these games">Scan these games</button></div>
       </div>
+      <div class="mfilters" id="mtHLRow" style="border:0;padding-top:0">
+        <label class="field"><span class="lbl">Highlights</span><span class="chips" id="mtHLChips"></span></label>
+        <label class="field"><span class="lbl">Weapon</span><select id="mtHLW"><option value="">Any</option><option>Railgun</option><option>Lightning</option><option>Rocket</option><option>Grenade</option><option>Shotgun</option><option>Plasma</option></select></label>
+        <label class="field"><span class="lbl">At least</span><span class="unit"><input type="number" id="mtHLMin" min="0" max="50" value="0" style="width:60px"><em>highlights</em></span></label>
+        <div class="mf-end"><span class="dim" id="mtHLNote"></span><button class="btn" id="mtHLFind" title="Look for highlights in your games that haven't been looked through yet, with every finder but Kills on / Deaths from players, using your thresholds">Find highlights</button></div>
+      </div>
     </div>
     <div id="mtEmpty" class="card empty" style="display:none"></div>
     <div id="mtBody">
@@ -544,7 +554,7 @@
         <table id="mtTable"><thead><tr>
           <th style="width:72px"></th><th data-s="when">Date</th><th data-s="map">Map</th><th data-s="type">Type</th><th data-s="result">Result</th>
           <th data-s="score" class="num">Score</th><th data-s="kills" class="num">Kills</th><th data-s="deaths" class="num">Deaths</th><th data-s="kd" class="num">K/D</th>
-          <th data-s="acc" class="num">Acc</th><th data-s="aLG" class="num" title="Lightning gun accuracy">LG</th><th data-s="aRail" class="num" title="Railgun accuracy">RG</th><th data-s="aRocket" class="num" title="Rocket accuracy">RL</th><th data-s="dmg" class="num">Damage</th><th data-s="imp" class="num">Imp</th><th data-s="fb" class="num" title="First bloods (CA)">FB</th>
+          <th data-s="acc" class="num">Acc</th><th data-s="aLG" class="num" title="Lightning gun accuracy">LG</th><th data-s="aRail" class="num" title="Railgun accuracy">RG</th><th data-s="aRocket" class="num" title="Rocket accuracy">RL</th><th data-s="dmg" class="num">Damage</th><th data-s="imp" class="num">Imp</th><th data-s="fb" class="num" title="First bloods (CA)">FB</th><th data-s="hl" title="Highlights in this game: every finder but Kills on / Deaths from players, with your thresholds. Click a game to see them.">Highlights</th>
         </tr></thead><tbody id="mtRows"></tbody></table>
         <div class="pager"><span class="dim" id="mtMore"></span>
           <div class="pages" id="mtPages"></div>
@@ -937,7 +947,37 @@ function drawMtPills() {
   document.querySelectorAll("#mtPills [data-r]").forEach(b => b.onclick = () => { mtRange = localStorage.mtRange = b.dataset.r; drawMtPills(); mtPage = 1; mtFilter(); });
   $("mtCustom").style.display = mtRange === "custom" ? "flex" : "none";
 }
-["mtFrom", "mtTo", "mtType", "mtMap", "mtRes"].forEach(id => $(id).onchange = () => { mtPage = 1; mtFilter(); });
+["mtFrom", "mtTo", "mtType", "mtMap", "mtRes", "mtHLW", "mtHLMin"].forEach(id => $(id).onchange = () => { mtPage = 1; mtFilter(); });
+$("mtHLMin").oninput = () => { mtPage = 1; mtFilter(); };
+// ---- highlights per game: what the Highlights chips, Weapon and At least filters count
+const mtHLK = new Set();
+const HL1 = {fragrun: "Frag run", impressive: "Impressive round", clutch: "Last standing", midair: "Mid-air", multirail: "Multi-kill rail",
+  flick: "Flick rail", railstreak: "Rail streak", lgkills: "LG kill", railkills: "Rail kill"};       // one of each, for badges
+const hlName = f => (FINDERS[f] || {name: f}).name;
+const hlKeep = h => showHL({f: h[0]});                       // Rail kills only once their minimum is 2+
+function hlOf(m) {          // this game's highlights that pass the chosen kinds and weapon
+  const w = $("mtHLW").value;
+  return (m.hl || []).filter(h => hlKeep(h) && (!mtHLK.size || mtHLK.has(h[0])) && (!w || (h[1] || "").includes(w)));
+}
+function hlBadges(m) {
+  if (!m.hl) return '<span class="dim" style="font-size:12px" title="Not looked through yet: open the game, or press Find highlights">not checked</span>';
+  const L = (m.hl || []).filter(hlKeep);
+  if (!L.length) return '<span class="dim">–</span>';
+  const by = {}; L.forEach(h => (by[h[0]] = by[h[0]] || []).push(h[2]));
+  return Object.keys(FINDERS).filter(k => by[k]).map(k =>
+    `<span class="hlb k-${k}" title="${esc(by[k].join("\n"))}">${esc(HL1[k] || hlName(k))}${by[k].length > 1 ? `<b>×${by[k].length}</b>` : ""}</span>`).join("");
+}
+function drawHLChips(list) {
+  const n = {}; list.forEach(m => new Set((m.hl || []).filter(hlKeep).map(h => h[0])).forEach(k => n[k] = (n[k] || 0) + 1));
+  $("mtHLChips").innerHTML = Object.keys(FINDERS).filter(k => n[k] || mtHLK.has(k)).map(k =>
+    `<button data-k="${k}" class="${mtHLK.has(k) ? "on" : ""}" title="Games with ${esc(hlName(k))}">${esc(hlName(k))} · ${n[k] || 0}</button>`).join("")
+    || '<span class="dim" style="font-size:13px">None known in these games yet</span>';
+  document.querySelectorAll("#mtHLChips [data-k]").forEach(b => b.onclick = () => {
+    mtHLK.has(b.dataset.k) ? mtHLK.delete(b.dataset.k) : mtHLK.add(b.dataset.k); mtPage = 1; mtFilter(); });
+}
+$("mtHLFind").onclick = async () => {
+  const r = await api("/api/highlights", {}); if (!r.ok) alert("Something is already running.");
+};
 $("mtPlayer").onclick = () => { mtPlayer = ""; mtPage = 1; mtFilter(); setTimeout(() => $("mtPS").focus(), 0); };
 let mtPHits = [], mtPHl = 0;
 function mtPSearch() {
@@ -975,7 +1015,10 @@ function mtFilter() {
   const maps = [...new Set(inRange.map(m => m.map))].sort(), keepM = $("mtMap").value;
   $("mtMap").innerHTML = '<option value="">All maps</option>' + maps.map(x => `<option ${x === keepM ? "selected" : ""}>${esc(x)}</option>`).join("");
   const map = $("mtMap").value;
+  drawHLChips(inRange);
+  const hlMin = +$("mtHLMin").value || 0, hlOn = mtHLK.size || $("mtHLW").value || hlMin > 0;
   MTF = inRange.filter(m => (!map || m.map === map) && (!res || m.result === res)
+    && (!hlOn || (m.hl && hlOf(m).length >= Math.max(1, hlMin)))
     && (!mtPlayer || (m.ps ? m.ps.some(i => canon(MT.pids[i]) === mtPlayer)
                            : [...Object.keys(m.killed || {}), ...Object.keys(m.killedBy || {})].some(s => canon(s) === mtPlayer))));
   MTF.sort((x, y) => x.when < y.when ? -1 : 1);
@@ -988,6 +1031,10 @@ function mtFilter() {
   $("mtPlayer").style.display = mtPlayer ? "" : "none";
   $("mtPlayer").innerHTML = mtPlayer ? `${esc(pName(mtPlayer))} &nbsp;✕` : "";
   $("mtInfo").textContent = `${MTF.length} game${MTF.length === 1 ? "" : "s"}`;
+  const todo = MT.hlTodo || 0, busy = lastJob && lastJob.running;
+  $("mtHLFind").style.display = todo ? "" : "none"; $("mtHLFind").disabled = !!busy;
+  $("mtHLFind").textContent = `Find highlights in ${fmtN(todo)} game${todo === 1 ? "" : "s"}`;
+  $("mtHLNote").textContent = todo ? (hlOn ? `Games not looked through yet are left out.` : "") : "Highlights known for every game.";
   const none = !MT.indexed ? "No demos indexed yet. Press <b>Index new demos</b> to read the match stats from every demo (about a tenth of a second each, plus a moment for weapon accuracy)."
     : !MTF.length ? "No games you played match these filters." : "";
   $("mtEmpty").style.display = none ? "" : "none"; $("mtEmpty").innerHTML = none;
@@ -1241,7 +1288,7 @@ function drawBest() {
 // ---- game list
 const mtVal = (m, k) => ({when: m.when, map: m.map, type: m.type, result: m.result || "", score: m.me.score, kills: m.me.kills, deaths: m.me.deaths,
   kd: m.me.deaths ? m.me.kills / m.me.deaths : m.me.kills, acc: m.me.acc, dmg: m.me.dmg, imp: m.me.imp, fb: m.fb ?? -1,
-  aLG: wAcc(m, "LG") ?? -1, aRail: wAcc(m, "Rail") ?? -1, aRocket: wAcc(m, "Rocket") ?? -1})[k];
+  aLG: wAcc(m, "LG") ?? -1, aRail: wAcc(m, "Rail") ?? -1, aRocket: wAcc(m, "Rocket") ?? -1, hl: m.hl ? hlOf(m).length : -1})[k];
 document.querySelectorAll("#mtTable th[data-s]").forEach(th => th.onclick = () => {
   const k = th.dataset.s; mtDir = mtSort === k ? -mtDir : (["map", "type"].includes(k) ? 1 : -1); mtSort = k; mtPage = 1; drawMtRows(); });
 function drawMtRows() {
@@ -1253,7 +1300,7 @@ function drawMtRows() {
     return `<tr data-f="${esc(m.file)}"><td>${thumbImg(m.shot)}</td><td>${esc(m.when)}</td><td>${esc(m.map)}</td><td>${esc(m.type)}</td>
       <td>${m.result ? `<span class="res ${m.result}">${m.result}</span>` : ""}${m.forfeit ? ' <span class="dim" title="Forfeited">ff</span>' : ""}</td>
       <td class="num">${e.score}</td><td class="num">${e.kills}</td><td class="num">${e.deaths}</td><td class="num">${(e.deaths ? e.kills / e.deaths : e.kills).toFixed(2)}</td>
-      <td class="num">${e.acc}%</td>${["LG", "Rail", "Rocket"].map(w => { const a = wAcc(m, w); return `<td class="num ${a == null ? "dim" : ""}">${a == null ? "–" : Math.floor(a) + "%"}</td>`; }).join("")}<td class="num">${fmtN(e.dmg)}</td><td class="num">${e.imp}</td><td class="num">${m.type === "CA" ? m.fb : ""}</td></tr>`; }).join("");
+      <td class="num">${e.acc}%</td>${["LG", "Rail", "Rocket"].map(w => { const a = wAcc(m, w); return `<td class="num ${a == null ? "dim" : ""}">${a == null ? "–" : Math.floor(a) + "%"}</td>`; }).join("")}<td class="num">${fmtN(e.dmg)}</td><td class="num">${e.imp}</td><td class="num">${m.type === "CA" ? m.fb : ""}</td><td class="hlc">${hlBadges(m)}</td></tr>`; }).join("");
   $("mtMore").textContent = L.length ? `${fmtN(from + 1)}–${fmtN(Math.min(from + mtPer, L.length))} of ${fmtN(L.length)} games` : "";
   // page buttons: first, last, and two either side of the current page
   const nums = [...new Set([1, pages, ...[-2, -1, 0, 1, 2].map(d => mtPage + d)])].filter(n => n >= 1 && n <= pages).sort((a, b) => a - b);
@@ -1389,7 +1436,7 @@ function roundHL(r) {           // highlight badges; each one opens that part in
   const w = (t0, t1, cls, label, tip) => `<a href="#" class="hl ${cls}" data-w0="${t0 - 3000}" data-w1="${t1 + 2000}" title="${esc(tip)}">${esc(label)}</a>`;
   const out = [];
   if (r.burst) out.push(w(r.burst.t0, r.burst.t1, "burst", `${r.burst.n}K in ${((r.burst.t1 - r.burst.t0) / 1000).toFixed(1)} s`, "Your best burst: watch it"));
-  if (r.last) out.push(w(r.last.t, r.end || r.te, "last", `Last standing 1v${r.last.n}`, "You were your team's last player alive and won: watch from there"));
+  if (r.last) out.push(w(r.last.t, r.end || r.te, "last", `Last standing 1v${r.last.n}${r.last.timed ? " on time" : ""}`, r.last.timed ? "You were your team's last player alive and won when the round timer ran out: watch from there" : "You were your team's last player alive and won: watch from there"));
   (r.found || []).filter(m => showHL(m) && !["clutch", "fragrun"].includes(m.f)).forEach(m => out.push(w(m.t0, m.t1, "find", m.title, "Found by the finder: watch it")));
   if (r.imp) out.push(`<span class="hl" title="Impressives this round">${r.imp} imp</span>`);
   return out.join("");
@@ -1768,9 +1815,9 @@ async function poll() {
     $("nMoments").textContent = st.counts.moments ? `(${st.counts.moments})` : "";
     $("problems").style.display = st.problems.length ? "" : "none";
     $("problems").innerHTML = st.problems.map(esc).join("<br>");
-    if (lastJob && lastJob.running && !j.running) { if (j.kind === "index") loadMatches(); else { loadMoments(); if (j.kind === "scan") tab("moments"); } }
+    if (lastJob && lastJob.running && !j.running) { if (j.kind === "index" || j.kind === "highlights") loadMatches(); else { loadMoments(); if (j.kind === "scan") tab("moments"); } }
     if (j.running && j.kind === "render") drawMoments(j.status);
-    if (j.running && j.kind === "index" && $("matches").classList.contains("on") && Date.now() - (window.mtLoaded || 0) > 12000) { window.mtLoaded = Date.now(); loadMatches(); }
+    if (j.running && (j.kind === "index" || j.kind === "highlights") && $("matches").classList.contains("on") && Date.now() - (window.mtLoaded || 0) > 12000) { window.mtLoaded = Date.now(); loadMatches(); }
     if (wzBusy) {           // a download/install from the setup wizard
       $("wzProg").style.display = ""; $("wzProgT").textContent = j.text; $("wzProgB").style.width = j.total ? (100 * j.done / j.total) + "%" : "30%";
       if (!j.running && lastJob) { wzBusy = false; if (/^Error/.test(j.text)) alert(j.text); wzRefresh(); }

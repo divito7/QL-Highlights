@@ -1,5 +1,22 @@
 # Changelog
 
+## 0.10.10
+- Fixed Last standing listing rounds you didn't win alone (for example "won 1v4 · 0 kills after" while a teammate
+  was still alive). Who starts each round came from the scoreboard's alive marks, which during the countdown still
+  show the round before, so players who had died then were missed. Everyone on red or blue now counts, and a
+  teammate the roster missed who kills or dies later cancels it. Enemies your teammate took down in the instant you
+  became last aren't counted as yours (trinity's "1v4" is now 1v3).
+- Last standing: rounds won when the round timer ran out, with enemies still alive, are now listed as
+  "won 1v2 on time" (they showed as 1v0 and were hidden).
+- Saved scan results are redone once (engine version 4), so the wrong Last standing moments go away.
+- Matches: a Highlights column shows each game's highlights as badges (Rail streak ×2, Frag run, Last standing...;
+  hover one for the details), from every finder but Kills on / Deaths from players, with your thresholds. Filters
+  above the games: which highlights (Rail streaks, LG kills...), a weapon (Railgun, Lightning...) and "at least N",
+  so you can list, say, games with 2+ railgun highlights; the Highlights column sorts by count too. A game's
+  highlights are found when you open it, when "Index new demos" reads new games, or for all games at once with
+  "Find highlights" (about 50 ms a game in the background: around 7 minutes for 8,000 games). Changing a finder's
+  thresholds makes them be looked for again.
+
 ## 0.10.9
 - New finder, Last standing: Clan Arena rounds your team won while you were its last player alive, titled with how
   many enemies were left (for example "Last standing · won 1v3"). "Min enemies" sets how many there must have been.

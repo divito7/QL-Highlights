@@ -8,7 +8,7 @@ HERE = os.path.dirname(os.path.abspath(__file__))
 sys.path.insert(0, HERE)
 import engine, render, demoindex, setup_tools, updates                 # noqa: E402
 
-VERSION = "0.10.9"
+VERSION = "0.10.10"
 FROZEN = getattr(sys, "frozen", False)                  # running as the packaged QL Highlights.exe
 RES = getattr(sys, "_MEIPASS", HERE)                    # read-only files that ship with the app (page, UDT.dll)
 CODE = os.environ.get("QLH_CODE") or RES                # the page comes from an installed code update when there is one
@@ -368,6 +368,8 @@ class State:
         self.save_dindex()
         self.job["text"] = f"Indexed {len(files)} demos." if not self.cancel else self.job["text"]
         self.log(self.job["text"])
+        if not self.cancel and todo:        # the new games' highlights, for the Matches tab
+            self.find_highlights(todo, keep_text=True)
 
     def recount_weapons(self, files):
         """Re-counts per-weapon accuracy for indexed games counted the old way (no UDT re-read needed)."""
@@ -413,9 +415,9 @@ class State:
         you have off): ev["found"] lists all it found (Scan this game shows them), and each round of the event log
         lists its own (a flick rail, a mid-air, an LG kill...)."""
         s = self.settings
-        fs = {k: dict(v, on=k not in ("kills", "deaths")) for k, v in s["finders"].items()}
-        cfg = dict(fs, me=s["me"], players=[], death_players=[])
-        found = engine._scan_part(s["udt_dll"], os.path.dirname(p), [os.path.basename(p)], cfg).get(os.path.basename(p)) or []
+        found = engine._scan_part(s["udt_dll"], os.path.dirname(p), [os.path.basename(p)], self.hl_cfg()).get(os.path.basename(p)) or []
+        if os.path.dirname(p) == s["demo_dir"]:          # the Matches tab's Highlights column keeps it too
+            hl = self.hl_cache(); hl[self.demo_key(os.path.basename(p))] = found; self.save_hl()
         ev["found"] = []
         for m in sorted(found, key=lambda m: m["t0"]):
             if m.get("gs") != ev.get("gs"): continue
@@ -424,6 +426,70 @@ class State:
                  "weapon": m.get("weapon", ""), "opp": m.get("opponents", ""), "r": r["n"] if r else None}
             ev["found"].append(x)
             if r is not None: r.setdefault("found", []).append(x)
+
+    # ---------------------------------------------------------------- highlights per game (Matches tab)
+    def hl_cfg(self):
+        """Every finder except Kills on / Deaths from players, with your thresholds: what Scan this game, the event
+        log's rounds and the Matches tab's Highlights column look for."""
+        s = self.settings
+        fs = {k: dict(v, on=k not in ("kills", "deaths")) for k, v in s["finders"].items()}
+        return dict(fs, me=s["me"], players=[], death_players=[])
+
+    def hl_path(self):
+        sig = hashlib.sha1(json.dumps([engine.ENGINE_VERSION, self.hl_cfg()], sort_keys=True).encode()).hexdigest()[:16]
+        return os.path.join(CACHE, f"hl-{sig}.json")
+
+    def hl_cache(self):
+        """{demo key: [moments]} for the current finder settings (other settings' files are left for when you go back)."""
+        p = self.hl_path()
+        if getattr(self, "_hl", (None,))[0] != p:
+            try: d = json.load(open(p, encoding="utf-8"))
+            except (OSError, ValueError): d = {}
+            self._hl = (p, d)
+        return self._hl[1]
+
+    def save_hl(self):
+        os.makedirs(CACHE, exist_ok=True)
+        p, d = self._hl
+        tmp = p + ".tmp"; json.dump(d, open(tmp, "w", encoding="utf-8")); os.replace(tmp, p)
+        self._hlver = getattr(self, "_hlver", 0) + 1
+
+    def hl_todo(self):
+        """Your indexed games whose highlights haven't been looked for with the current settings."""
+        idx, hl = self.dindex()["demos"], self.hl_cache()
+        out = []
+        for f in self.all_demos():
+            k = self.demo_key(f); r = idx.get(k)
+            if r and r.get("played") and k not in hl: out.append(f)
+        return out
+
+    def find_highlights(self, files=None, keep_text=False):
+        """Looks for highlights in your games that don't have them yet (newest first), in worker processes."""
+        s = self.settings; folder = s["demo_dir"]; hl = self.hl_cache(); cfg = self.hl_cfg()
+        idx = self.dindex()["demos"]
+        todo = sorted(self.hl_todo() if files is None else
+                      [f for f in files if self.demo_key(f) not in hl and (idx.get(self.demo_key(f)) or {}).get("played")],
+                      key=lambda f: demoindex.stamp(f) or demoindex.dt.datetime.min, reverse=True)
+        if not todo:
+            if not keep_text: self.job["text"] = "Every game's highlights are already known."
+            return
+        self.job.update(total=len(todo), done=0, text=f"Finding highlights in {len(todo)} games, newest first")
+        self.log(f"Highlights: {len(todo)} games to look through")
+        B, t0 = 60, time.time()
+        for i in range(0, len(todo), B):
+            if self.cancel: self.log("Finding highlights stopped; it continues where it left off next time."); break
+            chunk = todo[i:i + B]
+            for f, ms in engine.scan_batch(s["udt_dll"], folder, chunk, cfg).items():
+                hl[self.demo_key(f)] = ms
+            self.job["done"] += len(chunk)
+            rate = (time.time() - t0) / (i + len(chunk))
+            self.job["text"] = f"Finding highlights: {self.job['done']}/{len(todo)} games, about {rate * (len(todo) - i - len(chunk)) / 60:.0f} min left"
+            if (i // B) % 5 == 4: self.save_hl()
+        self.save_hl()
+        if not self.cancel:
+            n = sum(len(hl.get(self.demo_key(f)) or []) for f in todo)
+            self.job["text"] = f"Found {n} highlights in {len(todo)} games."
+        self.log(self.job["text"])
 
     def demo_action(self, save, b):
         """Watch a whole demo or a part of it in WolfcamQL, or save a part as its own demo in demo-clips."""
@@ -459,7 +525,7 @@ class State:
         """Changes whenever the Matches data would: new index records, demos or screenshots added or removed."""
         d, sd = self.settings["demo_dir"], self.shots_dir()
         mt = lambda p: os.path.getmtime(p) if os.path.isdir(p) else 0
-        return f"{getattr(self, '_dver', 0)}-{mt(d):.0f}-{mt(sd):.0f}-{d}"
+        return f"{getattr(self, '_dver', 0)}-{getattr(self, '_hlver', 0)}-{self.hl_path()[-21:-5]}-{mt(d):.0f}-{mt(sd):.0f}-{d}"
 
     def matches(self, since=""):
         """Played games in the current folder (compact) + SteamID -> names, for the Matches tab. Built once per version."""
@@ -468,6 +534,7 @@ class State:
         cached = getattr(self, "_mcache", None)
         if cached and cached["version"] == v: return cached
         idx = self.dindex()["demos"]; shots = self.shots(); out, names, missing, seen, stale = [], {}, 0, {}, 0
+        hl = self.hl_cache()
         pid = {}             # SteamID -> number: each game lists who was in it as numbers into "pids" (small to send)
         for f in self.all_demos():
             r = idx.get(self.demo_key(f))
@@ -477,6 +544,12 @@ class State:
             row = {k: r[k] for k in ("file", "when", "date", "map", "type", "dur", "result", "played", "me", "fb", "fd", "rounds",
                                      "fragsW", "deathsW", "wacc", "killed", "killedBy", "forfeit") if k in r}
             row["shot"] = demoindex.shot_for(f, shots)
+            found = hl.get(self.demo_key(f))       # this game's highlights: [finder, weapon, title]; absent = not looked for
+            if found is not None:
+                gs = (r.get("window") or [1])[0] - 1
+                rk = (self.settings["finders"].get("railkills") or {}).get("min", 1) >= 2   # at 1 every rail kill would count
+                row["hl"] = [[m["finder"], m.get("weapon", ""), m["title"]] for m in found
+                             if m.get("gs", 0) == gs and (rk or m["finder"] != "railkills")]
             row["ps"] = [pid.setdefault(pl["sid"], len(pid)) for pl in r.get("players") or [] if pl.get("sid") and pl["sid"] != self.settings["me"]]
             out.append(row)
             for sid, n in (r.get("names") or {}).items():
@@ -486,7 +559,8 @@ class State:
                     seen[pl["sid"]] = seen.get(pl["sid"], 0) + 1
                     if pl.get("name"): c = names.setdefault(pl["sid"], {}); c[pl["name"]] = c.get(pl["name"], 0) + 1
         people = {sid: {"name": max(c, key=c.get), "aliases": sorted(c, key=lambda k: -c[k])[:8], "games": seen.get(sid, 0)} for sid, c in names.items()}
-        self._mcache = {"list": out, "people": people, "pids": list(pid), "unindexed": missing, "stale": stale, "indexed": len(self.all_demos()) - missing, "version": v}
+        self._mcache = {"list": out, "people": people, "pids": list(pid), "unindexed": missing, "stale": stale, "indexed": len(self.all_demos()) - missing, "version": v,
+                        "hlTodo": sum(1 for x in out if "hl" not in x)}
         return self._mcache
 
     SHOT_SIZES = {"thumb": 320, "pop": 1400}
@@ -895,6 +969,8 @@ def handler(st, key, port):
                 return self._send(200, {"ok": True})
             if p == "/api/index":
                 return self._send(200, {"ok": st.start("index", st.index_demos)})
+            if p == "/api/highlights":
+                return self._send(200, {"ok": st.start("highlights", st.find_highlights)})
             if p == "/api/scan":
                 return self._send(200, {"ok": st.start("scan", st.scan)})
             if p in ("/api/watch", "/api/democlip"):

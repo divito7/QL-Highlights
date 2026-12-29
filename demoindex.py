@@ -161,7 +161,7 @@ def round_cards(path, gs, me, rounds, kills, clock, total_dmg=None):
                 best = {"n": len(run), "t0": run[0], "t1": run[-1]}
         r["burst"] = best
         c = clutch.get(r["n"])
-        r["last"] = {"n": c[4], "t": c[2]} if c else None
+        r["last"] = {"n": c[4], "t": c[2], "timed": c[6]} if c else None
     if plums:
         for r in rounds: r["dmgj"] = None    # every round has its own damage: no joined blocks
     # demos that stop before the final scoreboard: the closing rounds get the match total minus the rest

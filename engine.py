@@ -19,7 +19,7 @@ import impressives as _imp                                           # noqa: E40
 
 CS_PLAYERS, CS_ROUND = 529, 661
 DEMO_EXT = (".dm_91", ".dm_90", ".dm_73")
-ENGINE_VERSION = 3   # 2: weapon + opponents on every moment; 3: whole opponent names (0.10.8), Last standing
+ENGINE_VERSION = 4   # 2: weapon + opponents on every moment; 3: whole opponent names (0.10.8), Last standing; 4: Last standing roster fix
 FINDERS = ("kills", "deaths", "fragrun", "impressive", "clutch", "flick", "midair", "multirail", "railstreak", "lgkills", "railkills")
 WEAPON_FINDERS = ("lgkills", "railkills")   # need weaponstats (snapshot entities, ~4 s per demo)
 
@@ -211,15 +211,18 @@ _RSTART = re.compile(r'cs 661 "\\round\\(\d+)"')
 
 def clutches(rec, me):
     """CA rounds your team won while you were its last player alive: [(gs, round, t_last, t_end, enemies alive then,
-    your kills after)]. Who starts a round comes from the scoreboard sent during the countdown before it (players on
+    your kills after, won on time)]. Who starts a round comes from the scoreboard sent during the countdown before it (players on
     red or blue marked alive; the player configstrings if there's none), who is still alive from the kill feed; the
-    round's winner is the team whose score (configstring 6 red, 7 blue) goes up as it ends. Enemies alive when you
-    became last = enemy deaths from then to the round's end (in a won round every one of them dies). Rounds where your
-    team started with one player don't count (every round would)."""
+    round's winner is the team whose score (configstring 6 red, 7 blue) goes up as it ends. Everyone on red or blue
+    in that scoreboard starts the round (its alive flag still shows the last round); a teammate it missed who kills or
+    dies later means you weren't last. Won on time: enemies were still alive when the round timer gave your team the
+    win. Rounds where your team started with one player don't count (every round would)."""
     out = []
-    by_gs = {}
+    by_gs, rtl = {}, {}
     for idx, gs, s in rec["cs"]:
         by_gs.setdefault(gs, []).append((-1, 0, "cs", idx, s))
+        m = re.search(r"\\roundtimelimit\\(\d+)", s, re.I) if idx == 0 else None
+        if m: rtl[gs] = int(m.group(1)) * 1000
     for t, gs, s in rec["cmds"]:
         m = re.match(r'cs (\d+) "(.*)"\s*$', s, re.S)
         if not m: continue
@@ -235,7 +238,9 @@ def clutches(rec, me):
             try:
                 n = s.split()[1:]; F = 16
                 rows = [n[3 + i * F: 3 + (i + 1) * F] for i in range(int(n[0]))]
-                roster = {int(r[0]): int(r[1]) for r in rows if len(r) == F and r[15] == "1" and r[1] in ("1", "2")}
+                # everyone on red or blue starts the round; field 15 ("alive") still shows the last round during the
+                # countdown, so players who died then would be missed
+                roster = {int(r[0]): int(r[1]) for r in rows if len(r) == F and r[1] in ("1", "2")}
             except (ValueError, IndexError): continue
             by_gs.setdefault(gs, []).append((t, 2, "sb", roster, ""))
     for gs, t, a, v, *_ in rec["obits"]:
@@ -243,13 +248,16 @@ def clutches(rec, me):
     for gs, evs in by_gs.items():
         evs.sort(key=lambda e: (e[0], e[1]))
         sid, team, score = {}, {}, {}
-        rnd = alive = last = decided = sb = None; ended = countdown = -1
+        rnd = alive = last = decided = sb = None; ended = countdown = began = -1; dead = set()
         def finish():
             nonlocal alive, last, decided
             x = decided[1]
             mine = next((s for s, i in sid.items() if i == me), None)
             if last and mine is not None and team.get(mine) == (1 if x == 6 else 2):
-                out.append((gs, rnd, last[0], decided[0], last[3], last[2]))
+                # won on time: the round lasted its whole time limit, with enemies still alive (then they count too);
+                # otherwise every enemy you faced died (one who left the game or the team before that doesn't count)
+                timed = bool(rtl.get(gs)) and decided[0] - began >= rtl[gs] - 1000 and last[1] > last[3]
+                out.append((gs, rnd, last[0], decided[0], last[1] if timed else last[3], last[2], timed))
             ended = decided[0]
             alive = last = decided = None
         for t, _, kind, x, y in evs:
@@ -269,7 +277,7 @@ def clutches(rec, me):
             elif kind == "countdown":
                 countdown = t
             elif kind == "start":
-                rnd = x; last = None
+                rnd = x; last = None; dead = set(); began = t
                 if sb and sb[0] >= countdown > ended:             # sent during this round's countdown: who is playing
                     for s, tm in sb[1].items(): team[s] = tm
                     alive = set(sb[1])
@@ -278,10 +286,17 @@ def clutches(rec, me):
                 if mine is None or mine not in alive or sum(1 for s in alive if team[s] == team[mine]) < 2: alive = None
             elif kind == "kill" and alive is not None:
                 a, v = x, y
+                mine = next((s for s, i in sid.items() if i == me), None)
+                # a teammate the roster missed kills or dies: they were alive, so you weren't last (one who already died
+                # this round can still score: a trade in the same instant, or a grenade landing after their death)
+                for s in (a, v):
+                    if s >= 0 and s != mine and s not in alive and s not in dead and team.get(s) == team.get(mine):
+                        alive.add(s); last = None
                 if last and a >= 0 and sid.get(a) == me and a != v: last[2] += 1
-                if last and team.get(v) in (1, 2) and team.get(v) != team.get(next((s for s, i in sid.items() if i == me), -1)):
-                    last[3] += 1                                  # an enemy who was still alive when you became last
-                alive.discard(v)
+                if last and team.get(v) in (1, 2) and team.get(v) != team.get(mine) and v in alive:
+                    if t > last[0] or a == mine: last[3] += 1     # an enemy who was still alive when you became last
+                    else: last[1] -= 1                            # one your teammate took down as he died: not yours to face
+                alive.discard(v); dead.add(v)
                 mine = next((s for s, i in sid.items() if i == me), None)
                 if mine is None or mine not in alive:                 # you died: no clutch this round
                     if not decided: alive = last = None
@@ -376,10 +391,10 @@ def find(demo, rec, pats, cfg, tl=None):
                     add("impressive", r["gameState"], r["startMs"], r["endMs"], f"{r['impressives']} Impressives",
                         f"impressive{r['impressives']}", f"{r['kills']} kills · {r['damage']} damage", r["rounds"], r["impressives"])
     if rec and cfg.get("clutch", {}).get("on"):
-        for gs, rnd, t0, t1, n, k in clutches(rec, me):
+        for gs, rnd, t0, t1, n, k, timed in clutches(rec, me):
             if n >= cfg["clutch"]["min"]:
-                add("clutch", gs, t0, t1, f"Last standing · won 1v{n}", f"clutch1v{n}", f"{k} kill{'s' if k != 1 else ''} after",
-                    rnd, n)
+                add("clutch", gs, t0, t1, f"Last standing · won 1v{n}" + (" on time" if timed else ""), f"clutch1v{n}",
+                    f"{k} kill{'s' if k != 1 else ''} after", rnd, n)
     if rec and cfg["multirail"]["on"]:     # one rail shot = your rail kills at the same server time
         shots = {}
         for gs, t, a, v, mod, *_ in tl:
