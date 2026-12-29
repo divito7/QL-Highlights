@@ -1,5 +1,18 @@
 # Changelog
 
+## 0.10.12
+
+- **GPU video encoding.** The render window has an Encoder choice. Auto, the default, encodes Editing and Sharing quality on the graphics card (AMD, NVIDIA or Intel, whichever works on this PC) and Discord clips with x264, which looks clearly better under a size limit. A GPU encode is about 5x faster at the same quality, with files about 40% larger. If the GPU encoder fails, the clip is encoded with x264 instead and the render log says so. Each video's record notes which encoder made it.
+- **x264 uses the "medium" preset** instead of "slow": encodes about 35–40% faster with practically the same quality.
+- Matches: a slimmer filter card. Date ranges sit beside the title, the filters are one row of compact controls
+  (game type, map, result, player search, weapon, at least N highlights) and the highlight chips one slim line.
+- Matches: the scan button only shows when listed games haven't had their highlights checked yet, as "Scan N
+  unchecked games"; with highlight filters on, a note says how many unchecked games are missing from the list.
+- Matches: the stat line is one panel with thin dividers instead of a box per number, with shorter labels.
+- Event log: "Add to Moments" and "Render video" next to Your own clip. A round, a highlight or From/To picked
+  there goes into the Moments list (as "Your clips", with its exact start and end, kept in the open scan too) to
+  preview and render with the rest, or straight to the render window. No need to scan for it.
+
 ## 0.10.11
 - Matches: "Scan these games" now finds every highlight in exactly the games listed (every finder but Kills on /
   Deaths from players, with your thresholds), like Scan this game, and opens them on the Moments tab to preview and

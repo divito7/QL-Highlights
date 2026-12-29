@@ -33,6 +33,50 @@ def crf(s):
     return QUALITY_CRF.get(s.get("quality"), s.get("crf", 18))
 
 
+# GPU video encoders, in the order tried. Each is probed once per FFmpeg with a tiny test encode: FFmpeg lists all three
+# whatever the graphics card, and only the card's own one works. Quality: the GPU's constant quantizer at the x264 CRF + 2
+# matched x264 "slow" (SSIM 0.9875 vs 0.9866 at Editing, 0.9727 vs 0.9713 at Sharing), 5x faster, files ~40% larger.
+GPU_ENCODERS = {"h264_amf": "AMD", "h264_nvenc": "NVIDIA", "h264_qsv": "Intel"}
+GPU_QP_OFFSET = 2
+_gpu_found = {}
+
+
+def gpu_encoder(ffmpeg):
+    """The first GPU H.264 encoder that works with this FFmpeg on this PC, or None. Cached."""
+    if ffmpeg not in _gpu_found:
+        _gpu_found[ffmpeg] = None
+        for enc in GPU_ENCODERS:
+            try:
+                r = subprocess.run([ffmpeg, "-hide_banner", "-loglevel", "error", "-f", "lavfi", "-i", "color=black:s=640x360:r=30",
+                                    "-frames:v", "5", "-c:v", enc, "-f", "null", "-"], capture_output=True, creationflags=NO_WINDOW, timeout=30)
+            except (OSError, subprocess.SubprocessError):
+                continue
+            if r.returncode == 0:
+                _gpu_found[ffmpeg] = enc; break
+    return _gpu_found[ffmpeg]
+
+
+def gpu_args(enc, qp=None, kbps=None):
+    """Encoder arguments: constant quality (qp) or an average bitrate (kbps, for a size cap)."""
+    if enc == "h264_amf":
+        a = ["-c:v", enc, "-usage", "transcoding", "-quality", "quality"]
+        return a + (["-rc", "cqp", "-qp_i", str(qp), "-qp_p", str(qp + 2), "-qp_b", str(qp + 4)] if kbps is None else
+                    ["-rc", "vbr_peak", "-b:v", f"{kbps}k", "-maxrate", f"{int(kbps * 1.5)}k", "-bufsize", f"{kbps * 2}k"])
+    if enc == "h264_nvenc":
+        a = ["-c:v", enc, "-preset", "p6", "-tune", "hq"]
+        return a + (["-rc", "constqp", "-qp", str(qp)] if kbps is None else
+                    ["-rc", "vbr", "-b:v", f"{kbps}k", "-maxrate", f"{int(kbps * 1.5)}k", "-bufsize", f"{kbps * 2}k"])
+    a = ["-c:v", enc, "-preset", "slower"]
+    return a + (["-global_quality", str(qp)] if kbps is None else ["-b:v", f"{kbps}k", "-maxrate", f"{int(kbps * 1.5)}k"])
+
+
+def use_gpu(s):
+    """Encoder choice: 'auto' uses the GPU for Editing and Sharing quality, x264 for Discord's size cap (where x264's
+    two passes look clearly better: SSIM 0.939 vs 0.923); 'gpu' always; 'cpu' never."""
+    pick = s.get("encoder", "auto")
+    return pick == "gpu" or (pick == "auto" and s.get("quality") != "discord")
+
+
 SHORT_SLACK = 1.5      # a video this much shorter than its clip means the recording stopped early
 
 
@@ -47,7 +91,10 @@ def video_seconds(ffmpeg, path):
 
 
 def clip_window(m, s):
-    """(start_ms, end_ms) of the clip for a moment: lead-in, lead-out, plus handles for transitions."""
+    """(start_ms, end_ms) of the clip for a moment: lead-in, lead-out, plus handles for transitions. A clip picked by
+    hand in the event log ("exact") keeps its own start and end: only the handles are added."""
+    if m.get("exact"):
+        return int(m["t0"] - s["handle"] * 1000), int(m["t1"] + s["handle"] * 1000)
     pre = (s["lead"] + s["handle"]) * 1000
     post = (s["tail"] + s["handle"]) * 1000
     return int(m["t0"] - pre), int(m["t1"] + post)
@@ -355,7 +402,8 @@ class Renderer:
         for f in os.listdir(vdir):
             if f.startswith("hl_tmp"): os.remove(os.path.join(vdir, f))
         (w, h), _ = capture_sizes(self.s)
-        need = w * h * 3 * self.s["fps"] * (clip_s + 2) // 2 + 2_000_000_000     # lossless capture ~half of raw, plus room
+        codec = self.s.get("capture_codec", "huffyuv")      # "uncompressed": raw frames, no CPU work per frame, 2x the disk
+        need = w * h * 3 * self.s["fps"] * (clip_s + 2) // (1 if codec == "uncompressed" else 2) + 2_000_000_000
         free = shutil.disk_usage(vdir).free
         if free < need:
             raise RuntimeError(f"Not enough free disk space for the capture: {free / 1e9:.1f} GB free on the drive with "
@@ -365,7 +413,7 @@ class Renderer:
         # unbindall: keys pressed while the window is recording (alt-tab, typing elsewhere) can't show menus or info
         # screens in the video. Binds come back with the user's q3config.cfg when the render ends.
         p = self.launch(demo_name, ["unbindall", "video avi name hl_tmp", f"at {clip_end_ms - 120} stopvideo", f"at {clip_end_ms - 60} quit"],
-                        w, h, ("+set", "cl_aviFrameRate", str(self.s["fps"]), "+set", "cl_aviCodec", "huffyuv",
+                        w, h, ("+set", "cl_aviFrameRate", str(self.s["fps"]), "+set", "cl_aviCodec", codec,
                                "+set", "cl_aviAllowLargeFiles", "1", "+set", "r_useFbo", "1",
                                "+set", "r_fboAntiAlias", str(self.s.get("aa", 4)),
                                "+set", "r_visibleWindowWidth", "1280", "+set", "r_visibleWindowHeight", "720",
@@ -414,14 +462,29 @@ class Renderer:
         part = mp4 + ".part"
         cap, out = capture_sizes(self.s)
         scale = ["-vf", f"scale={out[0]}:{out[1]}:flags=lanczos"] if cap != out else []
-        head = [self.s["ffmpeg_exe"], "-hide_banner", "-loglevel", "error", "-y", "-i", avi, "-t", f"{clip_s:.2f}",
-                "-r", str(self.s["fps"]), *scale, "-c:v", "libx264", "-preset", "slow"]
-        tail = ["-pix_fmt", "yuv420p", "-c:a", "aac", "-ac", "2", "-b:a", f"{AUDIO_KBPS}k", "-movflags", "+faststart",
+        src = [self.s["ffmpeg_exe"], "-hide_banner", "-loglevel", "error", "-y", "-i", avi, "-t", f"{clip_s:.2f}",
+               "-r", str(self.s["fps"]), *scale]
+        head = src + ["-c:v", "libx264", "-preset", "medium"]    # "slow": 60% longer for SSIM +0.0003
+        tail = ["-c:a", "aac", "-ac", "2", "-b:a", f"{AUDIO_KBPS}k", "-movflags", "+faststart",
                 "-metadata", f"comment=QL Highlights moment {mid_}", "-f", "mp4", part]
-        if self.s.get("quality") == "discord":
+        discord = self.s.get("quality") == "discord"
+        cap_bits = float(self.s.get("discord_mb", 20)) * 1e6 * 8 * 0.95
+        v_kbps = max(500, min(40000, int(cap_bits / clip_s / 1000 - AUDIO_KBPS)))
+        enc = gpu_encoder(self.s["ffmpeg_exe"]) if use_gpu(self.s) else None
+        if use_gpu(self.s) and not enc and self.s.get("encoder") == "gpu":
+            self.log("No GPU encoder works on this PC; encoding with x264 instead.")
+        if enc:
+            a = gpu_args(enc, kbps=v_kbps) if discord else gpu_args(enc, qp=crf(self.s) + GPU_QP_OFFSET)
+            rc = subprocess.run(src + a + ["-pix_fmt", "nv12" if enc == "h264_qsv" else "yuv420p"] + tail, capture_output=True,
+                                text=True, creationflags=NO_WINDOW | BELOW_NORMAL, timeout=FFMPEG_TIMEOUT)
+            if rc.returncode == 0:
+                os.replace(part, mp4); self.encoder_used = GPU_ENCODERS[enc] + " GPU"; return True
+            self.log(f"GPU encode ({GPU_ENCODERS[enc]}) failed, using x264: " + rc.stderr.strip()[-200:])
+            if os.path.exists(part): os.remove(part)
+        self.encoder_used = "x264"
+        tail = ["-pix_fmt", "yuv420p"] + tail
+        if discord:
             # two-pass to a size: 95% of the cap (Discord may count binary MB), minus the audio
-            cap_bits = float(self.s.get("discord_mb", 20)) * 1e6 * 8 * 0.95
-            v_kbps = max(500, min(40000, int(cap_bits / clip_s / 1000 - AUDIO_KBPS)))
             log = os.path.join(os.path.dirname(part), "x264pass")
             rate = ["-b:v", f"{v_kbps}k", "-maxrate", f"{int(v_kbps * 1.5)}k", "-bufsize", f"{v_kbps * 2}k", "-passlogfile", log]
             p1 = subprocess.run(head + rate + ["-pass", "1", "-an", "-f", "null", "NUL"], capture_output=True, text=True,

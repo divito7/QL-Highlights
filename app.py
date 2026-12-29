@@ -8,7 +8,7 @@ HERE = os.path.dirname(os.path.abspath(__file__))
 sys.path.insert(0, HERE)
 import engine, render, demoindex, setup_tools, updates                 # noqa: E402
 
-VERSION = "0.10.11"
+VERSION = "0.10.12"
 FROZEN = getattr(sys, "frozen", False)                  # running as the packaged QL Highlights.exe
 RES = getattr(sys, "_MEIPASS", HERE)                    # read-only files that ship with the app (page, UDT.dll)
 CODE = os.environ.get("QLH_CODE") or RES                # the page comes from an installed code update when there is one
@@ -58,6 +58,7 @@ DEFAULTS = {
     "width": 1920, "height": 1080, "fps": 60, "crf": 18, "keep_demo_clips": True, "watch_ww": False,
     "video_presets": [],        # your own render presets: {name, look, render_res, quality, blur, discord_mb, fps}
     "last_preset": "",          # what the render window picked last time
+    "encoder": "auto",          # video encoder: auto (GPU for Editing/Sharing, x264 for Discord), gpu or cpu
     "render_front": False,      # bring WolfcamQL's window to the front while it records (else it may stay behind) "cpu_use": "balanced",
     "look": "mine", "render_res": "1080", "quality": "sharing", "blur": 0, "aa": 4, "discord_mb": 20,
 }
@@ -491,6 +492,30 @@ class State:
             self.job["text"] = f"Found {n} highlights in {len(todo)} games."
         self.log(self.job["text"])
 
+    def add_clip(self, b):
+        """A part of a game picked in the event log (a round, a highlight, From/To) added to the Moments list, with its
+        exact start and end, to render like any moment. Returns its id."""
+        s = self.settings; p = self.demo_path(b.get("f")); f = os.path.basename(p)
+        t0, t1, gs = int(b["t0"]), int(b["t1"]), int(b.get("gs", 0))
+        if t1 - t0 < 1000: raise RuntimeError("The end has to be at least a second after the start.")
+        if t1 - t0 > 10 * 60 * 1000: raise RuntimeError("That's over 10 minutes; pick a shorter part to render.")
+        folder = os.path.dirname(p)
+        if self.moments.get("folder") and os.path.normcase(self.moments["folder"]) != os.path.normcase(folder):
+            self.moments = {"folder": folder, "list": [], "scanned": 0}   # the open list is from another demo folder
+        title = str(b.get("title") or "Your clip")[:80]
+        m = dict(id=engine.mid(f, "custom", gs, t0, t1), finder="custom", demo=f, date=engine.demo_date(f),
+                 map=engine.demo_map(f), gs=gs, t0=t0, t1=t1, round=b.get("round") or "", title=title, who="clip",
+                 detail=str(b.get("detail") or "")[:120], score=round((t1 - t0) / 1000), weapon="", opponents="", exact=True)
+        self.moments.setdefault("folder", folder); L = self.moments.setdefault("list", [])
+        if not any(x["id"] == m["id"] for x in L): L.insert(0, m)
+        self.save_moments()
+        if self.moments.get("scan"):              # the open saved scan keeps it too
+            e = self.load_scan(self.moments["scan"])
+            if e is not None and not any(x["id"] == m["id"] for x in e["list"]):
+                e["list"].insert(0, m); json.dump(e, open(os.path.join(SCANS, e["id"] + ".json"), "w", encoding="utf-8"))
+        self.log(f"Added to Moments: {title} on {m['map']} ({m['date']})")
+        return m["id"]
+
     def scan_games(self, files):
         """Scan these games (Matches tab): every highlight in exactly these games, like Scan this game, whatever the
         Scan tab is set to; known games are instant. The result opens on the Moments tab and is kept in Scans."""
@@ -697,6 +722,7 @@ class State:
                 demo = os.path.splitext(file)[0] + ".dm_91"   # render.py cuts to .dm_91
                 self.renders[mid_] = {"file": file, "at": time.strftime("%Y-%m-%d %H:%M"), "title": m["title"], "map": m["map"],
                                       "preset": (video or {}).get(mid_, {}).get("preset", ""),
+                                      "encoder": getattr(r, "encoder_used", ""),
                                       "date": m["date"], "scan": self.moments.get("name", ""),
                                       "demo": f"demo-clips/{demo}" if os.path.isfile(os.path.join(self.settings["output_dir"], "demo-clips", demo)) else ""}
                 self.save_renders()
@@ -994,6 +1020,10 @@ def handler(st, key, port):
                 return self._send(200, {"ok": True})
             if p == "/api/index":
                 return self._send(200, {"ok": st.start("index", st.index_demos)})
+            if p == "/api/addclip":
+                try: return self._send(200, {"ok": True, "id": st.add_clip(body)})
+                except (KeyError, ValueError, TypeError): return self._send(200, {"error": "Pick a part of the game first."})
+                except Exception as ex: return self._send(200, {"error": str(ex)})
             if p == "/api/scangames":
                 files = [f for f in body.get("files", []) if isinstance(f, str) and "/" not in f and "\\" not in f]
                 if not files: return self._send(400, {"error": "No games to scan."})
@@ -1009,8 +1039,14 @@ def handler(st, key, port):
                 ids = [i for i in body.get("ids", []) if isinstance(i, str)]
                 if not ids: return self._send(400, {"error": "Pick some moments first."})
                 video = {i: clean_video(v) for i, v in (body.get("video") or {}).items() if i in ids and isinstance(v, dict)}
-                if isinstance(body.get("front"), bool): st.settings["render_front"] = body["front"]; st.save()
+                if isinstance(body.get("front"), bool): st.settings["render_front"] = body["front"]
+                if body.get("encoder") in ("auto", "gpu", "cpu"): st.settings["encoder"] = body["encoder"]
+                st.save()
                 return self._send(200, {"ok": st.start("render", st.render, ids, video)})
+            if p == "/api/gpu":
+                exe = st.settings.get("ffmpeg_exe", "")
+                enc = render.gpu_encoder(exe) if exe and os.path.isfile(exe) else None
+                return self._send(200, {"gpu": render.GPU_ENCODERS.get(enc, "")})
             if p == "/api/preview":
                 mid_ = body.get("id")
                 if not isinstance(mid_, str): return self._send(400, {"error": "No moment given."})

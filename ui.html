@@ -92,7 +92,7 @@
   .chips { display: flex; gap: 6px; flex-wrap: wrap; }
   .chips button { background: var(--panel2); border: 1px solid var(--line); color: var(--dim); border-radius: 14px; padding: 4px 11px; cursor: pointer; font: inherit; font-size: 12.5px; }
   .chips button.on { color: #1b1408; background: var(--accent); border-color: var(--accent); }
-  .k-kills { color: var(--accent2); } .k-deaths { color: var(--bad); } .k-fragrun { color: #c69cf0; } .k-impressive { color: var(--info); } .k-clutch { color: #f0b35c; }
+  .k-custom { color: #7dd3c0; } .k-kills { color: var(--accent2); } .k-deaths { color: var(--bad); } .k-fragrun { color: #c69cf0; } .k-impressive { color: var(--info); } .k-clutch { color: #f0b35c; }
   .k-flick, .k-midair, .k-multirail, .k-railstreak, .k-railkills { color: var(--ok); } .k-lgkills { color: var(--info); }
   .dim { color: var(--dim); } .ok { color: var(--ok); } .bad { color: var(--bad); }
   .sticky { position: sticky; bottom: 0; background: var(--panel); border-top: 1px solid var(--line); padding: 12px 0 0; margin-top: 10px; display: flex; gap: 12px; align-items: center; }
@@ -235,7 +235,36 @@
   a.hlb { text-decoration: none; cursor: pointer; } a.hlb:hover { border-color: currentColor; }
   tr.hlmark td { background: rgba(240, 179, 92, .10); } tr.hlmark td:first-child { box-shadow: inset 3px 0 0 var(--accent); }
   td.hlc { max-width: 300px; white-space: normal; }
-  #mtHLChips { display: flex; flex-wrap: wrap; gap: 6px; }
+  #mtHLChips { display: flex; flex-wrap: wrap; gap: 5px; }
+  /* Matches filter card: one tight toolbar */
+  .mt-top { display: flex; align-items: center; gap: 14px; flex-wrap: wrap; margin-bottom: 12px; }
+  .mt-top h2 { margin: 0; }
+  .mt-top .summary { margin-left: auto; color: var(--dim); font-size: 12.5px; }
+  .pills.sm { gap: 4px; } .pills.sm button { padding: 3px 10px; font-size: 12.5px; } .pills.sm .sep { margin: 4px 3px; }
+  .mt-bar { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; }
+  .mt-bar select, .mt-bar input[type=text], .mt-bar input[type=number] { height: 30px; padding: 0 10px; font-size: 13px; border-radius: 7px; }
+  .mt-bar select { appearance: none; -webkit-appearance: none; padding-right: 26px; cursor: pointer; max-width: 190px;
+    background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 10 6'%3E%3Cpath d='M1 1l4 4 4-4' fill='none' stroke='%239aa3b2' stroke-width='1.4' stroke-linecap='round'/%3E%3C/svg%3E");
+    background-repeat: no-repeat; background-position: right 9px center; background-size: 9px 6px; }
+  .mt-bar select:hover, .mt-bar input:hover { border-color: #444b57; }
+  .mt-search { position: relative; display: inline-flex; align-items: center; }
+  .mt-search svg { position: absolute; left: 9px; width: 13px; height: 13px; color: var(--dim); pointer-events: none; }
+  .mt-search input[type=text] { padding-left: 28px; width: 170px; }
+  .mt-search .chip { height: 30px; line-height: 28px; padding: 0 10px 0 26px; border-radius: 7px; cursor: pointer; font-size: 13px; }
+  .vsep { width: 1px; height: 20px; background: var(--line); margin: 0 4px; }
+  .mt-min { display: inline-flex; align-items: center; gap: 6px; font-size: 13px; color: var(--dim); }
+  .mt-min input[type=number] { width: 52px; text-align: center; padding: 0 4px; }
+  .mt-end { margin-left: auto; display: inline-flex; align-items: center; gap: 10px; font-size: 13px; }
+  .mt-hl { display: flex; align-items: center; gap: 10px; flex-wrap: wrap; margin-top: 10px; padding-top: 10px; border-top: 1px solid var(--line); }
+  .mt-hl > .lbl { font-size: 11px; letter-spacing: .4px; text-transform: uppercase; color: var(--dim); }
+  .mt-hl > .dim { font-size: 12.5px; }
+  .chips.sm button { padding: 2px 9px; font-size: 12px; }
+  /* Stat line: one panel with hairlines instead of a box per number */
+  .strip { display: grid; grid-template-columns: repeat(auto-fill, minmax(132px, 1fr)); border: 1px solid var(--line); border-radius: 10px; overflow: hidden; background: var(--panel2); }
+  .strip .tile { background: none; border: 0; border-radius: 0; padding: 10px 14px 11px; box-shadow: 1px 0 0 var(--line), 0 1px 0 var(--line); }
+  .strip .tile b { font-size: 19px; }
+  .strip .tile b small { font-size: 13px; }
+  .strip .tile span { font-size: 12px; }
   .res { display: inline-block; min-width: 22px; text-align: center; font-weight: 700; font-size: 12px; border-radius: 4px; padding: 1px 6px; }
   .res.W { background: rgba(10, 172, 35, .18); color: #4fd468; } .res.L { background: rgba(220, 60, 61, .18); color: #f07576; } .res.D { background: var(--panel2); color: var(--dim); }
   #mtTable td { white-space: nowrap; }
@@ -304,6 +333,8 @@
   .hl.burst { color: #c69cf0; } .hl.last { color: #f0b35c; } .hl.find { color: var(--info); }
   .rtl { display: block; } .rtl .ax { stroke: var(--line); } .rtl .h { stroke: #6f8499; } .rtl .k { fill: var(--ok); } .rtl .d { stroke: var(--bad); stroke-width: 2; } .evbox td a { color: var(--accent); text-decoration: none; }
   .tm.red { color: #ff7b72; } .tm.blue { color: #79b8ff; }
+  .clipacts { flex-basis: 100%; display: flex; justify-content: flex-end; align-items: center; gap: 8px; padding-top: 10px; border-top: 1px solid var(--line); }
+  .clipacts .btn { padding: 6px 13px; }
   .clipbar { display: flex; align-items: center; gap: 10px; flex-wrap: wrap; margin-top: 12px; padding: 10px 12px; background: var(--panel2); border: 1px solid var(--line); border-radius: 8px; }
   .clipbar .field { flex-direction: row; align-items: center; gap: 6px; margin: 0; }
   .mstrip { display: flex; gap: 8px; margin: 0 0 12px; }
@@ -481,24 +512,23 @@
   <!-- ============================================================ MATCHES -->
   <section id="matches">
     <div class="card">
-      <div class="card-head"><h2>Matches</h2><span class="summary" id="mtIdx"></span><button class="btn" id="mtIndex">Index new demos</button></div>
-      <div class="pills" id="mtPills"></div>
+      <div class="mt-top"><h2>Matches</h2><div class="pills sm" id="mtPills"></div>
+        <span class="summary" id="mtIdx"></span><button class="btn sm" id="mtIndex">Index new demos</button></div>
       <div class="mt-custom" id="mtCustom"><input type="date" id="mtFrom"><span class="dim">to</span><input type="date" id="mtTo"></div>
-      <div class="mfilters" style="border:0;padding-bottom:0">
-        <label class="field"><span class="lbl">Game type</span><select id="mtType"></select></label>
-        <label class="field"><span class="lbl">Map</span><select id="mtMap"></select></label>
-        <label class="field"><span class="lbl">Result</span><select id="mtRes"><option value="">All</option><option value="W">Wins</option><option value="L">Losses</option></select></label>
-        <label class="field" id="mtPWrap" style="position:relative"><span class="lbl">Player</span>
-          <input type="text" id="mtPS" placeholder="Search any player…" autocomplete="off" style="width:200px"><span class="chip" id="mtPlayer" title="Show all players again"></span>
-          <div class="pdrop" id="mtPD"></div></label>
-        <div class="mf-end"><span class="dim" id="mtInfo"></span><button class="btn" id="mtUse" title="Find every highlight in exactly these games (every finder but Kills on / Deaths from players, with your thresholds), like Scan this game, and open them on the Moments tab. Your Scan tab settings stay as they are.">Scan these games</button></div>
+      <div class="mt-bar">
+        <select id="mtType" title="Game type"></select>
+        <select id="mtMap" title="Map"></select>
+        <select id="mtRes" title="Result"><option value="">Wins and losses</option><option value="W">Wins</option><option value="L">Losses</option></select>
+        <span id="mtPWrap" class="mt-search"><svg viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round"><circle cx="7" cy="7" r="4.5"/><path d="M10.5 10.5L14 14"/></svg>
+          <input type="text" id="mtPS" placeholder="Player…" autocomplete="off"><span class="chip" id="mtPlayer" title="Show all players again"></span>
+          <div class="pdrop" id="mtPD"></div></span>
+        <span class="vsep"></span>
+        <select id="mtHLW" title="Only highlights with this weapon"><option value="">Any weapon</option><option>Railgun</option><option>Lightning</option><option>Rocket</option><option>Grenade</option><option>Shotgun</option><option>Plasma</option></select>
+        <label class="mt-min" title="Only games with at least this many of the highlights picked (0: any)">At least <input type="number" id="mtHLMin" min="0" max="50" value="0"> highlights</label>
+        <span class="mt-end"><span class="dim" id="mtInfo"></span>
+          <button class="btn sm" id="mtUse" title="Find the highlights of the listed games that haven't been checked yet (every finder but Kills on / Deaths from players, with your thresholds), then open all the listed games' highlights on the Moments tab. Your Scan tab settings stay as they are.">Scan these games</button></span>
       </div>
-      <div class="mfilters" id="mtHLRow" style="border:0;padding-top:0">
-        <label class="field"><span class="lbl">Highlights</span><span class="chips" id="mtHLChips"></span></label>
-        <label class="field"><span class="lbl">Weapon</span><select id="mtHLW"><option value="">Any</option><option>Railgun</option><option>Lightning</option><option>Rocket</option><option>Grenade</option><option>Shotgun</option><option>Plasma</option></select></label>
-        <label class="field"><span class="lbl">At least</span><span class="unit"><input type="number" id="mtHLMin" min="0" max="50" value="0" style="width:60px"><em>highlights</em></span></label>
-        <div class="mf-end"><span class="dim" id="mtHLNote"></span></div>
-      </div>
+      <div class="mt-hl" id="mtHLRow"><span class="lbl">Highlights</span><span class="chips sm" id="mtHLChips"></span><span class="dim" id="mtHLNote"></span></div>
     </div>
     <div id="mtEmpty" class="card empty" style="display:none"></div>
     <div id="mtBody">
@@ -527,7 +557,7 @@
       </div>
       <div id="mvOverview" class="mview">
       <div class="card">
-        <div class="h3">Stat line</div><div class="tiles" id="mtTiles"></div>
+        <div class="h3">Stat line</div><div class="strip" id="mtTiles"></div>
         <div class="wrow" style="margin-top:6px">
           <div><div class="h3">Frags by weapon</div><div id="mtFragsW"></div></div>
           <div><div class="h3">Deaths by weapon</div><div id="mtDeathsW"></div></div>
@@ -940,7 +970,7 @@ async function loadMatches() {
   MT = r;
   const types = [...new Set(MT.list.map(m => m.type).filter(Boolean))].sort();
   const keepT = $("mtType").value;
-  $("mtType").innerHTML = '<option value="">All types</option>' + types.map(x => `<option ${x === keepT ? "selected" : ""}>${esc(x)}</option>`).join("");
+  $("mtType").innerHTML = '<option value="">All game types</option>' + types.map(x => `<option ${x === keepT ? "selected" : ""}>${esc(x)}</option>`).join("");
   drawMtPills(); mtFilter();
 }
 function drawMtPills() {
@@ -1031,9 +1061,12 @@ function mtFilter() {
   $("mtPlayer").style.display = mtPlayer ? "" : "none";
   $("mtPlayer").innerHTML = mtPlayer ? `${esc(pName(mtPlayer))} &nbsp;✕` : "";
   $("mtInfo").textContent = `${MTF.length} game${MTF.length === 1 ? "" : "s"}`;
-  const todo = MTF.filter(m => !m.hl).length, todoIn = inRange.filter(m => !m.hl).length;
-  $("mtHLNote").textContent = hlOn ? (todoIn ? `${fmtN(todoIn)} game${todoIn === 1 ? "" : "s"} here not checked yet are left out: clear these filters and press Scan these games to include them.` : "")
-    : todo ? `${fmtN(todo)} of these game${todo === 1 ? "" : "s"} not checked yet: Scan these games finds their highlights.` : "";
+  // the button is for games not checked yet; with highlight filters on, those can't match, so count them from the range
+  const todoL = (hlOn ? inRange.filter(m => (!map || m.map === map) && (!res || m.result === res)) : MTF).filter(m => !m.hl);
+  MTU = todoL.map(m => m.file);
+  $("mtUse").style.display = MTU.length ? "" : "none";
+  $("mtUse").textContent = `Scan ${fmtN(MTU.length)} unchecked game${MTU.length === 1 ? "" : "s"}`;
+  $("mtHLNote").textContent = hlOn && MTU.length ? `${fmtN(MTU.length)} unchecked game${MTU.length === 1 ? " isn't" : "s aren't"} in this list until scanned` : "";
   const none = !MT.indexed ? "No demos indexed yet. Press <b>Index new demos</b> to read the match stats from every demo (about a tenth of a second each, plus a moment for weapon accuracy)."
     : !MTF.length ? "No games you played match these filters." : "";
   $("mtEmpty").style.display = none ? "" : "none"; $("mtEmpty").innerHTML = none;
@@ -1051,14 +1084,14 @@ function drawTiles() {
   const dmg = sum(L, m => m.me.dmg), mins = sum(L, m => m.dur) / 60;
   const ca = L.filter(m => m.type === "CA"), fb = sum(ca, m => m.fb), fd = sum(ca, m => m.fd), rounds = sum(ca, m => m.rounds);
   const tiles = [
-    [`${fmtN(k)} <small>/ ${fmtN(d)}</small>`, "kills / deaths"], [(d ? k / d : k).toFixed(2), "kill/death ratio"],
-    [fmtN(L.length), `games · ${w} won, ${dec - w} lost`], [dec ? `${Math.round(100 * w / dec)}%` : "–", "win rate"],
-    [`${accAll.toFixed(0)}%`, shots ? "accuracy, all weapons" : "accuracy (scoreboard)"],
-    [fmtN(dmg), "damage dealt"], [L.length ? fmtN(Math.round(dmg / L.length)) : "–", "damage per game"],
-    [mins ? fmtN(Math.round(dmg / mins)) : "–", "damage per minute"], [L.length ? (sum(L, m => m.me.score) / L.length).toFixed(1) : "–", "average score"],
+    [`${fmtN(k)} <small>/ ${fmtN(d)}</small>`, "kills / deaths"], [(d ? k / d : k).toFixed(2), "K/D"],
+    [fmtN(L.length), `games · ${w}–${dec - w}`], [dec ? `${Math.round(100 * w / dec)}%` : "–", "win rate"],
+    [`${accAll.toFixed(0)}%`, shots ? "accuracy" : "accuracy (scoreboard)"],
+    [fmtN(dmg), "damage dealt"], [L.length ? fmtN(Math.round(dmg / L.length)) : "–", "damage / game"],
+    [mins ? fmtN(Math.round(dmg / mins)) : "–", "damage / minute"], [L.length ? (sum(L, m => m.me.score) / L.length).toFixed(1) : "–", "average score"],
     [fmtN(sum(L, m => m.me.imp)), "impressives"], [fmtN(sum(L, m => m.me.exc)), "excellents"],
   ];
-  if (ca.length) tiles.push([`${fb} <small>/ ${fd}</small>`, "first bloods / first deaths"], [rounds ? `${(100 * fb / rounds).toFixed(0)}%` : "–", "rounds you drew first blood"]);
+  if (ca.length) tiles.push([`${fb} <small>/ ${fd}</small>`, "first bloods / deaths"], [rounds ? `${(100 * fb / rounds).toFixed(0)}%` : "–", "first-blood rounds"]);
   $("mtTiles").innerHTML = tiles.map(([b, s]) => `<div class="tile"><b>${b}</b><span>${s}</span></div>`).join("");
 }
 function weaponBar(field) {
@@ -1314,9 +1347,10 @@ function drawMtRows() {
 }
 $("mtPer").value = String(mtPer);
 $("mtPer").onchange = () => { mtPer = localStorage.mtPer = +$("mtPer").value; mtPage = 1; drawMtRows(); };
-$("mtUse").onclick = async () => {        // every highlight in exactly these games, like Scan this game
-  if (!MTF.length) return;
-  const r = await api("/api/scangames", {files: MTF.map(m => m.file)});
+let MTU = [];            // the listed games whose highlights aren't known yet
+$("mtUse").onclick = async () => {        // finds their highlights; Moments then shows all the listed games' highlights
+  if (!MTU.length) return;
+  const r = await api("/api/scangames", {files: [...new Set([...MTU, ...MTF.map(m => m.file)])]});
   if (r.error) alert(r.error); else if (!r.ok) alert("Something is already running.");
 };
 
@@ -1396,10 +1430,13 @@ function drawLog() {
       <label class="field"><span class="lbl">From</span><input type="text" id="clFrom" placeholder="m:ss" style="width:72px"></label>
       <label class="field"><span class="lbl">To</span><input type="text" id="clTo" placeholder="m:ss" style="width:72px"></label>
       ${R ? `<span class="dim">or rounds</span><input id="clR0" type="number" min="1" max="${R}" style="width:62px"><span class="dim">to</span><input id="clR1" type="number" min="1" max="${R}" style="width:62px">` : '<input id="clR0" type="hidden"><input id="clR1" type="hidden">'}
-      <span style="margin-left:auto"></span>
+      <div class="clipacts">
       <button class="btn" id="clWatch" title="Open just this part in WolfcamQL">Watch part</button>
       <button class="btn" id="clSave" title="Save this part as its own demo in the demo-clips folder, ready for Wolf Whisperer">Save demo clip</button>
-      <button class="btn" id="clSaveOpen">Save &amp; open</button></div>`;
+      <button class="btn" id="clSaveOpen">Save &amp; open</button>
+      <span class="vsep"></span>
+      <button class="btn" id="clAdd" title="Add this part to the Moments list, with these exact times, to preview or render later with other clips">Add to Moments</button>
+      <button class="main btn" id="clRender" title="Make a video of this part: pick the video settings, then it renders">Render video</button></div></div>`;
   $("mdLog").querySelectorAll("[data-tab]").forEach(b => b.onclick = () => { evTab = b.dataset.tab; drawLog(); });
   $("evQ").value = evQ; $("evQ").oninput = () => { evQ = $("evQ").value; evFilter(); }; evFilter();
   if ($("evMine")) $("evMine").onchange = ev => { evMine = ev.target.checked; drawLog(); };
@@ -1424,6 +1461,20 @@ function drawLog() {
   $("clWatch").onclick = () => go("/api/watch", {}, "Cutting and opening WolfcamQL…");
   $("clSave").onclick = () => go("/api/democlip", {}, "Saving…");
   $("clSaveOpen").onclick = () => go("/api/democlip", {open: true}, "Saving and opening WolfcamQL…");
+  const addClip = async render => {       // this part as a moment of its own: same Moments list and render window
+    const c = clipFromInputs(); if (!c) return alert("Enter a From and To time (like 4:30), or pick rounds.");
+    const r0 = +$("clR0").value, r1 = +$("clR1").value || r0, rr = r0 ? EV.rounds.find(r => r.n === r0) : null;
+    const span = `${$("clFrom").value}–${$("clTo").value}`;
+    const title = r0 ? `Round ${r0}${r1 !== r0 ? `–${r1}` : ""}${r1 === r0 && rr && rr.res ? ` · ${rr.res === "W" ? "won" : "lost"}` : ""}` : `Clip ${span}`;
+    const sel = $("mdLog").querySelector("tr.sel"), detail = r0 ? span : (sel ? sel.innerText.replace(/\s+/g, " ").replace(/ watch$/, "").slice(0, 100) : "");
+    const r = await api("/api/addclip", {f: EV.file, gs: EV.gs, t0: c.t0, t1: c.t1, title, detail, round: r0 ? (r1 !== r0 ? `${r0}–${r1}` : r0) : ""});
+    if (r.error) return alert(r.error);
+    await loadMoments();
+    if (render) openRender([r.id]);
+    else { $("mdMsg").textContent = `Added to Moments: ${title}.`; setTimeout(() => $("mdMsg").textContent = "", 4000); }
+  };
+  $("clAdd").onclick = () => addClip(false);
+  $("clRender").onclick = () => addClip(true);
 }
 
 const fmtDmg = r => r.dmg != null ? fmtN(r.dmg) : r.dmgj ? `<span title="No scoreboard between these rounds: damage over rounds ${r.dmgj.r}">${fmtN(r.dmgj.dmg)} <span class="dim">(R${r.dmgj.r})</span></span>` : '<span class="dim">–</span>';
@@ -1846,8 +1897,8 @@ async function loadMoments() {
 $("toScans").onclick = () => tab("scans");
 function drawChips() {
   const counts = {}; M.forEach(m => counts[m.finder] = (counts[m.finder] || 0) + 1);
-  $("kindChips").innerHTML = Object.keys(FINDERS).filter(k => counts[k]).map(k =>
-    `<button data-k="${k}" class="${kindFilter.has(k) ? "on" : ""}">${FINDERS[k].name} · ${counts[k]}</button>`).join("");
+  $("kindChips").innerHTML = [...Object.keys(FINDERS), "custom"].filter(k => counts[k]).map(k =>
+    `<button data-k="${k}" class="${kindFilter.has(k) ? "on" : ""}">${k === "custom" ? "Your clips" : FINDERS[k].name} · ${counts[k]}</button>`).join("");
   document.querySelectorAll("#kindChips button").forEach(b => b.onclick = () => {
     kindFilter.has(b.dataset.k) ? kindFilter.delete(b.dataset.k) : kindFilter.add(b.dataset.k); drawChips(); drawMoments();
   });
@@ -1956,10 +2007,13 @@ const vSummary = v => [($("look").querySelector(`option[value="${v.look}"]`) || 
   {"1080": "1080p", "1440to1080": "1440p → 1080p", "1440": "1440p"}[v.render_res],
   v.quality === "discord" ? `Discord ${v.discord_mb} MB` : v.quality === "editing" ? "Editing CRF 12" : "Sharing CRF 18",
   +v.blur ? `blur ${v.blur}` : "", `${v.fps} fps`].filter(Boolean).join(" · ");
+let GPU;                 // the GPU encoder found ("AMD", "NVIDIA", "Intel"), "" for none, undefined until asked
 let RW = null;           // the open render window: {ids, all: {...settings, preset}, per: {id: preset name or ""}}
 function openRender(ids) {
   const start = presetOf(S.last_preset) || presetOf(SETTINGS_NAME);
-  RW = {ids, all: Object.assign({}, ...VKEYS.map(k => ({[k]: start[k]})), {preset: start.name}), per: {}, front: !!S.render_front};
+  RW = {ids, all: Object.assign({}, ...VKEYS.map(k => ({[k]: start[k]})), {preset: start.name}), per: {}, front: !!S.render_front,
+        enc: S.encoder || "auto", gpu: GPU};
+  if (GPU === undefined) api("/api/gpu", {}).then(r => { GPU = r.gpu || ""; if (RW && $("rendModal").classList.contains("on")) { RW.gpu = GPU; drawRender(); } });
   drawRender(); $("rendModal").classList.add("on");
 }
 function drawRender() {
@@ -1967,7 +2021,7 @@ function drawRender() {
   const opts = (sel, extra) => (extra || "") + P.map((p, i) => `${i === 1 || (p.own && !P[i - 1].own) ? '<option disabled>──────────</option>' : ""}
       <option value="${esc(p.name)}" ${p.name === sel ? "selected" : ""} title="${esc(p.tip || "")}">${esc(p.name)}${p.own ? " (yours)" : ""}</option>`).join("");
   const a = RW.all, edited = !presetOf(a.preset) || VKEYS.some(k => String(presetOf(a.preset)[k]) !== String(a[k]));
-  const len = m => { const s = (m.t1 - m.t0) / 1000 + (S.lead || 0) + (S.tail || 0); return `${Math.round(s)} s`; };
+  const len = m => { const s = (m.t1 - m.t0) / 1000 + (m.exact ? 0 : (S.lead || 0) + (S.tail || 0)); return `${Math.round(s)} s`; };
   $("rendBox").innerHTML = `<div class="card-head"><h2>Render ${list.length} clip${list.length === 1 ? "" : "s"}</h2></div>
     <div class="h3">Video settings for all clips</div>
     <div class="row" style="gap:8px;margin:4px 0 8px"><select id="rwPreset" style="min-width:240px">${opts(edited ? "" : a.preset, edited ? '<option value="" selected>Custom (changed below)</option>' : "")}</select>
@@ -1986,7 +2040,11 @@ function drawRender() {
       list.map(m => { const pr = RW.per[m.id] || "", v = pr ? presetOf(pr) : a;
         return `<tr><td>${esc(m.title)}</td><td>${esc(m.map)}</td><td>${esc(m.date)}</td><td class="num">${len(m)}</td>
         <td><select data-rwc="${m.id}" title="${esc(vSummary(v))}">${opts(pr, `<option value="" ${pr ? "" : "selected"}>Same as above</option><option disabled>──────────</option>`)}</select></td></tr>`; }).join("")}</tbody></table></div>
-    <div class="row" style="margin-top:12px"><label title="WolfcamQL records the same either way. Shown, you can watch the clip being made; it takes the front of your screen for each clip. Left alone, Windows may keep it minimized or behind other windows."><input type="checkbox" id="rwFront" ${RW.front ? "checked" : ""}> Show WolfcamQL while it records <span class="dim">(brings its window to the front for each clip; off, it may stay minimized or behind)</span></label></div>
+    <div class="row" style="margin-top:12px;gap:10px"><span class="lbl">Encoder</span><select id="rwEnc" style="width:auto">
+      <option value="auto">Auto: GPU for Editing and Sharing, CPU for Discord</option>
+      <option value="gpu">GPU${RW.gpu ? ` (${RW.gpu})` : ""}</option><option value="cpu">CPU (x264)</option></select>
+      <span class="dim" id="rwEncNote">${RW.gpu === "" ? "No GPU encoder found on this PC: every clip uses the CPU." : RW.gpu ? `${RW.gpu} GPU: about 5x faster to encode, files about 40% larger at the same quality. Under a Discord size limit the CPU looks clearly better.` : "Checking for a GPU encoder…"}</span></div>
+    <div class="row" style="margin-top:8px"><label title="WolfcamQL records the same either way. Shown, you can watch the clip being made; it takes the front of your screen for each clip. Left alone, Windows may keep it minimized or behind other windows."><input type="checkbox" id="rwFront" ${RW.front ? "checked" : ""}> Show WolfcamQL while it records <span class="dim">(brings its window to the front for each clip; off, it may stay minimized or behind)</span></label></div>
     <div class="row" style="margin-top:10px;gap:8px"><span class="dim" style="font-size:13px">Clips set to "Same as above" use the settings at the top. Your choices are remembered for next time.</span>
       <button class="btn" id="rwClose" style="margin-left:auto">Cancel</button><button class="main btn" id="rwGo">Render ${list.length} clip${list.length === 1 ? "" : "s"}</button></div>`;
   VKEYS.forEach(k => { const el = $("rw_" + k); el.value = a[k];
@@ -1996,6 +2054,7 @@ function drawRender() {
   document.querySelectorAll("[data-rwc]").forEach(s => s.onchange = () => { RW.per[s.dataset.rwc] = s.value; drawRender(); });
   $("rwClose").onclick = () => $("rendModal").classList.remove("on");
   $("rwFront").onchange = ev => { RW.front = ev.target.checked; };
+  $("rwEnc").value = RW.enc; $("rwEnc").onchange = ev => { RW.enc = ev.target.value; };
   $("rwSave").onclick = async () => {
     const name = (prompt("Name for this preset:", presetOf(a.preset) && presetOf(a.preset).own ? a.preset : "") || "").trim().slice(0, 60);
     if (!name) return;
@@ -2018,8 +2077,8 @@ function drawRender() {
       video[id] = p ? Object.assign({}, ...VKEYS.map(k => ({[k]: p[k]})), {preset: p.name}) : allV; });
     if (!custom) { api("/api/settings", {last_preset: a.preset}); S.last_preset = a.preset; }
     $("rendModal").classList.remove("on");
-    S.render_front = RW.front;
-    const r = await api("/api/render", {ids: RW.ids, video, front: RW.front});
+    S.render_front = RW.front; S.encoder = RW.enc;
+    const r = await api("/api/render", {ids: RW.ids, video, front: RW.front, encoder: RW.enc});
     if (r.error) alert(r.error); else if (!r.ok) alert("Something is already running."); };
 }
 
