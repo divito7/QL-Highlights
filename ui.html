@@ -57,6 +57,12 @@
   button.main { background: var(--accent); border-color: var(--accent); color: #1b1408; font-weight: 600; }
   button.main:hover { background: var(--accent2); }
   button.main:disabled, button.btn:disabled { opacity: .45; cursor: default; }
+  .mtabs { display: flex; gap: 4px; margin: -2px 0 12px; border-bottom: 1px solid var(--line); }
+  .mtabs button { background: none; border: 0; border-bottom: 2px solid transparent; color: var(--dim); padding: 7px 14px 8px; cursor: pointer; font: inherit; margin-bottom: -1px; }
+  .mtabs button:hover { color: var(--text); }
+  .mtabs button.on { color: var(--text); border-bottom-color: var(--accent); }
+  .mtabs button em { font-style: normal; color: var(--dim); font-size: 12px; margin-left: 6px; }
+  .mnote { color: var(--dim); font-size: 12.5px; margin: 0 0 12px; }
   .finders { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 10px 12px; }
   @media (max-width: 860px) { .finders { grid-template-columns: 1fr; } }
   .finder { display: flex; align-items: center; gap: 18px; background: var(--panel2); border: 1px solid var(--line); border-radius: 10px;
@@ -448,6 +454,13 @@
   .btn.danger { color: var(--bad); border-color: color-mix(in srgb, var(--bad) 45%, transparent); }
   .btn.danger:hover { background: color-mix(in srgb, var(--bad) 14%, transparent); }
   .icon-btn svg { width: 15px; height: 15px; }
+  /* Videos table: one line per video, long names cut with … (full text on hover) */
+  #vTable { table-layout: fixed; }
+  #vTable td { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; font-size: 13px; padding-top: 5px; padding-bottom: 5px; }
+  #vTable td.acts, #vTable td:first-child { overflow: visible; text-overflow: clip; }
+  #vTable td.acts { text-align: right; white-space: nowrap; }
+  #vTable .icon-btn { width: 28px; height: 28px; }
+  #vTable .icon-btn.off { visibility: hidden; }
 </style>
 </head>
 <body>
@@ -498,6 +511,8 @@
     </div>
     <div class="card">
       <h2>What to look for</h2>
+      <div class="mtabs" id="modeTabs"></div>
+      <div class="mnote" id="modeNote"></div>
       <div class="finders" id="finders"></div>
     </div>
     <div class="row"><button class="main btn" id="scanBtn">Scan</button>
@@ -667,7 +682,8 @@
           <label class="chk dim" title="Also delete the .dm_91 demo clip saved with each video"><input type="checkbox" id="vDelDemo" checked> with demo clips</label>
           <button class="btn danger" id="vDelSel">Delete selected</button></span>
         <button class="btn" id="openDir">Open folder</button></div>
-      <table><thead><tr><th style="width:28px"><input type="checkbox" id="vAll" title="Select all"></th><th>File</th><th>Moment</th><th>From scan</th><th class="num" style="width:80px">Size</th><th style="width:250px"></th></tr></thead><tbody id="vBody"></tbody></table>
+      <table id="vTable"><colgroup><col style="width:40px"><col style="width:31%"><col style="width:31%"><col><col style="width:78px"><col style="width:112px"></colgroup>
+        <thead><tr><th><input type="checkbox" id="vAll" title="Select all"></th><th>File</th><th>Moment</th><th>From scan</th><th class="num">Size</th><th></th></tr></thead><tbody id="vBody"></tbody></table>
       <div id="vEmpty" class="empty" style="display:none">Nothing rendered yet.</div>
     </div>
   </section>
@@ -785,8 +801,39 @@ function fill() {
   $("watch_ww").checked = !!S.watch_ww; $("watchWWRow").hidden = !S.has_ww;
   $("fast_render").checked = S.fast_render !== false;
   $("cpu_use").value = S.cpu_use || "balanced";
-  $("finders").innerHTML = Object.entries(FINDERS).map(([k, f]) => {
-    const c = S.finders[k] || {};
+  FS = {ca: JSON.parse(JSON.stringify(S.finders))};
+  Object.keys(MODE_TABS).forEach(m => { if (m !== "ca") FS[m] = JSON.parse(JSON.stringify((S.mode_finders || {})[m] || S.finders)); });
+  // "on" = picked for Kills on players, "don" = picked for Deaths from players (before 0.10 one list served both)
+  PLAYERS = (S.players || []).map(p => ({label: p.label, steamid: p.steamid, alts: [...(p.alts || [])], on: p.on !== false, don: p.don ?? (p.on !== false)}));
+  drawFinders();
+}
+document.addEventListener("click", ev => { if (!ev.target.closest(".psearch")) document.querySelectorAll(".pdrop").forEach(d => d.classList.remove("on")); });
+// ---- the Scan page's mode tabs: each game is scanned with its own mode's finders
+const MODE_TABS = {ca: "Clan Arena", duel: "Duel", ft: "Freeze Tag"};
+const CA_ONLY = new Set(["roundkills", "impressive", "clutch"]);
+const MODE_NOTE = {
+  ca: "Also used for every other mode (TDM, CTF, FFA, and demos whose mode isn't known).",
+  duel: "Duel games use these. Round finders (Kills per round, Impressive rounds, Last standing) are Clan Arena only; duel finders are coming.",
+  ft: "Freeze Tag games use these. Thaws never count as kills. Round finders are Clan Arena only for now; freeze tag finders are coming."};
+let FTAB = "ca", FS = {}, MODECOUNT = null;
+function readFinders() {          // the open tab's finder settings, from the page into FS
+  const fs = FS[FTAB];
+  document.querySelectorAll("#finders [data-f]").forEach(el => {
+    const f = el.dataset.f; fs[f] = fs[f] || {};
+    if (el.dataset.o) fs[f][el.dataset.o] = el.type === "checkbox" ? el.checked : Number(el.value); else fs[f].on = el.checked;
+  });
+}
+function drawModeTabs() {
+  $("modeTabs").innerHTML = Object.entries(MODE_TABS).map(([m, name]) =>
+    `<button data-mode="${m}" class="${m === FTAB ? "on" : ""}">${name}${MODECOUNT ? `<em>${MODECOUNT[m] || 0}</em>` : ""}</button>`).join("");
+  $("modeTabs").title = MODECOUNT ? "Demos of each mode in the chosen range" : "";
+  document.querySelectorAll("#modeTabs button").forEach(b => b.onclick = () => { readFinders(); FTAB = b.dataset.mode; drawFinders(); });
+  $("modeNote").textContent = MODE_NOTE[FTAB];
+}
+function drawFinders() {
+  drawModeTabs();
+  $("finders").innerHTML = Object.entries(FINDERS).filter(([k]) => FTAB === "ca" || !CA_ONLY.has(k)).map(([k, f]) => {
+    const c = FS[FTAB][k] || {};
     return `<div class="finder"><div class="info">
       <label class="top"><input type="checkbox" data-f="${k}" ${c.on ? "checked" : ""}><span class="name">${f.name}</span>
         ${f.slow ? `<span class="badge" title="${esc(f.slow)}">Slow</span>` : ""}</label>
@@ -798,8 +845,6 @@ function fill() {
         <span class="unit"><input type="number" data-f="${k}" data-o="${o}" value="${c[o] ?? ""}">${unit ? `<em>${unit}</em>` : ""}</span></label>`).join("")}</div>` : ""}
     </div>`;
   }).join("");
-  // "on" = picked for Kills on players, "don" = picked for Deaths from players (before 0.10 one list served both)
-  PLAYERS = (S.players || []).map(p => ({label: p.label, steamid: p.steamid, alts: [...(p.alts || [])], on: p.on !== false, don: p.don ?? (p.on !== false)}));
   const deaths = document.querySelector('#finders [data-f="deaths"]').closest(".finder");
   deaths.insertAdjacentHTML("afterend", Object.entries(ROLES).map(([r, R]) => `<div class="ppick" id="ppick-${r}" style="grid-column:${R.col}">
     <span class="lbl">${R.title}</span>
@@ -810,7 +855,6 @@ function fill() {
     s.oninput = () => { ROLE = r; drawDrop(); }; s.onfocus = () => { ROLE = r; dropSel = 0; loadPeople(); drawDrop(); };
     s.onkeydown = ev => { ROLE = r; pickKey(ev); };
   });
-  document.addEventListener("click", ev => { if (!ev.target.closest(".psearch")) document.querySelectorAll(".pdrop").forEach(d => d.classList.remove("on")); });
   showPick(); drawPChips(); drawPlayers();
 }
 const ROLES = {on: {finder: "kills", col: 1, title: "Kills on these players", verb: "killing"},
@@ -903,11 +947,9 @@ function form() {
   o.keep_demo_clips = $("keep_demo_clips").checked;
   o.watch_ww = $("watch_ww").checked; o.fast_render = $("fast_render").checked;
   o.cpu_use = $("cpu_use").value;
-  o.finders = {};
-  document.querySelectorAll("[data-f]").forEach(el => {
-    const f = el.dataset.f; o.finders[f] = o.finders[f] || {};
-    if (el.dataset.o) o.finders[f][el.dataset.o] = el.type === "checkbox" ? el.checked : Number(el.value); else o.finders[f].on = el.checked;
-  });
+  readFinders();
+  o.finders = FS.ca;
+  o.mode_finders = Object.fromEntries(Object.keys(MODE_TABS).filter(m => m !== "ca").map(m => [m, FS[m]]));
   o.players = readPlayers().filter(p => p.label && p.steamid);
   return o;
 }
@@ -970,6 +1012,7 @@ async function countDemos() {
   if (r.error) { $("demoCount").textContent = r.error; return; }
   const span = MODE === "pick" ? "picked" : !r.from && !r.to ? "all dates" : r.from === r.to ? fmtDay(r.from) : `${fmtDay(r.from) || "start"} – ${fmtDay(r.to) || "today"}`;
   $("demoCount").innerHTML = `<b>${r.demos}</b> demo${r.demos === 1 ? "" : "s"} · ${esc(span)}`;
+  MODECOUNT = r.modes || null; if (FS.ca) drawModeTabs();
 }
 async function loadDemos() {
   if (!DEMOS) { $("pickBody").innerHTML = '<tr><td colspan="5" class="dim">Reading the demo folder…</td></tr>'; DEMOS = (await api("/api/demos")).list || []; }
@@ -2290,7 +2333,9 @@ $("jobText").addEventListener("click", () => { if (lastJob && lastJob.running &&
 // ---------------------------------------------------------------- scans
 const ICON = {
   edit: '<svg viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"><path d="M11.5 2.5l2 2L6 12H4v-2z"/><path d="M10 4l2 2"/></svg>',
-  del: '<svg viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"><path d="M3 4.5h10M6.5 4.5V3h3v1.5M4.5 4.5l.6 8.5h5.8l.6-8.5"/></svg>'};
+  del: '<svg viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"><path d="M3 4.5h10M6.5 4.5V3h3v1.5M4.5 4.5l.6 8.5h5.8l.6-8.5"/></svg>',
+  video: '<svg viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"><rect x="1.8" y="3.5" width="9" height="9" rx="1.5"/><path d="M10.8 7l3.4-2v6l-3.4-2"/></svg>',
+  demo: '<svg viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"><path d="M4 1.8h5l3 3v9.4H4z"/><path d="M9 1.8v3h3"/><path d="M7 8.2l2.6 1.6L7 11.4z"/></svg>'};
 let SCANS = null;
 function dayLabel(d) {
   const t = new Date(), k = isoDay(t), y = new Date(t); y.setDate(t.getDate() - 1);
@@ -2348,11 +2393,11 @@ async function loadVideos() {
   const r = await api("/api/videos");
   $("vDir").textContent = r.dir;
   $("vEmpty").style.display = r.list.length ? "none" : "";
-  $("vBody").innerHTML = r.list.map(v => `<tr><td><input type="checkbox" class="vSel" data-f="${esc(v.name)}"></td><td>${esc(v.name)}</td>
-    <td>${v.title ? `${esc(v.title)} <span class="dim">· ${esc(v.map)} · ${esc(v.date)}</span>` : ""}</td>
-    <td class="dim">${esc(v.scan)}</td><td class="dim num">${v.mb} MB</td>
-    <td><a class="link" data-open="${esc(v.name)}">Show video</a>${v.demo ? ` · <a class="link" data-open="${esc(v.demo)}">Show demo clip</a>` : ""}
-    <button class="icon-btn del" title="Move to the Recycle Bin" data-delv="${esc(v.name)}">${ICON.del}</button></td></tr>`).join("");
+  $("vBody").innerHTML = r.list.map(v => { const mom = v.title ? `${v.title} · ${v.map} · ${v.date}` : "";
+    return `<tr><td><input type="checkbox" class="vSel" data-f="${esc(v.name)}"></td><td title="${esc(v.name)}">${esc(v.name)}</td>
+    <td title="${esc(mom)}">${v.title ? `${esc(v.title)} <span class="dim">· ${esc(v.map)} · ${esc(v.date)}</span>` : ""}</td>
+    <td class="dim" title="${esc(v.scan)}">${esc(v.scan)}</td><td class="dim num">${v.mb} MB</td>
+    <td class="acts"><button class="icon-btn" title="Show the video in its folder" data-open="${esc(v.name)}">${ICON.video}</button><button class="icon-btn ${v.demo ? "" : "off"}" ${v.demo ? `title="Show the demo clip in its folder" data-open="${esc(v.demo)}"` : `disabled aria-hidden="true" tabindex="-1"`}>${ICON.demo}</button><button class="icon-btn del" title="Move to the Recycle Bin" data-delv="${esc(v.name)}">${ICON.del}</button></td></tr>`; }).join("");
   document.querySelectorAll("#vBody [data-open]").forEach(a => a.onclick = () => api("/api/open", {file: a.dataset.open}));
   document.querySelectorAll("#vBody [data-delv]").forEach(b => b.onclick = () => deleteVideos([b.dataset.delv]));
   document.querySelectorAll("#vBody .vSel").forEach(c => c.onchange = vSelChanged);

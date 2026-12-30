@@ -8,7 +8,7 @@ HERE = os.path.dirname(os.path.abspath(__file__))
 sys.path.insert(0, HERE)
 import engine, render, demoindex, setup_tools, updates                 # noqa: E402
 
-VERSION = "0.10.16"
+VERSION = "0.10.17"
 FROZEN = getattr(sys, "frozen", False)                  # running as the packaged QL Highlights.exe
 RES = getattr(sys, "_MEIPASS", HERE)                    # read-only files that ship with the app (page, UDT.dll)
 CODE = os.environ.get("QLH_CODE") or RES                # the page comes from an installed code update when there is one
@@ -35,6 +35,11 @@ FINDER_NAMES = {"kills": "Kills on", "deaths": "Deaths from", "fragrun": "Frag r
                 "lgkills": "LG kills", "railkills": "Rail kills"}
 MIN_KEY = {"fragrun": "min", "roundkills": "min", "impressive": "min", "clutch": "min", "multirail": "min", "railstreak": "min", "lgkills": "min", "railkills": "min"}
 PORT = 8766
+# Game modes with their own finder settings (the Scan page's tabs). Clan Arena's are settings["finders"]; every mode not
+# listed here (TDM, CTF, FFA, demos of unknown mode) uses them too. Round finders read Clan Arena's rounds and scoreboard,
+# so they're Clan Arena only for now.
+MODES = {"ca": "Clan Arena", "duel": "Duel", "ft": "Freeze Tag"}
+CA_ONLY = ("roundkills", "impressive", "clutch")
 
 DEFAULTS = {
     "setup_done": False,        # the setup wizard opens until this is set
@@ -50,6 +55,7 @@ DEFAULTS = {
                 "midair": {"on": True, "distance": 300, "airms": 300}, "multirail": {"on": True, "min": 2},
                 "railstreak": {"on": False, "min": 5, "split": True},
                 "lgkills": {"on": False, "min": 50, "shots": 10}, "railkills": {"on": False, "min": 1}},
+    "mode_finders": {},         # "duel" / "ft" -> only what you changed from your Clan Arena finders
     "lead": 5, "tail": 5, "handle": 2,
     "output_dir": os.path.join(os.path.expanduser("~"), "Videos", "Wolfcam", "highlights"),
     "udt_dll": BUNDLED_UDT,
@@ -160,6 +166,8 @@ class State:
         self.settings = merged(DEFAULTS, saved)
         if saved and "setup_done" not in saved: self.settings["setup_done"] = True     # set up before the wizard existed
         if os.path.isfile(BUNDLED_UDT): self.settings["udt_dll"] = BUNDLED_UDT       # always the UDT this version was tested with
+        self.settings["mode_finders"] = {m: mode_diff(self.settings["finders"], v) for m, v in self.settings["mode_finders"].items()
+                                         if m in MODES and m != "ca" and isinstance(v, dict)}
         self.seen = time.time()          # last request from the page (the packaged app quits when nobody uses it)
         self.update = {"checked": 0, "info": None, "error": "", "installed": ""}
         self.moments = _read_json(MOMENTS, {"folder": "", "list": [], "scanned": 0})
@@ -264,16 +272,37 @@ class State:
         ticked = (lambda p: p.get("on", True)) if role == "kills" else (lambda p: p.get("don", p.get("on", True)))
         return [{"label": p["label"], "steamid": sid_} for p in self.settings["players"] if ticked(p) for sid_ in player_ids(p)]
 
-    def scan_players(self):
-        """players (+ death_players only when that finder is on, so kill-only scans keep their old cache key)."""
+    def finders_for(self, mode):
+        """A mode's finder settings: Clan Arena's are settings["finders"]; Duel's and Freeze Tag's are their own, with
+        the Clan Arena-only finders off."""
+        if mode == "ca": return self.settings["finders"]
+        # a mode never changed starts as a copy of your Clan Arena settings
+        own = merged(merged(DEFAULTS["finders"], self.settings["finders"]), self.settings.get("mode_finders", {}).get(mode, {}))
+        for k in CA_ONLY: own[k] = dict(own[k], on=False)
+        return own
+
+    def modes_of(self, files, stats=None):
+        """{file: mode} from the demo index's game type (read from the demo), else the file name's prefix."""
+        idx = self.dindex()["demos"]
+        if stats is None: stats = self.demo_stats()
+        out = {}
+        for f in files:
+            r = idx.get(stats[f][2]) if f in stats else None
+            out[f] = mode_of_type((r or {}).get("type") or os.path.basename(f).split("-", 1)[0])
+        return out
+
+    def scan_players(self, mode=None):
+        """players (+ death_players only when that finder is on, so kill-only scans keep their old cache key). With a
+        mode: that mode's Deaths from players; without: on in any mode (a saved scan's settings)."""
         out = {"players": self.active_players("kills")}
-        if self.settings["finders"].get("deaths", {}).get("on"): out["death_players"] = self.active_players("deaths")
+        modes = [mode] if mode else list(MODES)
+        if any(self.finders_for(m).get("deaths", {}).get("on") for m in modes): out["death_players"] = self.active_players("deaths")
         return out
 
     def only_with_players(self, files, cfg):
-        """When the only finders on are Kills on players / Deaths from players, a demo without any of those players
-        can't have a moment: skip it if the demo index says so. Demos not indexed yet are still scanned."""
-        on = {k for k, v in self.settings["finders"].items() if v.get("on")}
+        """When the only finders on (in cfg: one mode's) are Kills on players / Deaths from players, a demo without any
+        of those players can't have a moment: skip it if the demo index says so. Demos not indexed yet are still scanned."""
+        on = {k for k in FINDER_NAMES if isinstance(cfg.get(k), dict) and cfg[k].get("on")}
         if not on or not on <= {"kills", "deaths"}: return files
         want = {p["steamid"] for p in (cfg.get("players", []) if "kills" in on else []) + (cfg.get("death_players", []) if "deaths" in on else [])}
         if not want: return files
@@ -291,7 +320,8 @@ class State:
         pick = s.get("demo_mode") == "pick"
         dfrom, dto = ("", "") if pick else resolve_range(s)
         snap = {"demo_dir": s["demo_dir"], "date_from": dfrom, "date_to": dto, "skip_clips": s["skip_clips"],
-                "me": s["me"], **self.scan_players(), "finders": s["finders"]}
+                "me": s["me"], **self.scan_players(), "finders": s["finders"],
+                "mode_finders": {m: self.finders_for(m) for m in MODES if m != "ca"}}
         if pick: snap["picked"] = sorted(s.get("picked", []))
         elif s.get("range", "custom") != "custom": snap["range"] = s["range"]
         return snap
@@ -398,6 +428,7 @@ class State:
         if snap.get("picked"): s["picked"] = list(snap["picked"])
         s["range"] = "custom"      # the dates that scan actually used
         s["finders"] = merged(DEFAULTS["finders"], snap["finders"])
+        s["mode_finders"] = {m: mode_diff(s["finders"], v) for m, v in (snap.get("mode_finders") or {}).items() if m in MODES and m != "ca"}
         want = {p["steamid"]: p["label"] for p in snap["players"]}
         dwant = {p["steamid"]: p["label"] for p in snap.get("death_players", snap["players"])}
         for p in s["players"]:
@@ -540,7 +571,9 @@ class State:
         you have off): ev["found"] lists all it found (Scan this game shows them), and each round of the event log
         lists its own (a flick rail, a mid-air, an LG kill...)."""
         s = self.settings
-        found = engine._scan_part(s["udt_dll"], os.path.dirname(p), [os.path.basename(p)], self.hl_cfg()).get(os.path.basename(p)) or []
+        mode = self.modes_of([os.path.basename(p)])[os.path.basename(p)] if os.path.dirname(p) == s["demo_dir"] else \
+            mode_of_type(os.path.basename(p).split("-", 1)[0])
+        found = engine._scan_part(s["udt_dll"], os.path.dirname(p), [os.path.basename(p)], self.hl_cfg(mode)).get(os.path.basename(p)) or []
         if os.path.dirname(p) == s["demo_dir"]:          # the Matches tab's Highlights column keeps it too
             hl = self.hl_cache(); hl[self.demo_key(os.path.basename(p))] = found; self.save_hl()
         ev["found"] = []
@@ -553,15 +586,23 @@ class State:
             if r is not None: r.setdefault("found", []).append(x)
 
     # ---------------------------------------------------------------- highlights per game (Matches tab)
-    def hl_cfg(self):
-        """Every finder except Kills on / Deaths from players, with your thresholds: what Scan this game, the event
-        log's rounds and the Matches tab's Highlights column look for."""
+    def hl_cfg(self, mode="ca"):
+        """Every finder a game's mode has except Kills on / Deaths from players, with that mode's thresholds: what
+        Scan this game, the event log's rounds and the Matches tab's Highlights column look for."""
         s = self.settings
-        fs = {k: dict(v, on=k not in ("kills", "deaths")) for k, v in s["finders"].items()}
+        fs = {k: dict(v, on=k not in ("kills", "deaths") and (mode == "ca" or k not in CA_ONLY)) for k, v in self.finders_for(mode).items()}
         return dict(fs, me=s["me"], players=[], death_players=[])
 
+    def rail_kills_count(self, mode="ca"):
+        """Rail kills count as a highlight only once their minimum is 2+ (at 1 every rail kill would)."""
+        return (self.finders_for(mode).get("railkills") or {}).get("min", 1) >= 2
+
     def hl_path(self):
-        sig = hashlib.sha1(json.dumps([engine.ENGINE_VERSION, self.hl_cfg()], sort_keys=True).encode()).hexdigest()[:16]
+        # a mode counts only when its thresholds differ from Clan Arena's, so adding the tabs didn't redo every game
+        ca = self.hl_cfg()
+        ca_rest = {k: dict(v, on=False) if k in CA_ONLY else v for k, v in ca.items()}
+        other = [[m, self.hl_cfg(m)] for m in MODES if m != "ca" and self.hl_cfg(m) != ca_rest]
+        sig = hashlib.sha1(json.dumps([engine.ENGINE_VERSION, ca] + other, sort_keys=True).encode()).hexdigest()[:16]
         return os.path.join(CACHE, f"hl-{sig}.json")
 
     def hl_cache(self):
@@ -591,7 +632,7 @@ class State:
 
     def find_highlights(self, files=None, keep_text=False):
         """Looks for highlights in your games that don't have them yet (newest first), in worker processes."""
-        s = self.settings; folder = s["demo_dir"]; hl = self.hl_cache(); cfg = self.hl_cfg()
+        s = self.settings; folder = s["demo_dir"]; hl = self.hl_cache()
         idx = self.dindex()["demos"]
         stats = self.demo_stats()
         sizes = {f: v[0] for f, v in stats.items()}
@@ -604,15 +645,19 @@ class State:
         self.job.update(total=len(todo), done=0, text=f"Finding highlights in {len(todo)} games, newest first")
         self.log(f"Highlights: {len(todo)} games to look through")
         B, t0 = 60, time.time()
-        for i in range(0, len(todo), B):
-            if self.cancel: self.log("Finding highlights stopped; it continues where it left off next time."); break
-            chunk = todo[i:i + B]
-            for f, ms in engine.scan_batch(s["udt_dll"], folder, chunk, cfg, sizes=sizes).items():
-                hl[stats[f][2]] = ms
-            self.job["done"] += len(chunk)
-            rate = (time.time() - t0) / (i + len(chunk))
-            self.job["text"] = f"Finding highlights: {self.job['done']}/{len(todo)} games, about {rate * (len(todo) - i - len(chunk)) / 60:.0f} min left"
-            if (i // B) % 5 == 4: self.save_hl()
+        mode = self.modes_of(todo, stats)
+        for m in MODES:               # each game with its own mode's finders
+            mine, cfg = [f for f in todo if mode[f] == m], self.hl_cfg(m)
+            for i in range(0, len(mine), B):
+                if self.cancel: break
+                chunk = mine[i:i + B]
+                for f, ms in engine.scan_batch(s["udt_dll"], folder, chunk, cfg, sizes=sizes).items():
+                    hl[stats[f][2]] = ms
+                self.job["done"] += len(chunk)
+                rate = (time.time() - t0) / self.job["done"]
+                self.job["text"] = f"Finding highlights: {self.job['done']}/{len(todo)} games, about {rate * (len(todo) - self.job['done']) / 60:.0f} min left"
+                if (i // B) % 5 == 4: self.save_hl()
+        if self.cancel: self.log("Finding highlights stopped; it continues where it left off next time.")
         self.save_hl()
         if not self.cancel:
             n = sum(len(hl.get(self.demo_key(f)) or []) for f in todo)
@@ -653,14 +698,15 @@ class State:
         s = self.settings; folder = s["demo_dir"]
         files = [f for f in dict.fromkeys(files) if os.path.isfile(os.path.join(folder, f))]
         self.find_highlights(files, keep_text=True)
-        hl = self.hl_cache(); rk = (s["finders"].get("railkills") or {}).get("min", 1) >= 2
-        allm = [m for f in files for m in (hl.get(self.demo_key(f)) or []) if rk or m["finder"] != "railkills"]
+        hl = self.hl_cache(); mode = self.modes_of(files); rk = {m: self.rail_kills_count(m) for m in MODES}
+        allm = [m for f in files for m in (hl.get(self.demo_key(f)) or []) if rk[mode[f]] or m["finder"] != "railkills"]
         allm.sort(key=lambda m: (m["date"], m["demo"], m["t0"]), reverse=True)
         done = sum(1 for f in files if self.demo_key(f) in hl)
         self.moments = {"folder": folder, "list": allm, "scanned": done}
         if not self.cancel:
             snap = {"demo_dir": folder, "date_from": "", "date_to": "", "skip_clips": s["skip_clips"], "me": s["me"],
-                    "players": [], "death_players": [], "finders": self.hl_cfg_finders(), "picked": sorted(files)}
+                    "players": [], "death_players": [], "finders": self.hl_cfg_finders(), "picked": sorted(files),
+                    "mode_finders": {m: self.hl_cfg_finders(m) for m in MODES if m != "ca"}}
             dates = sorted(engine.demo_date(f) for f in files if engine.demo_date(f))
             span = f"{dates[0]} → {dates[-1]}" if dates and dates[0] != dates[-1] else (dates[0] if dates else "")
             name = f"All highlights · {len(files)} game{'s' if len(files) != 1 else ''}" + (f" · {span}" if span else "")
@@ -669,8 +715,8 @@ class State:
         self.job["text"] = f"Found {len(allm)} highlights in {done} games."
         self.log(self.job["text"])
 
-    def hl_cfg_finders(self):
-        return {k: v for k, v in self.hl_cfg().items() if k in FINDER_NAMES}
+    def hl_cfg_finders(self, mode="ca"):
+        return {k: v for k, v in self.hl_cfg(mode).items() if k in FINDER_NAMES}
 
     def demo_action(self, save, b):
         """Watch a whole demo or a part of it in WolfcamQL, or save a part as its own demo in demo-clips."""
@@ -726,7 +772,7 @@ class State:
             found = hl.get(dk)       # this game's highlights: [finder, weapon, title]; absent = not looked for
             if found is not None:
                 gs = (r.get("window") or [1])[0] - 1
-                rk = (self.settings["finders"].get("railkills") or {}).get("min", 1) >= 2   # at 1 every rail kill would count
+                rk = self.rail_kills_count(mode_of_type(r.get("type") or f.split("-", 1)[0]))
                 row["hl"] = [[m["finder"], m.get("weapon", ""), m["title"]] for m in found
                              if m.get("gs", 0) == gs and (rk or m["finder"] != "railkills")]
             row["ps"] = [pid.setdefault(pl["sid"], len(pid)) for pl in r.get("players") or [] if pl.get("sid") and pl["sid"] != self.settings["me"]]
@@ -804,38 +850,52 @@ class State:
         return out
 
     def scan(self):
+        """Scans the demos in range, each with its game mode's finders (Clan Arena, Duel, Freeze Tag): one cache per
+        mode's settings, so changing one mode's finders rescans only that mode's games."""
         s = self.settings; folder = s["demo_dir"]
-        # only ticked players; "on" is left out so the cache key is the same for the same set of players
-        cfg = dict(s["finders"], me=s["me"], **self.scan_players())
-        sig = hashlib.sha1(json.dumps([engine.ENGINE_VERSION, cfg], sort_keys=True).encode()).hexdigest()[:16]
         os.makedirs(CACHE, exist_ok=True)
-        cpath = os.path.join(CACHE, sig + ".json")
-        cache = _read_json(cpath, {})
-        files = self.demo_files()
-        files = self.only_with_players(files, cfg)
         stats = self.demo_stats()
         sizes = {f: v[0] for f, v in stats.items()}
         key = lambda f: f"{os.path.join(folder, f)}|{stats[f][0]}|{stats[f][1]}" if f in stats else (
             f"{os.path.join(folder, f)}|{os.path.getsize(os.path.join(folder, f))}|{int(os.path.getmtime(os.path.join(folder, f)))}")
-        todo = [f for f in files if key(f) not in cache]
+        in_range = self.demo_files()
+        mode = self.modes_of(in_range, stats)
+        groups, caches = [], {}   # (mode, cfg, cache path, cache, files); modes with the same settings share one cache
+        for m in MODES:
+            # only ticked players; "on" is left out so the cache key is the same for the same set of players
+            cfg = dict(self.finders_for(m), me=s["me"], **self.scan_players(m))
+            fs = self.only_with_players([f for f in in_range if mode[f] == m], cfg)
+            if not fs: continue
+            sig = hashlib.sha1(json.dumps([engine.ENGINE_VERSION, cfg], sort_keys=True).encode()).hexdigest()[:16]
+            cpath = os.path.join(CACHE, sig + ".json")
+            if cpath not in caches: caches[cpath] = _read_json(cpath, {})
+            groups.append((m, cfg, cpath, caches[cpath], fs))
+        files = [f for g in groups for f in g[4]]
+        todo = [(g, f) for g in groups for f in g[4] if key(f) not in g[3]]
         self.job.update(total=len(files), done=len(files) - len(todo),
                         text=f"Scanning {len(todo)} demos ({len(files) - len(todo)} already known)")
-        self.log(f"Scan: {len(files)} demos in range, {len(todo)} new")
-        slow = any(cfg[k]["on"] for k in ("railstreak", "lgkills", "railkills"))
-        B, t0 = (60 if slow else 25), time.time()   # bigger batches keep the worker processes busy
-        for i in range(0, len(todo), B):
-            if self.cancel: self.log("Scan stopped."); break
-            chunk = todo[i:i + B]
-            for f, ms in engine.scan_batch(s["udt_dll"], folder, chunk, cfg, sizes=sizes).items():
-                cache[key(f)] = ms
-            self.job["done"] += len(chunk)
-            rate = (time.time() - t0) / (i + len(chunk))
-            self.job["text"] = f"Scanning: {self.job['done']}/{len(files)} demos, about {rate * (len(todo) - i - len(chunk)) / 60:.0f} min left"
-            if (i // B) % 8 == 7: _write_json(cpath, cache)
-        _write_json(cpath, cache)
-        allm = [m for f in files if key(f) in cache for m in cache[key(f)]]
+        by_mode = ", ".join(f"{len(g[4])} {MODES[g[0]]}" for g in groups)
+        self.log(f"Scan: {len(files)} demos in range ({by_mode}), {len(todo)} new")
+        t0, done_new = time.time(), 0
+        for g in groups:
+            m, cfg, cpath, cache, fs = g
+            mine = [f for gg, f in todo if gg is g]
+            slow = any(cfg[k]["on"] for k in ("railstreak", "lgkills", "railkills"))
+            B = 60 if slow else 25            # bigger batches keep the worker processes busy
+            for i in range(0, len(mine), B):
+                if self.cancel: break
+                chunk = mine[i:i + B]
+                for f, ms in engine.scan_batch(s["udt_dll"], folder, chunk, cfg, sizes=sizes).items():
+                    cache[key(f)] = ms
+                self.job["done"] += len(chunk); done_new += len(chunk)
+                rate = (time.time() - t0) / done_new
+                self.job["text"] = f"Scanning: {self.job['done']}/{len(files)} demos, about {rate * (len(todo) - done_new) / 60:.0f} min left"
+                if (i // B) % 8 == 7: _write_json(cpath, cache)
+            _write_json(cpath, cache)
+        if self.cancel: self.log("Scan stopped.")
+        allm = [mm for g in groups for f in g[4] if key(f) in g[3] for mm in g[3][key(f)]]
         allm.sort(key=lambda m: (m["date"], m["demo"], m["t0"]), reverse=True)
-        scanned = len([f for f in files if key(f) in cache])
+        scanned = sum(1 for g in groups for f in g[4] if key(f) in g[3])
         self.moments = {"folder": folder, "list": allm, "scanned": scanned}
         if not self.cancel:   # a stopped scan is incomplete: show it, but keep it out of history
             self.moments.update(self.store_scan(self.snapshot(), allm, scanned))
@@ -1074,6 +1134,12 @@ def player_ids(p):
     return out
 
 
+def mode_of_type(t):
+    """The Scan page tab for a game type (from the demo index, else the file name's prefix)."""
+    t = (t or "").upper()
+    return "duel" if t in ("1V1", "DUEL") else "ft" if t in ("FT", "FREEZE", "FREEZETAG") else "ca"
+
+
 def auto_name(snap):
     """A readable name for a scan, e.g. "2026-11-23 → today · Kills on Alice, Bob · Frag runs 3+"."""
     rng = f"{snap['date_from'] or 'all'} → {snap['date_to'] or 'today'}" if snap["date_from"] or snap["date_to"] else "All demos"
@@ -1088,6 +1154,12 @@ def auto_name(snap):
         if k in ("kills", "deaths"): parts.append(f"{label} {who if k == 'kills' else dwho}")
         elif k in MIN_KEY: parts.append(f"{label} {f.get(MIN_KEY[k])}+")
         else: parts.append(label)
+    def label_of(k, f):
+        return f"{FINDER_NAMES[k]} {f.get(MIN_KEY[k])}+" if k in MIN_KEY else FINDER_NAMES[k] + (" players" if k in ("kills", "deaths") else "")
+    ca = {k: f for k, f in snap["finders"].items() if f.get("on") and k in FINDER_NAMES and k not in CA_ONLY}
+    for mode, fs in (snap.get("mode_finders") or {}).items():
+        own = {k: f for k, f in fs.items() if f.get("on") and k in FINDER_NAMES and k not in CA_ONLY}
+        if own != ca: parts.append(f"{MODES.get(mode, mode)}: " + (", ".join(label_of(k, f) for k, f in own.items()) or "nothing"))
     return " · ".join([rng] + (parts or ["no finders"]))
 
 
@@ -1107,6 +1179,34 @@ _SETTING_ENUM = {"range": set(RANGES), "demo_mode": {"range", "pick"}, "encoder"
 def _clean_str(v, maxlen=500):
     if not isinstance(v, str) or _BAD_CTRL.search(v): return None
     return v[:maxlen]
+
+
+def mode_diff(ca, fs):
+    """A mode's finder settings as only the options that differ from Clan Arena's (round finders left out)."""
+    out = {}
+    for k, v in fs.items():
+        if k in CA_ONLY or k not in DEFAULTS["finders"]: continue
+        d = {o: x for o, x in v.items() if (ca.get(k) or {}).get(o) != x}
+        if d: out[k] = d
+    return out
+
+
+def clean_finders(d):
+    """Finder settings from the page, kept to known finders and options of the right type and range."""
+    fs = {}
+    for fk, fv in d.items():
+        if fk not in DEFAULTS["finders"] or not isinstance(fv, dict): continue
+        fdef = DEFAULTS["finders"][fk]; clean_f = {}
+        for ok, ov in fv.items():
+            if ok not in fdef: continue
+            if isinstance(fdef[ok], bool) and isinstance(ov, bool): clean_f[ok] = ov
+            elif isinstance(fdef[ok], (int, float)) and not isinstance(ov, bool):
+                try:
+                    nv = float(ov) if isinstance(fdef[ok], float) else int(ov)
+                    if 0 <= nv <= 100000: clean_f[ok] = nv
+                except (TypeError, ValueError): pass
+        if clean_f: fs[fk] = clean_f
+    return fs
 
 
 def clean_settings(body, current):
@@ -1160,20 +1260,14 @@ def clean_settings(body, current):
             pl.append({"label": lbl, "steamid": sid, "alts": alts,
                        "on": bool(p.get("on", True)), "don": bool(p.get("don", p.get("on", True)))})
         out["players"] = pl
+    if "mode_finders" in body and isinstance(body["mode_finders"], dict):
+        mf = {m: clean_finders(v) for m, v in body["mode_finders"].items() if m in MODES and m != "ca" and isinstance(v, dict)}
+        ca = merged(merged(DEFAULTS["finders"], current.get("finders") or {}), clean_finders(body.get("finders") or {}))
+        # the page sends each tab whole: keep only what differs from Clan Arena, so Duel and Freeze Tag follow
+        # Clan Arena wherever you never changed them
+        out["mode_finders"] = dict(current.get("mode_finders") or {}, **{m: mode_diff(ca, v) for m, v in mf.items()})
     if "finders" in body and isinstance(body["finders"], dict):
-        fs = {}
-        for fk, fv in body["finders"].items():
-            if fk not in DEFAULTS["finders"] or not isinstance(fv, dict): continue
-            fdef = DEFAULTS["finders"][fk]; clean_f = {}
-            for ok, ov in fv.items():
-                if ok not in fdef: continue
-                if isinstance(fdef[ok], bool) and isinstance(ov, bool): clean_f[ok] = ov
-                elif isinstance(fdef[ok], (int, float)) and not isinstance(ov, bool):
-                    try:
-                        nv = float(ov) if isinstance(fdef[ok], float) else int(ov)
-                        if 0 <= nv <= 100000: clean_f[ok] = nv
-                    except (TypeError, ValueError): pass
-            if clean_f: fs[fk] = clean_f
+        fs = clean_finders(body["finders"])
         if fs: out["finders"] = fs
     if "video_presets" in body and isinstance(body["video_presets"], list):
         vps = []
@@ -1243,7 +1337,7 @@ def handler(st, key, port):
             if u.path == "/api/update": return self._send(200, st.update_info(parse_qs(u.query).get("force") == ["1"]))
             if u.path == "/api/state":
                 ww = bool(render.wolf_whisperer(st.settings.get("wolfcam_exe")))     # the Watch-in-Wolf-Whisperer option
-                return self._send(200, {"settings": dict(st.settings, has_ww=ww, has_fast=bool(render.fast_wolfcam(dict(st.settings, fast_render=True)))), "job": st.job_snapshot(), "fast": st.fast_status(), "rq": st.rq_snapshot(), "problems": st.check(),
+                return self._send(200, {"settings": dict(st.settings, mode_finders={m: st.finders_for(m) for m in MODES if m != "ca"}, has_ww=ww, has_fast=bool(render.fast_wolfcam(dict(st.settings, fast_render=True)))), "job": st.job_snapshot(), "fast": st.fast_status(), "rq": st.rq_snapshot(), "problems": st.check(),
                                         "counts": {"moments": len(st.moments["list"]), "scanned": st.moments.get("scanned", 0)}})
             if u.path == "/api/moments": return self._send(200, st.with_files())
             if u.path == "/api/scans": return self._send(200, {"list": st.scan_index(), "open": st.moments.get("scan", "")})
@@ -1273,7 +1367,9 @@ def handler(st, key, port):
             if u.path == "/api/count":
                 try:
                     dfrom, dto = resolve_range(st.settings)
-                    return self._send(200, {"demos": len(st.demo_files()), "from": dfrom, "to": dto})
+                    files = st.demo_files(); modes = st.modes_of(files)
+                    return self._send(200, {"demos": len(files), "from": dfrom, "to": dto,
+                                            "modes": {m: sum(1 for f in files if modes[f] == m) for m in MODES}})
                 except OSError as ex: return self._send(200, {"demos": 0, "error": str(ex)})
             self._send(404, {"error": "not found"})
 
@@ -1296,7 +1392,9 @@ def handler(st, key, port):
             if p == "/api/settings":
                 if st.job["running"]: return self._send(409, {"error": "Wait for the current job to finish."})
                 clean = clean_settings(body, st.settings)
-                st.settings = merged(DEFAULTS, merged(st.settings, clean)); st.save()
+                st.settings = merged(DEFAULTS, merged(st.settings, clean))
+                if "mode_finders" in clean: st.settings["mode_finders"] = clean["mode_finders"]   # replaced, so a change undone goes away
+                st.save()
                 return self._send(200, {"ok": True})
             if p == "/api/fast/install":     # Download / Try again (Settings, render window)
                 return self._send(200, {"ok": st.ensure_fast(force=True), "fast": st.fast_status()})

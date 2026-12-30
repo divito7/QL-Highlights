@@ -665,7 +665,9 @@ class Renderer:
             self.encoder_used = "x264"
             tail = ["-pix_fmt", "yuv420p"] + tail
             if discord:
-                # two-pass to a size: 95% of the cap (Discord may count binary MB), minus the audio
+                # two-pass to a size: 95% of the cap (Discord may count binary MB), minus the audio. Preset "fast":
+                # 17% quicker than "medium" for SSIM -0.001 (14 s clip, 20 MB: 15.7 s vs 18.8 s, 0.965 vs 0.966).
+                head = src + ["-c:v", "libx264", "-preset", "fast"]
                 pass_base = f"x264pass_{mid_ or 'clip'}_{os.getpid()}"
                 log = os.path.join(work, pass_base)
                 rate = ["-b:v", f"{v_kbps}k", "-maxrate", f"{int(v_kbps * 1.5)}k", "-bufsize", f"{v_kbps * 2}k", "-passlogfile", log]

@@ -1,5 +1,11 @@
 # Changelog
 
+## 0.10.17
+
+- **Scan page tabs by game mode: Clan Arena, Duel and Freeze Tag.** Each tab has its own finders and thresholds, and every demo is scanned with its own mode's settings, so one date range covering CA and duel games uses the right set for each. Clan Arena's settings also cover every other mode (TDM, CTF, FFA, unknown). Duel and Freeze Tag start as a copy of your Clan Arena settings, without the round finders (Kills per round, Impressive rounds, Last standing), which are Clan Arena only for now; mode-specific finders will be added to their tabs. Each tab shows how many demos of that mode are in range. Scan this game, Scan these games and the Matches tab's highlights use each game's own mode too. Saved scans remember every mode's settings, and a scan's name lists a mode's finders when they differ from Clan Arena's. Duel and Freeze Tag keep only the settings you change on their tabs; everything else follows Clan Arena, including later changes. Adding the tabs doesn't make the app look through your games again. Changing a tab's settings rescans only that mode's games on the next scan; on the Matches tab, changing any mode's thresholds marks games "not checked", as changing Clan Arena's always has.
+- **Discord clips encode faster.** x264's two passes use its "fast" preset instead of "medium": about 17% quicker (15.7 s instead of 18.8 s for a 14 s clip at 20 MB) with no visible difference (SSIM 0.965 vs 0.966).
+- **Tidier Videos table.** One line per video: long names, moments and scans are cut short with "…" (hover for the full text), the text is a little smaller, and Show video / Show demo clip are icon buttons beside Delete.
+
 ## 0.10.16
 
 - **Render progress on the Videos tab.** Starting a render opens a panel with every clip in the job: its steps (Cut, Render, Encode or Save, Done) as they happen, a live percentage while WolfcamQL-Fast renders, how long each clip took and which encoder made it, and why any clip failed. Above them, an overall bar with the time elapsed and an estimate of the time left. When it finishes it sums up the job, with **Retry failed** (same clips, same video settings) and a link to each video. Clicking the progress text at the top also opens it.
