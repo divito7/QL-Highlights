@@ -1,5 +1,9 @@
 # Changelog
 
+## 0.10.14
+
+- Fixed a startup crash in 0.10.13 (`UnboundLocalError: cannot access local variable 'http'`) caused by a local `import http.client` inside `main()` shadowing the top-level `http.server` import.
+
 ## 0.10.13
 
 - **Rail kill clips start at the first rail hit.** The finder counts every rail that hit the player during their life, which can be half a minute or more, but clips started 5 s before the kill, so they often showed only the last hit or two (31 of 38 rail kills in 150 recent games). Clips now start at the first of those hits, and titles say how long it took, for example "Rail kill · 3 hits in 11 s". Saved scans are redone once (engine version 5).

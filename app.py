@@ -1,14 +1,14 @@
 """QL Highlights: find highlight moments in Quake Live demos with UDT and render them to MP4 with WolfcamQL.
 Run:  python app.py      (or double-click "QL Highlights.cmd")
 The page is served only on 127.0.0.1 and every API call needs the random key in the page's address."""
-import hashlib, http.server, json, os, re, secrets, socket, subprocess, sys, threading, time, traceback, webbrowser
+import hashlib, http.client, http.server, json, os, re, secrets, socket, subprocess, sys, threading, time, traceback, webbrowser
 from urllib.parse import urlparse, parse_qs
 
 HERE = os.path.dirname(os.path.abspath(__file__))
 sys.path.insert(0, HERE)
 import engine, render, demoindex, setup_tools, updates                 # noqa: E402
 
-VERSION = "0.10.13"
+VERSION = "0.10.14"
 FROZEN = getattr(sys, "frozen", False)                  # running as the packaged QL Highlights.exe
 RES = getattr(sys, "_MEIPASS", HERE)                    # read-only files that ship with the app (page, UDT.dll)
 CODE = os.environ.get("QLH_CODE") or RES                # the page comes from an installed code update when there is one
@@ -1331,7 +1331,6 @@ def main():
     try:
         sess = _read_json(SESSION, None)
         if isinstance(sess, dict) and "port" in sess and "url" in sess:
-            import http.client
             conn = http.client.HTTPConnection("127.0.0.1", int(sess["port"]), timeout=1)
             try:
                 conn.request("GET", "/api/ping", headers={"Host": f"127.0.0.1:{int(sess['port'])}"})
