@@ -1,5 +1,11 @@
 # Changelog
 
+## 0.10.15
+
+- **New finder: Kills per round.** Rounds where you got at least a set number of kills (default 4, off by default), clipped from your first kill of the round to your last. Titles read like "5 kills in round 13 · 52 s", with the weapons and who you killed. It also shows as a Highlights badge on the Matches tab.
+- **Checkboxes stay centred when ticked.** Ticking one moved it about 2 px down in its row.
+- **Fixed: Render did nothing with a saved preset selected** (Discord clip, Movie / editing…). Pressing Render saved the preset choice and started the render at the same moment; both wrote the settings file, Windows refused one of the writes and the render never started. Settings and other files are now written one at a time, with a few retries if another program briefly holds a file, and the preset choice goes with the render request. A request the app fails to answer now shows a message instead of nothing.
+
 ## 0.10.14
 
 - Fixed a startup crash in 0.10.13 (`UnboundLocalError: cannot access local variable 'http'`) caused by a local `import http.client` inside `main()` shadowing the top-level `http.server` import.

@@ -42,11 +42,13 @@
   input[type=text].wide { flex: 1; min-width: 300px; }
   input[type=number] { width: 78px; }
   input[type=checkbox] { appearance: none; -webkit-appearance: none; width: 16px; height: 16px; margin: 0; flex-shrink: 0; cursor: pointer;
-    border: 1.5px solid #4a515e; border-radius: 4px; background: var(--bg); display: inline-grid; place-content: center; vertical-align: -3px;
+    border: 1.5px solid #4a515e; border-radius: 4px; background: var(--bg); display: inline-grid; place-content: center; vertical-align: middle;
     transition: background .12s, border-color .12s; }
   input[type=checkbox]:hover { border-color: #6b7280; }
   input[type=checkbox]:checked { background: var(--accent); border-color: var(--accent); }
-  input[type=checkbox]:checked::after { content: ""; width: 8px; height: 4px; border: 2px solid #1b1408; border-top: 0; border-right: 0; transform: translateY(-1px) rotate(-45deg); }
+  /* the tick is always there, transparent until checked: it only appearing when checked moved the box down */
+  input[type=checkbox]::after { content: ""; width: 8px; height: 4px; border: 2px solid transparent; border-top: 0; border-right: 0; transform: translateY(-1px) rotate(-45deg); }
+  input[type=checkbox]:checked::after { border-color: #1b1408; border-top: 0; border-right: 0; }
   input[type=checkbox]:focus-visible, input:focus, select:focus { outline: none; border-color: var(--accent); }
   label:has(> input[type=checkbox]) { display: inline-flex; align-items: center; gap: 8px; cursor: pointer; }
   button.btn { background: var(--panel2); border: 1px solid var(--line); color: var(--text); padding: 7px 14px; border-radius: 7px; cursor: pointer; font: inherit; }
@@ -92,7 +94,7 @@
   .chips { display: flex; gap: 6px; flex-wrap: wrap; }
   .chips button { background: var(--panel2); border: 1px solid var(--line); color: var(--dim); border-radius: 14px; padding: 4px 11px; cursor: pointer; font: inherit; font-size: 12.5px; }
   .chips button.on { color: #1b1408; background: var(--accent); border-color: var(--accent); }
-  .k-custom { color: #7dd3c0; } .k-kills { color: var(--accent2); } .k-deaths { color: var(--bad); } .k-fragrun { color: #c69cf0; } .k-impressive { color: var(--info); } .k-clutch { color: #f0b35c; }
+  .k-custom { color: #7dd3c0; } .k-kills { color: var(--accent2); } .k-deaths { color: var(--bad); } .k-fragrun { color: #c69cf0; } .k-impressive { color: var(--info); } .k-clutch { color: #f0b35c; } .k-roundkills { color: #ef8f7a; }
   .k-flick, .k-midair, .k-multirail, .k-railstreak, .k-railkills { color: var(--ok); } .k-lgkills { color: var(--info); }
   .dim { color: var(--dim); } .ok { color: var(--ok); } .bad { color: var(--bad); }
   .sticky { position: sticky; bottom: 0; background: var(--panel); border-top: 1px solid var(--line); padding: 12px 0 0; margin-top: 10px; display: flex; gap: 12px; align-items: center; }
@@ -685,6 +687,7 @@ const FINDERS = {
   kills:      {name: "Kills on players", desc: "Every time you killed one of the players you pick below.", opts: []},
   deaths:     {name: "Deaths from players", desc: "Every time one of the players you pick below killed you.", opts: []},
   fragrun:    {name: "Frag runs", desc: "Several of your kills in quick succession.", opts: [["min", "Min kills", ""], ["gap", "Max gap", "s"]]},
+  roundkills: {name: "Kills per round", desc: "Rounds where you got at least this many kills, from your first kill of the round to your last.", opts: [["min", "Min kills", ""]]},
   impressive: {name: "Impressive rounds", desc: "Clan Arena rounds with many Impressives, from the scoreboard.", opts: [["min", "Min Impressives", ""]]},
   clutch:     {name: "Last standing", desc: "Clan Arena rounds you won as your team's last player alive.", opts: [["min", "Min enemies", ""]]},
   midair:     {name: "Mid-airs", desc: "Rocket or BFG kills on airborne players (direct hits).", opts: [["distance", "Min distance", "units"], ["airms", "Min air time", "ms"]]},
@@ -699,7 +702,8 @@ let S = null, M = [], sortKey = "date", sortDir = -1, kindFilter = new Set(), se
 
 const $ = id => document.getElementById(id);
 const api = (path, body) => fetch(path, {method: body ? "POST" : "GET", headers: {"X-Key": KEY, "Content-Type": "application/json"},
-                                         body: body ? JSON.stringify(body) : undefined}).then(r => r.json());
+                                         body: body ? JSON.stringify(body) : undefined})
+  .then(r => r.json()).catch(() => ({error: "The app didn't answer that request. Details are in app.log in %LOCALAPPDATA%\\QL Highlights."}));
 const esc = s => String(s ?? "").replace(/[&<>"']/g, c => ({"&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;"}[c]));
 const safeGhUrl = u => /^https:\/\/github\.com\/[A-Za-z0-9._-]+\/[A-Za-z0-9._-]+(\/|$)/.test(String(u || "")) ? String(u) : "";
 
@@ -984,7 +988,7 @@ function drawMtPills() {
 $("mtHLMin").oninput = () => { mtPage = 1; mtFilter(); };
 // ---- highlights per game: what the Highlights chips, Weapon and At least filters count
 const mtHLK = new Set();
-const HL1 = {fragrun: "Frag run", impressive: "Impressive round", clutch: "Last standing", midair: "Mid-air", multirail: "Multi-kill rail",
+const HL1 = {fragrun: "Frag run", roundkills: "Kills in a round", impressive: "Impressive round", clutch: "Last standing", midair: "Mid-air", multirail: "Multi-kill rail",
   flick: "Flick rail", railstreak: "Rail streak", lgkills: "LG kill", railkills: "Rail kill"};       // one of each, for badges
 const hlName = f => (FINDERS[f] || {name: f}).name;
 const hlKeep = h => showHL({f: h[0]});                       // Rail kills only once their minimum is 2+
@@ -1491,7 +1495,7 @@ function roundHL(r) {           // highlight badges; each one opens that part in
   const out = [];
   if (r.burst) out.push(w(r.burst.t0, r.burst.t1, "burst", `${r.burst.n}K in ${((r.burst.t1 - r.burst.t0) / 1000).toFixed(1)} s`, "Your best burst: watch it"));
   if (r.last) out.push(w(r.last.t, r.end || r.te, "last", `Last standing 1v${r.last.n}${r.last.timed ? " on time" : ""}`, r.last.timed ? "You were your team's last player alive and won when the round timer ran out: watch from there" : "You were your team's last player alive and won: watch from there"));
-  (r.found || []).filter(m => showHL(m) && !["clutch", "fragrun"].includes(m.f)).forEach(m => out.push(w(m.t0, m.t1, "find", m.title, "Found by the finder: watch it")));
+  (r.found || []).filter(m => showHL(m) && !["clutch", "fragrun", "roundkills"].includes(m.f)).forEach(m => out.push(w(m.t0, m.t1, "find", m.title, "Found by the finder: watch it")));
   if (r.imp) out.push(`<span class="hl" title="Impressives this round">${r.imp} imp</span>`);
   return out.join("");
 }
@@ -1508,7 +1512,7 @@ function roundLine(r) {         // the round as a line: your hits (ticks), kills
 function roundsMine(e) {
   if (e.rounds[0] && e.rounds[0].res === undefined) return `<div class="dim" style="padding:14px">Couldn't read your round results from this demo${e.rounds[0].cardErr ? ": " + esc(e.rounds[0].cardErr) : "."}</div>`;
   const dm = r => r.dmg != null ? r.dmg : r.dmgj ? r.dmgj.dmg / (r.dmgj.r.split("–").reduce((a, b) => b - a + 1)) : -1;
-  const hlN = r => (r.burst ? r.burst.n : 0) + (r.last ? 3 + r.last.n : 0) + (r.found || []).filter(m => showHL(m) && !["clutch", "fragrun"].includes(m.f)).length * 2 + (r.imp || 0);
+  const hlN = r => (r.burst ? r.burst.n : 0) + (r.last ? 3 + r.last.n : 0) + (r.found || []).filter(m => showHL(m) && !["clutch", "fragrun", "roundkills"].includes(m.f)).length * 2 + (r.imp || 0);
   const marked = r => EVK && (r.found || []).some(m => m.f === EVK) ? 1e12 : 0;     // the clicked badge's rounds on top
   const key = {n: r => -r.n, dmg: dm, k: r => r.kt.length * 1000 + dm(r), hl: r => marked(r) + hlN(r) * 10000 + dm(r)}[evSort] || (r => -r.n);
   const list = [...e.rounds].sort((a, b) => key(b) - key(a));
@@ -1917,11 +1921,11 @@ function metrics(m) {
   if (lg) { x.shots = +lg[2]; x.acc = x.shots ? Math.round(100 * +lg[1] / x.shots) : 0; }
   const rl = /(\d+) rails? on them · (\d+) shots?/.exec(st);
   if (rl) { x.rails = +rl[1]; x.rshots = +rl[2]; }
-  if (["fragrun", "impressive", "railstreak", "clutch"].includes(m.finder)) x.count = m.score;
+  if (["fragrun", "roundkills", "impressive", "railstreak", "clutch"].includes(m.finder)) x.count = m.score;
   if (m.finder === "multirail") x.count = m.kills || +((/(\d+) kills/.exec(m.detail || "") || [])[1] || 0);
   return x;
 }
-const COUNT_LABEL = {fragrun: "Kills in run", impressive: "Impressives", clutch: "Enemies left", railstreak: "Rails in a row", multirail: "Kills per rail"};
+const COUNT_LABEL = {fragrun: "Kills in run", roundkills: "Kills in round", impressive: "Impressives", clutch: "Enemies left", railstreak: "Rails in a row", multirail: "Kills per rail"};
 const num = id => $(id).value === "" ? null : Number($(id).value);
 function drawFilters() {
   const opt = (id, vals, all) => { const cur = $(id).value;
@@ -2082,10 +2086,10 @@ function drawRender() {
     const allV = Object.assign({}, ...VKEYS.map(k => ({[k]: a[k]})), {preset: custom ? "Custom" : a.preset});
     const video = {}; RW.ids.forEach(id => { const p = RW.per[id] && presetOf(RW.per[id]);
       video[id] = p ? Object.assign({}, ...VKEYS.map(k => ({[k]: p[k]})), {preset: p.name}) : allV; });
-    if (!custom) { api("/api/settings", {last_preset: a.preset}); S.last_preset = a.preset; }
+    if (!custom) S.last_preset = a.preset;
     $("rendModal").classList.remove("on");
     S.render_front = RW.front; S.encoder = RW.enc;
-    const r = await api("/api/render", {ids: RW.ids, video, front: RW.front, encoder: RW.enc});
+    const r = await api("/api/render", Object.assign({ids: RW.ids, video, front: RW.front, encoder: RW.enc}, custom ? {} : {last_preset: a.preset}));
     if (r.error) alert(r.error); else if (!r.ok) alert("Something is already running."); };
 }
 

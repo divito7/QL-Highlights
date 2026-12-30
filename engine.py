@@ -20,7 +20,7 @@ import impressives as _imp                                           # noqa: E40
 CS_PLAYERS, CS_ROUND = 529, 661
 DEMO_EXT = (".dm_91", ".dm_90", ".dm_73")
 ENGINE_VERSION = 5   # 2: weapon + opponents on every moment; 3: whole opponent names (0.10.8), Last standing; 4: Last standing roster fix; 5: rail kills start at the first hit
-FINDERS = ("kills", "deaths", "fragrun", "impressive", "clutch", "flick", "midair", "multirail", "railstreak", "lgkills", "railkills")
+FINDERS = ("kills", "deaths", "fragrun", "roundkills", "impressive", "clutch", "flick", "midair", "multirail", "railstreak", "lgkills", "railkills")
 WEAPON_FINDERS = ("lgkills", "railkills")   # need weaponstats (snapshot entities, ~4 s per demo)
 
 class MultiRailArg(C.Structure):
@@ -404,6 +404,17 @@ def find(demo, rec, pats, cfg, tl=None):
                     add("fragrun", run[0][0], run[0][1], run[-1][1], f"{len(run)} kills in {(run[-1][1] - run[0][1]) / 1000:.1f} s",
                         f"fragrun{len(run)}", "", run[0][3], len(run))
                 run = [k] if k else []
+        if cfg.get("roundkills", {}).get("on"):    # rounds (Clan Arena and other round modes) with N+ of your kills
+            rounds = {}
+            for gs, t, a, v, mod, rnd, an, vn, *_ in tl:
+                if a == me and rnd: rounds.setdefault((gs, rnd), []).append((t, v, vn, mod))
+            for (gs, rnd), ks in sorted(rounds.items()):
+                if len(ks) >= cfg["roundkills"]["min"]:
+                    span = (ks[-1][0] - ks[0][0]) / 1000
+                    guns = [weapon_name(k[3]) for k in ks]
+                    add("roundkills", gs, ks[0][0], ks[-1][0], f"{len(ks)} kills in round {rnd}" + (f" · {span:.0f} s" if span >= 1 else ""),
+                        f"roundkills{len(ks)}", _counted(guns), rnd, len(ks), guns[0] if len(set(guns)) == 1 else "",
+                        _counted(player_name(k[1], k[2], players) for k in ks))
         if cfg["impressive"]["on"]:
             _imp.STEAMID = me
             for r in _imp.analyse(rec):

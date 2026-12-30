@@ -8,7 +8,7 @@ HERE = os.path.dirname(os.path.abspath(__file__))
 sys.path.insert(0, HERE)
 import engine, render, demoindex, setup_tools, updates                 # noqa: E402
 
-VERSION = "0.10.14"
+VERSION = "0.10.15"
 FROZEN = getattr(sys, "frozen", False)                  # running as the packaged QL Highlights.exe
 RES = getattr(sys, "_MEIPASS", HERE)                    # read-only files that ship with the app (page, UDT.dll)
 CODE = os.environ.get("QLH_CODE") or RES                # the page comes from an installed code update when there is one
@@ -30,10 +30,10 @@ THUMBS = os.path.join(DATA, "cache", "thumbs")
 render.WORK = os.path.join(DATA, "work")
 SCAN_ID = re.compile(r"^\d{8}-\d{6}$")
 VIDEO_ID = re.compile(r"-([0-9a-f]{6})(?:-\d+)?\.mp4$")   # moment id at the end of video names (0.5+)
-FINDER_NAMES = {"kills": "Kills on", "deaths": "Deaths from", "fragrun": "Frag runs", "impressive": "Impressives", "clutch": "Last standing",
+FINDER_NAMES = {"kills": "Kills on", "deaths": "Deaths from", "fragrun": "Frag runs", "roundkills": "Kills per round", "impressive": "Impressives", "clutch": "Last standing",
                 "midair": "Mid-airs", "multirail": "Multi-rails", "flick": "Flicks", "railstreak": "Rail streaks",
                 "lgkills": "LG kills", "railkills": "Rail kills"}
-MIN_KEY = {"fragrun": "min", "impressive": "min", "clutch": "min", "multirail": "min", "railstreak": "min", "lgkills": "min", "railkills": "min"}
+MIN_KEY = {"fragrun": "min", "roundkills": "min", "impressive": "min", "clutch": "min", "multirail": "min", "railstreak": "min", "lgkills": "min", "railkills": "min"}
 PORT = 8766
 
 DEFAULTS = {
@@ -45,7 +45,7 @@ DEFAULTS = {
     "picked": [],
     "me": "",
     "players": [],
-    "finders": {"kills": {"on": True}, "deaths": {"on": False}, "fragrun": {"on": True, "min": 3, "gap": 3},
+    "finders": {"kills": {"on": True}, "deaths": {"on": False}, "fragrun": {"on": True, "min": 3, "gap": 3}, "roundkills": {"on": False, "min": 4},
                 "impressive": {"on": True, "min": 4}, "clutch": {"on": False, "min": 1}, "flick": {"on": False, "speed": 800, "angle": 40},
                 "midair": {"on": True, "distance": 300, "airms": 300}, "multirail": {"on": True, "min": 2},
                 "railstreak": {"on": False, "min": 5, "split": True},
@@ -114,12 +114,24 @@ def merged(base, over):
     return out
 
 
+_write_lock = threading.Lock()
+
+
 def _write_json(path, data, **kw):
-    """Writes JSON atomically (temp file + os.replace) so a crash never leaves a half-written file."""
-    tmp = f"{path}.{os.getpid()}.{threading.get_ident()}.tmp"
-    with open(tmp, "w", encoding="utf-8") as fh:
-        json.dump(data, fh, **kw)
-    os.replace(tmp, path)
+    """Writes JSON atomically (temp file + os.replace) so a crash never leaves a half-written file. One write at a
+    time: two requests saving settings.json at once made Windows refuse the second replace ("Access is denied"),
+    and that request failed. A file briefly held by another program (antivirus, backup) gets a few retries."""
+    with _write_lock:
+        tmp = f"{path}.{os.getpid()}.{threading.get_ident()}.tmp"
+        with open(tmp, "w", encoding="utf-8") as fh:
+            json.dump(data, fh, **kw)
+        for i in range(40):
+            try:
+                os.replace(tmp, path); return
+            except PermissionError:
+                if i == 39:
+                    os.remove(tmp); raise
+                time.sleep(0.05)
 
 
 def _read_json(path, default):
@@ -1233,6 +1245,7 @@ def handler(st, key, port):
                 video = {i: clean_video(v) for i, v in (body.get("video") or {}).items() if i in ids and isinstance(v, dict)}
                 if isinstance(body.get("front"), bool): st.settings["render_front"] = body["front"]
                 if body.get("encoder") in ("auto", "gpu", "cpu"): st.settings["encoder"] = body["encoder"]
+                if isinstance(body.get("last_preset"), str): st.settings["last_preset"] = body["last_preset"][:60]
                 st.save()
                 return self._send(200, {"ok": st.start("render", st.render, ids, video)})
             if p == "/api/gpu":
