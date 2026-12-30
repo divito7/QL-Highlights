@@ -1,5 +1,15 @@
 # Changelog
 
+## 0.10.18
+
+- **Fixed: renders with the Cinematic look hung with WolfcamQL-Fast** and sat at 0% until the time limit. WolfcamQL takes only 31 "+" commands (and 1024 characters) from its command line and silently drops the rest; Cinematic's extra settings pushed `+demo` past the limit, so the demo never loaded. Render settings now go into the render folder's own autoexec.cfg (your autoexec.cfg lines are kept at its top; your own file is never changed), leaving 5 commands on the command line, for stock WolfcamQL too.
+- **A WolfcamQL-Fast that writes nothing for a minute is now stopped** and the clip rendered with your WolfcamQL instead, rather than waiting for the full time limit (about 3½ minutes for a 14 s clip).
+- **Watch videos in the app.** The play button on a Videos row opens a player under it, with how the video was made: settings, encoder, clip length, size and when it was rendered. The folder button shows the file in Explorer as before.
+- **Re-render from the player.** Re-render… opens the render window with that clip and its own settings, to change the preset, resolution, look or quality without going back to the Moments tab. The new video is saved beside the old one. Videos rendered before this version can be re-rendered when their moment is still in a saved scan (11 of 18 here).
+- **Settings column on the Videos tab**, e.g. "Discord clip · 1080p 20 MB", so two renders of the same moment can be told apart.
+- **Every video keeps its own record**, so rendering a moment again no longer wipes the older video's details (why some rows showed no moment).
+- **The render log shows how long each step took**, e.g. "(0:48: cut 3 s · render 21 s · encode 22 s)".
+
 ## 0.10.17
 
 - **Scan page tabs by game mode: Clan Arena, Duel and Freeze Tag.** Each tab has its own finders and thresholds, and every demo is scanned with its own mode's settings, so one date range covering CA and duel games uses the right set for each. Clan Arena's settings also cover every other mode (TDM, CTF, FFA, unknown). Duel and Freeze Tag start as a copy of your Clan Arena settings, without the round finders (Kills per round, Impressive rounds, Last standing), which are Clan Arena only for now; mode-specific finders will be added to their tabs. Each tab shows how many demos of that mode are in range. Scan this game, Scan these games and the Matches tab's highlights use each game's own mode too. Saved scans remember every mode's settings, and a scan's name lists a mode's finders when they differ from Clan Arena's. Duel and Freeze Tag keep only the settings you change on their tabs; everything else follows Clan Arena, including later changes. Adding the tabs doesn't make the app look through your games again. Changing a tab's settings rescans only that mode's games on the next scan; on the Matches tab, changing any mode's thresholds marks games "not checked", as changing Clan Arena's always has.

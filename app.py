@@ -8,7 +8,7 @@ HERE = os.path.dirname(os.path.abspath(__file__))
 sys.path.insert(0, HERE)
 import engine, render, demoindex, setup_tools, updates                 # noqa: E402
 
-VERSION = "0.10.17"
+VERSION = "0.10.18"
 FROZEN = getattr(sys, "frozen", False)                  # running as the packaged QL Highlights.exe
 RES = getattr(sys, "_MEIPASS", HERE)                    # read-only files that ship with the app (page, UDT.dll)
 CODE = os.environ.get("QLH_CODE") or RES                # the page comes from an installed code update when there is one
@@ -25,6 +25,7 @@ SESSION = os.path.join(DATA, ".session")
 MOMENTS = os.path.join(DATA, "moments.json")
 SCANS = os.path.join(DATA, "scans")            # one JSON per saved scan: its settings and its moments
 RENDERS = os.path.join(DATA, "renders.json")   # moment id -> rendered file, shared by every scan
+VIDEOS = os.path.join(DATA, "videos.json")     # video file -> how it was made (moment, settings, encoder, times)
 DINDEX = os.path.join(DATA, "demoindex.json")   # per-demo match stats for the Matches tab
 THUMBS = os.path.join(DATA, "cache", "thumbs")
 render.WORK = os.path.join(DATA, "work")
@@ -98,6 +99,10 @@ def resolve_range(s, today=None):
 
 
 VIDEO_KEYS = ("look", "render_res", "quality", "blur", "discord_mb", "fps")
+
+
+def mmss_s(s):
+    s = max(0, round(s)); return f"{s // 60}:{s % 60:02d}"
 
 
 def clean_video(v):
@@ -200,6 +205,11 @@ class State:
         self.fast_lock = threading.Lock()
         self.render_lock = threading.Lock()      # held through a render: WolfcamQL-Fast isn't replaced under it
         self.rq = {"clips": [], "moments": [], "running": False, "t0": 0, "t1": 0, "stopped": False, "video": {}}   # the render queue
+        # one record per video file (renders.json keeps only each moment's latest video); started from renders.json
+        self.vids = _read_json(VIDEOS, None)
+        if not isinstance(self.vids, dict):
+            self.vids = {r["file"]: dict(r, mid=k) for k, r in self.renders.items() if r.get("file")}
+            self.save_videos()
         self.ensure_fast()
 
     def fast_status(self):
@@ -242,6 +252,10 @@ class State:
 
     def save_moments(self):
         _write_json(MOMENTS, self.moments)
+
+    def save_videos(self):
+        with self.renders_lock:
+            _write_json(VIDEOS, self.vids, indent=0)
 
     def save_renders(self):
         with self.renders_lock:
@@ -903,11 +917,22 @@ class State:
         self.job["text"] = f"Found {len(allm)} moments in {self.moments['scanned']} demos."
         self.log(self.job["text"])
 
-    def render(self, ids, video=None, moments=None):
+    def render(self, ids, video=None, moments=None, folder=None):
         with self.render_lock:
-            self._render(ids, video, moments)
+            self._render(ids, video, moments, folder)
 
-    def _render(self, ids, video=None, moments=None):
+    def rerender_moments(self, files):
+        """The moments behind these videos, from their records, for Re-render on the Videos tab: (moments, folder)."""
+        with self.renders_lock:
+            recs = [self.vids.get(f) or {} for f in files]
+        ms = [dict(r["moment"]) for r in recs if isinstance(r.get("moment"), dict)]
+        folders = {r.get("folder") for r in recs if isinstance(r.get("moment"), dict)}
+        if not ms: return [], None
+        if len(folders) != 1: raise RuntimeError("Those videos come from different demo folders; re-render them one folder at a time.")
+        return list({m["id"]: m for m in ms}.values()), folders.pop()
+
+    def _render(self, ids, video=None, moments=None, folder=None):
+        folder = folder or self.moments["folder"]
         want = [m for m in (moments if moments is not None else self.moments["list"]) if m["id"] in set(ids)]
         want.sort(key=lambda m: (m["date"], m["demo"], m["t0"]))
         self.job.update(total=len(want), done=0, status={m["id"]: "waiting" for m in want},
@@ -921,7 +946,8 @@ class State:
                        "clips": [{"id": m["id"], "title": m["title"], "map": m["map"], "date": m["date"], "who": m.get("who", ""),
                                   "len": clip_len(m), "state": "waiting", "pct": None, "started": 0, "step_at": 0, "ended": 0,
                                   "encoder": "", "file": "", "msg": "",
-                                  "preset": (video or {}).get(m["id"], {}).get("preset", "")} for m in want]}
+                                  "preset": (video or {}).get(m["id"], {}).get("preset", ""), "steps": {}} for m in want],
+                       "folder": folder}
         rq_by = {c["id"]: c for c in self.rq["clips"]}
         cur = {"id": None}
         def on_pct(p):                       # WolfcamQL-Fast's progress through the clip (its audio so far); None: none
@@ -934,7 +960,10 @@ class State:
                 self.job["status"][mid_] = state
                 c = rq_by[mid_]; cur["id"] = mid_
                 if not c["started"]: c["started"] = now
-                if state != c["state"]: c["step_at"], c["pct"] = now, None
+                if state != c["state"]:
+                    if c["state"] not in ("waiting",) and c["step_at"]:     # how long each step took (the render log shows it)
+                        c["steps"][c["state"]] = round(c["steps"].get(c["state"], 0) + now - c["step_at"], 1)
+                    c["step_at"], c["pct"] = now, None
                 if state == "saving": c["save_only"] = True        # WolfcamQL-Fast's video kept as it is: no encode
                 if state.startswith("failed"): c["fail_at"] = c["state"]       # the step it failed in
                 c["state"] = "failed" if state.startswith("failed") else state
@@ -950,16 +979,22 @@ class State:
                                           "encoder": getattr(r, "encoder_used", ""),
                                           "date": m["date"], "scan": self.moments.get("name", ""),
                                           "demo": f"demo-clips/{demo}" if os.path.isfile(os.path.join(self.settings["output_dir"], "demo-clips", demo)) else ""}
-                self.save_renders()
+                    v = (video or {}).get(mid_) or {}          # the clip's settings; any not given came from Settings
+                    self.vids[file] = dict(self.renders[mid_], mid=mid_, folder=folder, len=rq_by[mid_]["len"],
+                                           v={k: v.get(k, self.settings.get(k)) for k in VIDEO_KEYS}, moment={k: x for k, x in m.items() if k != "file"},
+                                           took=round(time.time() - rq_by[mid_]["started"]) if rq_by[mid_]["started"] else None)
+                self.save_renders(); self.save_videos()
             if state == "done" or state.startswith("failed"):
                 with self.job_lock:
                     self.job["done"] = i + 1
-                self.log(f"{i + 1}/{len(want)} {state} {file}")
+                c = rq_by[mid_]; names = {"cutting": "cut", "recording": "render", "encoding": "encode", "saving": "save"}
+                took = " · ".join(f"{names[k]} {v:.0f} s" for k, v in c["steps"].items() if k in names)
+                self.log(f"{i + 1}/{len(want)} {state} {file}" + (f" ({mmss_s(c['ended'] - c['started'])}: {took})" if took and c["ended"] else ""))
             with self.job_lock:
                 left = (time.time() - t0) / max(1, self.job["done"]) * (len(want) - self.job["done"]) if self.job["done"] else 0
                 self.job["text"] = f"Clip {i + 1} of {len(want)}: {state}" + (f" · about {left / 60:.0f} min left" if left else "")
         try:
-            n = r.run(want, self.moments["folder"], progress, lambda: self.cancel, video or {})
+            n = r.run(want, folder, progress, lambda: self.cancel, video or {})
         finally:
             with self.job_lock:
                 self.rq.update(running=False, t1=time.time(), stopped=bool(self.cancel))
@@ -1007,19 +1042,53 @@ class State:
         threading.Thread(target=run, daemon=True).start()
         return True
 
+    def fill_video_moments(self):
+        """Videos made before 0.10.18 have no moment saved (Re-render needs it): found by their moment id in saved
+        scans and the open scan; looked for once per app start."""
+        if getattr(self, "_filled", False): return
+        self._filled = True
+        d = self.settings["output_dir"]
+        if not os.path.isdir(d): return
+        files = set(os.listdir(d))
+        with self.renders_lock:
+            for f, r in self.renders.items():          # videos only renders.json knows (matched older names)
+                if r.get("file") in files and r["file"] not in self.vids: self.vids[r["file"]] = dict(r, mid=f)
+            need = {r["mid"]: f for f, r in self.vids.items() if f in files and r.get("mid") and not isinstance(r.get("moment"), dict)}
+        if not need: return
+        found = {}
+        for m in self.moments.get("list", []):
+            if m["id"] in need: found[m["id"]] = (m, self.moments.get("folder"))
+        for e in (self.load_scan(f[:-5]) for f in os.listdir(SCANS) if f.endswith(".json") and SCAN_ID.match(f[:-5])):
+            folder = (e or {}).get("settings", {}).get("demo_dir")
+            for m in (e or {}).get("list", []):
+                if m["id"] in need and m["id"] not in found: found[m["id"]] = (m, folder)
+        with self.renders_lock:
+            for mid_, (m, folder) in found.items():
+                if folder: self.vids[need[mid_]].update(moment={k: x for k, x in m.items() if k != "file"}, folder=folder)
+        if found: self.save_videos(); self.log(f"Found the moments of {len(found)} older video(s), so they can be rendered again.")
+
     def videos(self):
         d = self.settings["output_dir"]
         if not os.path.isdir(d): return []
+        self.fill_video_moments()
         fs = [f for f in os.listdir(d) if f.lower().endswith(".mp4")]
         fs.sort(key=lambda f: os.path.getmtime(os.path.join(d, f)), reverse=True)
-        by_file = {r["file"]: r for r in self.renders.values()}
+        with self.renders_lock:
+            by_file = {r["file"]: r for r in self.renders.values()}
+            vids = dict(self.vids)
         out = []
         for f in fs[:500]:
-            r = by_file.get(f, {})
+            r = vids.get(f) or by_file.get(f, {})
             demo = r.get("demo", "")
+            ln = r.get("len")
+            if ln is None and isinstance(r.get("moment"), dict):      # older videos: the clip's length from its moment
+                try: a, b = render.clip_window(r["moment"], self.settings); ln = round((b - a) / 1000, 1)
+                except (KeyError, TypeError, ValueError): ln = None
             out.append({"name": f, "mb": round(os.path.getsize(os.path.join(d, f)) / 1e6, 1), "title": r.get("title", ""),
                         "map": r.get("map", ""), "date": r.get("date", ""), "scan": r.get("scan", ""), "at": r.get("at", ""),
-                        "demo": demo if demo and os.path.isfile(os.path.join(d, demo)) else ""})
+                        "demo": demo if demo and os.path.isfile(os.path.join(d, demo)) else "",
+                        "preset": r.get("preset", ""), "v": r.get("v") or {}, "encoder": r.get("encoder", ""),
+                        "len": ln, "took": r.get("took"), "redo": isinstance(r.get("moment"), dict), "mid": r.get("mid", "")})
         return out
 
     def delete_videos(self, names, with_demo):
@@ -1043,8 +1112,10 @@ class State:
         if not recycle(paths): return {"error": "Windows could not move the files to the Recycle Bin (is one open in a player?)."}
         with self.renders_lock:
             for n in gone:
-                if not os.path.exists(os.path.join(d, n)) and by_file.get(n): self.renders.pop(by_file[n], None)
-        self.save_renders()
+                if not os.path.exists(os.path.join(d, n)):
+                    if by_file.get(n): self.renders.pop(by_file[n], None)
+                    self.vids.pop(n, None)
+        self.save_renders(); self.save_videos()
         self.log(f"Moved {len(gone)} video(s) to the Recycle Bin.")
         return {"ok": True, "deleted": len(gone)}
 
@@ -1301,6 +1372,33 @@ def handler(st, key, port):
             if csp: self.send_header("Content-Security-Policy", csp)
             self.end_headers(); self.wfile.write(data)
 
+        def _video(self, name):
+            """A video of the output folder, in parts as the player asks (Range), so it can seek without loading it all."""
+            d = os.path.realpath(st.settings["output_dir"]); p = os.path.realpath(os.path.join(d, name))
+            if os.path.dirname(p) != d or not p.lower().endswith(".mp4") or not os.path.isfile(p):
+                return self._send(404, {"error": "not found"})
+            size = os.path.getsize(p); a, b = 0, size - 1
+            m = re.match(r"bytes=(\d*)-(\d*)$", self.headers.get("Range", ""))
+            if m and (m.group(1) or m.group(2)):
+                if m.group(1): a = int(m.group(1)); b = min(int(m.group(2)), size - 1) if m.group(2) else size - 1
+                else: a = max(0, size - int(m.group(2)))
+                if a > b or a >= size:
+                    self.send_response(416); self.send_header("Content-Range", f"bytes */{size}"); self.end_headers(); return
+            self.send_response(206 if m else 200)
+            self.send_header("Content-Type", "video/mp4"); self.send_header("Accept-Ranges", "bytes")
+            self.send_header("Content-Length", str(b - a + 1)); self.send_header("Cache-Control", "no-store")
+            self.send_header("X-Content-Type-Options", "nosniff")
+            if m: self.send_header("Content-Range", f"bytes {a}-{b}/{size}")
+            self.end_headers()
+            try:
+                with open(p, "rb") as fh:
+                    fh.seek(a); left = b - a + 1
+                    while left > 0:
+                        chunk = fh.read(min(1 << 20, left))
+                        if not chunk: break
+                        self.wfile.write(chunk); left -= len(chunk)
+            except (ConnectionError, OSError): pass       # the player stopped or seeked elsewhere
+
         def do_GET(self):
             if not self._ok_origin(): return self._send(403, {"error": "forbidden"})
             u = urlparse(self.path)
@@ -1311,7 +1409,7 @@ def handler(st, key, port):
                 with open(os.path.join(CODE, "ui.html"), encoding="utf-8") as fh:
                     page = fh.read().replace("__KEY__", key).replace("__VERSION__", VERSION).replace("__NONCE__", nonce)
                 csp = (f"default-src 'none'; script-src 'nonce-{nonce}'; script-src-attr 'none'; "
-                       "style-src 'unsafe-inline'; img-src 'self' data:; connect-src 'self'; "
+                       "style-src 'unsafe-inline'; img-src 'self' data:; media-src 'self'; connect-src 'self'; "
                        "base-uri 'none'; form-action 'none'; frame-ancestors 'none'")
                 return self._send(200, page.encode(), "text/html; charset=utf-8", csp=csp)
             if u.path == "/favicon.ico":
@@ -1329,6 +1427,10 @@ def handler(st, key, port):
                 mime = "image/png" if ext == ".png" else "image/x-tga" if ext == ".tga" else "image/jpeg"
                 with open(p, "rb") as fh:
                     return self._send(200, fh.read(), mime)
+            if u.path == "/api/video":
+                q = parse_qs(u.query)
+                if not secrets.compare_digest(q.get("k", [""])[0], key): return self._send(403, {"error": "forbidden"})
+                return self._video(q.get("f", [""])[0])
             if u.path == "/api/ping":
                 return self._send(200, {"app": "ql-highlights", "version": VERSION})
             if not secrets.compare_digest(self.headers.get("X-Key", ""), key): return self._send(403, {"error": "forbidden"})
@@ -1440,20 +1542,26 @@ def handler(st, key, port):
                 except Exception as ex: return self._send(200, {"error": str(ex)})
             if p == "/api/render":
                 ids = [i for i in body.get("ids", []) if isinstance(i, str)]
+                moments = folder = None
+                if isinstance(body.get("videos"), list):        # Re-render on the Videos tab: each video's own moment
+                    try: moments, folder = st.rerender_moments([f for f in body["videos"][:200] if isinstance(f, str)])
+                    except RuntimeError as ex: return self._send(400, {"error": str(ex)})
+                    if not moments: return self._send(400, {"error": "Those videos were made before 0.10.18, so the app doesn't know their moment. Render them from the Moments tab."})
+                    ids = [m["id"] for m in moments]
                 if not ids: return self._send(400, {"error": "Pick some moments first."})
                 video = {i: clean_video(v) for i, v in (body.get("video") or {}).items() if i in ids and isinstance(v, dict)}
                 if isinstance(body.get("front"), bool): st.settings["render_front"] = body["front"]
                 if body.get("encoder") in ("auto", "gpu", "cpu"): st.settings["encoder"] = body["encoder"]
                 if isinstance(body.get("last_preset"), str): st.settings["last_preset"] = body["last_preset"][:60]
                 st.save()
-                return self._send(200, {"ok": st.start("render", st.render, ids, video)})
+                return self._send(200, {"ok": st.start("render", st.render, ids, video, moments, folder)})
             if p == "/api/render/retry":     # the render panel's "Retry failed": same clips, same video settings
                 with st.job_lock:
                     ids = [c["id"] for c in st.rq["clips"] if c["state"] in ("failed", "stopped", "skipped")]
                     video = {i: v for i, v in st.rq.get("video", {}).items() if i in ids}
-                    moments = [m for m in st.rq.get("moments", []) if m["id"] in ids]
+                    moments = [m for m in st.rq.get("moments", []) if m["id"] in ids]; folder = st.rq.get("folder")
                 if not ids: return self._send(400, {"error": "Nothing to retry."})
-                return self._send(200, {"ok": st.start("render", st.render, ids, video, moments)})
+                return self._send(200, {"ok": st.start("render", st.render, ids, video, moments, folder)})
             if p == "/api/gpu":
                 exe = st.settings.get("ffmpeg_exe", "")
                 enc = render.gpu_encoder(exe) if exe and os.path.isfile(exe) else None

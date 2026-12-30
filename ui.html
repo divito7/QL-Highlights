@@ -461,6 +461,16 @@
   #vTable td.acts { text-align: right; white-space: nowrap; }
   #vTable .icon-btn { width: 28px; height: 28px; }
   #vTable .icon-btn.off { visibility: hidden; }
+  #vTable tr.vopen td { background: var(--panel2, #1d2330); }
+  #vTable .icon-btn.playing { color: var(--accent); }
+  #vTable tr.vplay > td { white-space: normal; overflow: visible; padding: 12px 14px 16px; background: #12161e; }
+  .vplayer { display: flex; gap: 18px; align-items: flex-start; }
+  .vplayer video { width: min(640px, 58%); aspect-ratio: 16 / 9; background: #000; border-radius: 8px; }
+  .vplayer .vinfo { flex: 1; min-width: 0; font-size: 13px; line-height: 1.6; }
+  .vplayer .vinfo h4 { margin: 0 0 4px; font-size: 15px; }
+  .vplayer .vinfo dl { display: grid; grid-template-columns: max-content 1fr; gap: 2px 12px; margin: 8px 0 12px; }
+  .vplayer .vinfo dt { color: var(--dim); }
+  .vplayer .vinfo dd { margin: 0; }
 </style>
 </head>
 <body>
@@ -682,8 +692,8 @@
           <label class="chk dim" title="Also delete the .dm_91 demo clip saved with each video"><input type="checkbox" id="vDelDemo" checked> with demo clips</label>
           <button class="btn danger" id="vDelSel">Delete selected</button></span>
         <button class="btn" id="openDir">Open folder</button></div>
-      <table id="vTable"><colgroup><col style="width:40px"><col style="width:31%"><col style="width:31%"><col><col style="width:78px"><col style="width:112px"></colgroup>
-        <thead><tr><th><input type="checkbox" id="vAll" title="Select all"></th><th>File</th><th>Moment</th><th>From scan</th><th class="num">Size</th><th></th></tr></thead><tbody id="vBody"></tbody></table>
+      <table id="vTable"><colgroup><col style="width:40px"><col style="width:25%"><col style="width:26%"><col style="width:17%"><col><col style="width:72px"><col style="width:140px"></colgroup>
+        <thead><tr><th><input type="checkbox" id="vAll" title="Select all"></th><th>File</th><th>Moment</th><th>Settings</th><th>From scan</th><th class="num">Size</th><th></th></tr></thead><tbody id="vBody"></tbody></table>
       <div id="vEmpty" class="empty" style="display:none">Nothing rendered yet.</div>
     </div>
   </section>
@@ -2196,20 +2206,24 @@ const vSummary = v => [($("look").querySelector(`option[value="${v.look}"]`) || 
   +v.blur ? `blur ${v.blur}` : "", `${v.fps} fps`].filter(Boolean).join(" · ");
 let GPU;                 // the GPU encoder found ("AMD", "NVIDIA", "Intel"), "" for none, undefined until asked
 let RW = null;           // the open render window: {ids, all: {...settings, preset}, per: {id: preset name or ""}}
-function openRender(ids) {
-  const start = presetOf(S.last_preset) || presetOf(SETTINGS_NAME);
-  RW = {ids, all: Object.assign({}, ...VKEYS.map(k => ({[k]: start[k]})), {preset: start.name}), per: {}, front: !!S.render_front,
-        enc: S.encoder || "auto", gpu: GPU};
+function openRender(ids, opt) {
+  const rv = opt && opt.video;          // Re-render on the Videos tab: that video's moment, starting from its own settings
+  let start = presetOf(S.last_preset) || presetOf(SETTINGS_NAME);
+  if (rv && rv.v && rv.v.quality) start = Object.assign({}, rv.v, {name: presetOf(rv.preset) && VKEYS.every(k => String(presetOf(rv.preset)[k]) === String(rv.v[k])) ? rv.preset : ""});
+  else if (rv && presetOf(rv.preset)) start = presetOf(rv.preset);
+  RW = {ids: rv ? [rv.name] : ids, all: Object.assign({}, ...VKEYS.map(k => ({[k]: start[k]})), {preset: start.name}), per: {}, front: !!S.render_front,
+        enc: S.encoder || "auto", gpu: GPU, video: rv || null};
   if (GPU === undefined) api("/api/gpu", {}).then(r => { GPU = r.gpu || ""; if (RW && $("rendModal").classList.contains("on")) { RW.gpu = GPU; drawRender(); } });
   drawRender(); $("rendModal").classList.add("on");
 }
 function drawRender() {
-  const P = allPresets(), list = RW.ids.map(id => M.find(m => m.id === id)).filter(Boolean);
+  const P = allPresets(), list = RW.video ? [{id: RW.video.name, title: RW.video.title || RW.video.name, map: RW.video.map, date: RW.video.date, len: RW.video.len}]
+    : RW.ids.map(id => M.find(m => m.id === id)).filter(Boolean);
   const opts = (sel, extra) => (extra || "") + P.map((p, i) => `${i === 1 || (p.own && !P[i - 1].own) ? '<option disabled>──────────</option>' : ""}
       <option value="${esc(p.name)}" ${p.name === sel ? "selected" : ""} title="${esc(p.tip || "")}">${esc(p.name)}${p.own ? " (yours)" : ""}</option>`).join("");
   const a = RW.all, edited = !presetOf(a.preset) || VKEYS.some(k => String(presetOf(a.preset)[k]) !== String(a[k]));
-  const len = m => { const s = (m.t1 - m.t0) / 1000 + (m.exact ? 0 : (S.lead || 0) + (S.tail || 0)); return `${Math.round(s)} s`; };
-  $("rendBox").innerHTML = `<div class="card-head"><h2>Render ${list.length} clip${list.length === 1 ? "" : "s"}</h2></div>
+  const len = m => { if (m.len) return `${Math.round(m.len)} s`; const s = (m.t1 - m.t0) / 1000 + (m.exact ? 0 : (S.lead || 0) + (S.tail || 0)); return `${Math.round(s)} s`; };
+  $("rendBox").innerHTML = `<div class="card-head"><h2>${RW.video ? "Re-render" : "Render"} ${list.length} clip${list.length === 1 ? "" : "s"}</h2></div>
     <div class="h3">Video settings for all clips</div>
     <div class="row" style="gap:8px;margin:4px 0 8px"><select id="rwPreset" style="min-width:240px">${opts(edited ? "" : a.preset, edited ? '<option value="" selected>Custom (changed below)</option>' : "")}</select>
       <button class="btn" id="rwSave" title="Keep these settings as a preset of your own">Save as preset…</button>
@@ -2267,7 +2281,9 @@ function drawRender() {
     if (!custom) S.last_preset = a.preset;
     $("rendModal").classList.remove("on");
     S.render_front = RW.front; S.encoder = RW.enc;
-    const r = await api("/api/render", Object.assign({ids: RW.ids, video, front: RW.front, encoder: RW.enc}, custom ? {} : {last_preset: a.preset}));
+    const rv = RW.video;
+    const body = rv ? {ids: [], videos: [rv.name], video: {[rv.mid || ""]: video[rv.name]}} : {ids: RW.ids, video};
+    const r = await api("/api/render", Object.assign(body, {front: RW.front, encoder: RW.enc}, custom ? {} : {last_preset: a.preset}));
     if (r.error) alert(r.error); else if (!r.ok) alert("Something is already running."); else { rqHidden = 0; tab("videos"); } };
 }
 
@@ -2334,6 +2350,8 @@ $("jobText").addEventListener("click", () => { if (lastJob && lastJob.running &&
 const ICON = {
   edit: '<svg viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"><path d="M11.5 2.5l2 2L6 12H4v-2z"/><path d="M10 4l2 2"/></svg>',
   del: '<svg viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"><path d="M3 4.5h10M6.5 4.5V3h3v1.5M4.5 4.5l.6 8.5h5.8l.6-8.5"/></svg>',
+  play: '<svg viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"><circle cx="8" cy="8" r="6.3"/><path d="M6.6 5.4l4 2.6-4 2.6z" fill="currentColor"/></svg>',
+  folder: '<svg viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"><path d="M1.8 4.2c0-.6.4-1 1-1h3.3l1.4 1.6h5.7c.6 0 1 .4 1 1v6.4c0 .6-.4 1-1 1H2.8c-.6 0-1-.4-1-1z"/></svg>',
   video: '<svg viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"><rect x="1.8" y="3.5" width="9" height="9" rx="1.5"/><path d="M10.8 7l3.4-2v6l-3.4-2"/></svg>',
   demo: '<svg viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"><path d="M4 1.8h5l3 3v9.4H4z"/><path d="M9 1.8v3h3"/><path d="M7 8.2l2.6 1.6L7 11.4z"/></svg>'};
 let SCANS = null;
@@ -2393,15 +2411,52 @@ async function loadVideos() {
   const r = await api("/api/videos");
   $("vDir").textContent = r.dir;
   $("vEmpty").style.display = r.list.length ? "none" : "";
-  $("vBody").innerHTML = r.list.map(v => { const mom = v.title ? `${v.title} · ${v.map} · ${v.date}` : "";
-    return `<tr><td><input type="checkbox" class="vSel" data-f="${esc(v.name)}"></td><td title="${esc(v.name)}">${esc(v.name)}</td>
+  VIDS = Object.fromEntries(r.list.map(v => [v.name, v]));
+  $("vBody").innerHTML = r.list.map(v => { const mom = v.title ? `${v.title} · ${v.map} · ${v.date}` : "", vs = vidSettings(v);
+    return `<tr data-v="${esc(v.name)}"><td><input type="checkbox" class="vSel" data-f="${esc(v.name)}"></td><td title="${esc(v.name)}">${esc(v.name)}</td>
     <td title="${esc(mom)}">${v.title ? `${esc(v.title)} <span class="dim">· ${esc(v.map)} · ${esc(v.date)}</span>` : ""}</td>
+    <td title="${esc(vs.tip)}">${vs.name ? esc(vs.name) : '<span class="dim">–</span>'}${vs.sub ? ` <span class="dim">· ${esc(vs.sub)}</span>` : ""}</td>
     <td class="dim" title="${esc(v.scan)}">${esc(v.scan)}</td><td class="dim num">${v.mb} MB</td>
-    <td class="acts"><button class="icon-btn" title="Show the video in its folder" data-open="${esc(v.name)}">${ICON.video}</button><button class="icon-btn ${v.demo ? "" : "off"}" ${v.demo ? `title="Show the demo clip in its folder" data-open="${esc(v.demo)}"` : `disabled aria-hidden="true" tabindex="-1"`}>${ICON.demo}</button><button class="icon-btn del" title="Move to the Recycle Bin" data-delv="${esc(v.name)}">${ICON.del}</button></td></tr>`; }).join("");
+    <td class="acts"><button class="icon-btn" title="Watch it here" data-play="${esc(v.name)}">${ICON.play}</button><button class="icon-btn" title="Show the video in its folder" data-open="${esc(v.name)}">${ICON.folder}</button><button class="icon-btn ${v.demo ? "" : "off"}" ${v.demo ? `title="Show the demo clip in its folder" data-open="${esc(v.demo)}"` : `disabled aria-hidden="true" tabindex="-1"`}>${ICON.demo}</button><button class="icon-btn del" title="Move to the Recycle Bin" data-delv="${esc(v.name)}">${ICON.del}</button></td></tr>`; }).join("");
   document.querySelectorAll("#vBody [data-open]").forEach(a => a.onclick = () => api("/api/open", {file: a.dataset.open}));
+  document.querySelectorAll("#vBody [data-play]").forEach(b => b.onclick = () => playVideo(b.dataset.play));
+  if (VPLAY && VIDS[VPLAY]) playVideo(VPLAY, true); else VPLAY = null;
   document.querySelectorAll("#vBody [data-delv]").forEach(b => b.onclick = () => deleteVideos([b.dataset.delv]));
   document.querySelectorAll("#vBody .vSel").forEach(c => c.onchange = vSelChanged);
   $("vAll").checked = false; vSelChanged();
+}
+// ---- the built-in player: a row below the video, with how it was made and Re-render
+let VIDS = {}, VPLAY = null;
+function vidSettings(v) {          // {name, sub, tip} for the Settings column
+  const s = v.v && v.v.quality ? v.v : null, sum = s ? vSummary(s) : "";
+  const res = s ? ({"1080": "1080p", "1440to1080": "1440p→1080p", "1440": "1440p"}[s.render_res] || "") : "";
+  const q = s ? (s.quality === "discord" ? `${s.discord_mb} MB` : s.quality === "editing" ? "Editing" : "Sharing") : "";
+  const name = v.preset && v.preset !== "Custom" ? v.preset : s ? "Custom" : v.preset || "";
+  return {name, sub: s ? [res, q].filter(Boolean).join(" ") : "", tip: [name, sum, v.encoder].filter(Boolean).join(" · ")};
+}
+function playVideo(name, keep) {
+  document.querySelectorAll("#vBody tr.vplay").forEach(r => r.remove());
+  document.querySelectorAll("#vBody tr.vopen").forEach(r => r.classList.remove("vopen"));
+  document.querySelectorAll("#vBody .icon-btn.playing").forEach(b => b.classList.remove("playing"));
+  if (VPLAY === name && !keep) { VPLAY = null; return; }
+  const v = VIDS[name], row = [...document.querySelectorAll("#vBody tr[data-v]")].find(r => r.dataset.v === name);
+  if (!v || !row) { VPLAY = null; return; }
+  VPLAY = name; row.classList.add("vopen"); row.querySelector("[data-play]").classList.add("playing");
+  const vs = vidSettings(v), src = `/api/video?k=${encodeURIComponent(KEY)}&f=${encodeURIComponent(name)}`;
+  const dd = (k, x) => x ? `<dt>${k}</dt><dd>${esc(x)}</dd>` : "";
+  row.insertAdjacentHTML("afterend", `<tr class="vplay"><td colspan="7"><div class="vplayer">
+    <video controls autoplay preload="metadata" src="${src}"></video>
+    <div class="vinfo"><h4>${esc(v.title || name)}</h4><div class="dim">${esc([v.map, v.date].filter(Boolean).join(" · "))}</div>
+      <dl>${dd("Settings", [vs.name, v.v && v.v.quality ? vSummary(v.v) : ""].filter(Boolean).join(" · "))}${dd("Encoder", v.encoder)}
+        ${dd("Clip", v.len ? `${Math.round(v.len)} s` : "")}${dd("Size", `${v.mb} MB`)}${dd("Took", v.took ? `${mmss(v.took)} to render` : "")}
+        ${dd("Rendered", v.at)}${dd("File", name)}</dl>
+      <div class="row" style="gap:8px">${v.redo ? `<button class="main btn" id="vRedo">Re-render…</button>` : ""}
+        <button class="btn" id="vFolder">Show in folder</button><button class="btn" id="vClose">Close</button></div>
+      ${v.redo ? `<div class="dim" style="margin-top:8px">Re-render opens the render window with this clip and its settings, to change the preset, resolution, look or quality. The new video is saved beside this one.</div>`
+        : `<div class="dim" style="margin-top:8px">This video was made before the app kept each video's moment, so it can only be rendered again from the Moments tab.</div>`}</div></div></td></tr>`);
+  $("vFolder").onclick = () => api("/api/open", {file: name});
+  $("vClose").onclick = () => playVideo(name);
+  if ($("vRedo")) $("vRedo").onclick = () => openRender([], {video: v});
 }
 function vSelChanged() {
   const n = document.querySelectorAll("#vBody .vSel:checked").length;

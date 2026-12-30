@@ -118,6 +118,29 @@ def file_name(m, out_dir, taken):
 WORK = os.path.join(os.path.dirname(os.path.abspath(__file__)), "work")   # app.py points this at its data folder
 
 
+def render_cfg(wqd, sets):
+    """Puts a render's settings at the end of the render home's autoexec.cfg (a fresh copy of the user's, or a new
+    file; never the user's own) rather than on the command line: WolfcamQL takes only 31 "+" commands and 1024
+    characters from it and silently drops the rest. With the Cinematic look that dropped +demo, and WolfcamQL-Fast
+    sat in its hidden menu. autoexec.cfg runs at startup before the renderer and sound start, so resolution, look and
+    sound settings there apply as they would on the command line. sets: [(cvar, value)]; returns the lines written."""
+    p = os.path.join(wqd, "autoexec.cfg")
+    own = ""
+    if os.path.isfile(p):
+        if os.stat(p).st_nlink > 1: os.remove(p)       # a link: never write through it
+        else:
+            with open(p, encoding="utf-8", errors="replace") as fh: own = fh.read()
+    lines = [f'set {k} "{str(v).replace(chr(34), "")}"' for k, v in sets]
+    with open(p, "w", encoding="utf-8") as fh:
+        fh.write((own.rstrip("\n") + "\n\n" if own.strip() else "") + "// QL Highlights render settings\n" + "\n".join(lines) + "\n")
+    return lines
+
+
+def plus_sets(args):
+    """[(cvar, value)] from a "+set name value ..." argument list."""
+    return [(args[i + 1], args[i + 2]) for i in range(len(args) - 2) if args[i] == "+set"]
+
+
 def own_configs(wqd):
     """Command-line config runs: Wolf Whisperer's look if it's there, then the user's autoexec.cfg again so their own
     settings win over it (WolfcamQL already ran autoexec.cfg at startup, before any of these)."""
@@ -427,10 +450,12 @@ class Renderer:
         pid = os.path.join(self.wqd, "wolfcamql.pid")      # left by a force-close -> "Abnormal Exit" prompt
         if os.path.exists(pid): os.remove(pid)
         ww = own_configs(self.user_wqd)
-        args = [self.s["wolfcam_exe"], "+set", "fs_homepath", self.home, *ww,
-                "+set", "r_mode", "-1", "+set", "r_customwidth", str(w), "+set", "r_customheight", str(h),
+        render_cfg(self.wqd, plus_sets(["+set", "r_mode", "-1", "+set", "r_customwidth", str(w), "+set", "r_customheight", str(h),
                 "+set", "r_fullscreen", "0", "+set", "cg_drawFPS", "0", "+set", "cg_drawSpeed", "0",
-                "+set", "s_sdlSpeed", "44100", *LOOKS.get(self.s.get("look", "mine"), ()), *extra, "+demo", demo_name]
+                "+set", "s_sdlSpeed", "44100", *LOOKS.get(self.s.get("look", "mine"), ()), *extra]))
+        # own_configs re-runs autoexec.cfg after Wolf Whisperer's config, so these settings still come last
+        ww = ww if "autoexec.cfg" in ww else ww + ("+exec", "autoexec.cfg")
+        args = [self.s["wolfcam_exe"], "+set", "fs_homepath", self.home, *ww, "+demo", demo_name]
         return subprocess.Popen(args, cwd=self.wq, creationflags=BELOW_NORMAL)
 
     def cleanup_wolfcam(self, clip=None):
@@ -522,8 +547,7 @@ class Renderer:
         front = bool(self.s.get("render_front"))
         # nextdemo quit: finishing the video takes a moment, long enough for the demo's last frames to run out, so
         # "at ... quit" can be skipped; the demo ending quits instead of leaving WolfcamQL in its (hidden) menu.
-        args = [exe, "+set", "fs_basepath", fdir, "+set", "fs_homepath", home, "+set", "logfile", "1",
-                *own_configs(self.user_wqd), "+set", "nextdemo", "quit",
+        sets = plus_sets(["+set", "logfile", "1", "+set", "nextdemo", "quit",
                 "+set", "r_mode", "-1", "+set", "r_customwidth", str(w), "+set", "r_customheight", str(h),
                 "+set", "r_fullscreen", "0", "+set", "cg_drawFPS", "0", "+set", "cg_drawSpeed", "0",
                 *LOOKS.get(self.s.get("look", "mine"), ()),
@@ -536,13 +560,18 @@ class Renderer:
                 "+set", "cl_ffmpegPath", self.s["ffmpeg_exe"], "+set", "cl_pipeEncoder", enc or "libx264",
                 "+set", "cl_pipeQp", str(qp + (GPU_QP_OFFSET if enc else 0)), "+set", "cl_pipeBitrateKbps", str(kbps),
                 "+set", "cl_pipeScale", f"{out[0]}x{out[1]}" if out != (w, h) else "",
-                "+set", "mme_blurFrames", str(blur), "+set", "mme_blurOverlap", "0", "+demo", demo_name]
+                "+set", "mme_blurFrames", str(blur), "+set", "mme_blurOverlap", "0"])
+        render_cfg(wqd, sets)
+        ww = own_configs(self.user_wqd)
+        ww = ww if "autoexec.cfg" in ww else ww + ("+exec", "autoexec.cfg")
+        # only what has to be on the command line (where to find files) plus the configs and the demo: 5-7 "+" commands
+        args = [exe, "+set", "fs_basepath", fdir, "+set", "fs_homepath", home, *ww, "+demo", demo_name]
         p = subprocess.Popen(args, cwd=fdir, creationflags=BELOW_NORMAL)
         if front: threading.Thread(target=bring_to_front, args=(p,), daemon=True).start()
         # Only a hang is caught here: the files it writes (video so far, audio so far) stop growing, the audio runs
         # past the clip, or it runs far longer than it should.
         limit = 120 + clip_s * 6 * max(1, blur) * (2 if w > 1920 else 1)
-        stall, last, still, t0, why = 30 + 4 * blur, -1, 0, time.time(), ""
+        stall, last, still, t0, why, started = 30 + 4 * blur, -1, 0, time.time(), "", False
         wav = os.path.join(vdir, "hl_tmp.audio.wav")
         while p.poll() is None:
             time.sleep(1)
@@ -553,7 +582,9 @@ class Renderer:
             try: audio_s = os.path.getsize(wav) / (48000 * 4)
             except OSError: audio_s = 0          # not written yet, or renamed as it finishes
             if self.on_pct and clip_s: self.on_pct(audio_s / clip_s)
+            started = started or bool(size)
             why = ("cancelled" if cancel() else f"its output stopped growing for {still} s" if still >= stall
+                   else f"it wrote nothing in {time.time() - t0:.0f} s (it normally starts within 15 s)" if not started and time.time() - t0 > 60 + 4 * blur
                    else "it ran past the clip's end" if audio_s > clip_s + 5
                    else f"it ran over {limit:.0f} s" if time.time() - t0 > limit else "")
             if why:
