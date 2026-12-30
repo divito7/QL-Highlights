@@ -8,7 +8,7 @@ HERE = os.path.dirname(os.path.abspath(__file__))
 sys.path.insert(0, HERE)
 import engine, render, demoindex, setup_tools, updates                 # noqa: E402
 
-VERSION = "0.10.12"
+VERSION = "0.10.13"
 FROZEN = getattr(sys, "frozen", False)                  # running as the packaged QL Highlights.exe
 RES = getattr(sys, "_MEIPASS", HERE)                    # read-only files that ship with the app (page, UDT.dll)
 CODE = os.environ.get("QLH_CODE") or RES                # the page comes from an installed code update when there is one
@@ -59,7 +59,8 @@ DEFAULTS = {
     "video_presets": [],        # your own render presets: {name, look, render_res, quality, blur, discord_mb, fps}
     "last_preset": "",          # what the render window picked last time
     "encoder": "auto",          # video encoder: auto (GPU for Editing/Sharing, x264 for Discord), gpu or cpu
-    "render_front": False,      # bring WolfcamQL's window to the front while it records (else it may stay behind) "cpu_use": "balanced",
+    "render_front": False,      # bring WolfcamQL's window to the front while it records (else it may stay behind)
+    "cpu_use": "balanced",
     "look": "mine", "render_res": "1080", "quality": "sharing", "blur": 0, "aa": 4, "discord_mb": 20,
 }
 
@@ -113,22 +114,41 @@ def merged(base, over):
     return out
 
 
+def _write_json(path, data, **kw):
+    """Writes JSON atomically (temp file + os.replace) so a crash never leaves a half-written file."""
+    tmp = f"{path}.{os.getpid()}.{threading.get_ident()}.tmp"
+    with open(tmp, "w", encoding="utf-8") as fh:
+        json.dump(data, fh, **kw)
+    os.replace(tmp, path)
+
+
+def _read_json(path, default):
+    try:
+        with open(path, encoding="utf-8") as fh:
+            return json.load(fh)
+    except (OSError, ValueError):
+        return default
+
+
 class State:
     def __init__(self):
-        try: saved = json.load(open(SETTINGS, encoding="utf-8"))
-        except (OSError, ValueError): saved = {}
+        saved = _read_json(SETTINGS, {})
         self.settings = merged(DEFAULTS, saved)
         if saved and "setup_done" not in saved: self.settings["setup_done"] = True     # set up before the wizard existed
         if os.path.isfile(BUNDLED_UDT): self.settings["udt_dll"] = BUNDLED_UDT       # always the UDT this version was tested with
         self.seen = time.time()          # last request from the page (the packaged app quits when nobody uses it)
         self.update = {"checked": 0, "info": None, "error": "", "installed": ""}
-        try: self.moments = json.load(open(MOMENTS, encoding="utf-8"))
-        except (OSError, ValueError): self.moments = {"folder": "", "list": [], "scanned": 0}
-        try: self.renders = json.load(open(RENDERS, encoding="utf-8"))
-        except (OSError, ValueError):   # first run of 0.3: take the files the old moments list knew about
+        self.moments = _read_json(MOMENTS, {"folder": "", "list": [], "scanned": 0})
+        self.lock = threading.Lock()
+        self.job_lock = threading.Lock()
+        self.renders_lock = threading.Lock()
+        renders = _read_json(RENDERS, None)
+        if renders is None:   # first run of 0.3: take the files the old moments list knew about
             self.renders = {m["id"]: {"file": m["file"], "at": "", "title": m["title"], "map": m["map"], "date": m["date"], "scan": ""}
                             for m in self.moments.get("list", []) if m.get("file")}
             self.save_renders()
+        else:
+            self.renders = renders
         os.makedirs(SCANS, exist_ok=True)
         if self.moments.get("list") and not self.moments.get("scan"):   # results from before scan history
             snap = self.snapshot()
@@ -137,7 +157,6 @@ class State:
             self.save_moments()
         self.job = {"kind": "", "running": False, "done": 0, "total": 0, "text": "Ready.", "log": [], "status": {}}
         self.cancel = False
-        self.lock = threading.Lock()
         self.apply_cpu_use()
         try: self.reconcile_videos()    # videos with no record (older versions, lost records) -> their moments
         except OSError: pass
@@ -147,7 +166,7 @@ class State:
         threading.Thread(target=warm, daemon=True).start()
 
     def save(self):
-        json.dump(self.settings, open(SETTINGS, "w", encoding="utf-8"), indent=1)
+        _write_json(SETTINGS, self.settings, indent=1)
         self.apply_cpu_use()
 
     def apply_cpu_use(self):
@@ -157,10 +176,15 @@ class State:
             if not self.job["running"]: engine.stop_pool()      # the next slow job starts a pool of the new size
 
     def save_moments(self):
-        json.dump(self.moments, open(MOMENTS, "w", encoding="utf-8"))
+        _write_json(MOMENTS, self.moments)
 
     def save_renders(self):
-        json.dump(self.renders, open(RENDERS, "w", encoding="utf-8"), indent=0)
+        with self.renders_lock:
+            _write_json(RENDERS, self.renders, indent=0)
+
+    def job_snapshot(self):
+        with self.job_lock:
+            return {**self.job, "log": list(self.job["log"]), "status": dict(self.job["status"])}
 
     # -------------------------------------------------------------------------------------------- scan history
     def active_players(self, role="kills"):
@@ -210,13 +234,12 @@ class State:
         entry = {"id": sid, "sig": sig, "name": old["name"] if old else (name or auto_name(snap)),
                  "created": old["created"] if old else now, "updated": now, "settings": snap, "scanned": scanned,
                  "list": [{k: v for k, v in m.items() if k != "file"} for m in moments]}
-        json.dump(entry, open(os.path.join(SCANS, sid + ".json"), "w", encoding="utf-8"))
+        _write_json(os.path.join(SCANS, sid + ".json"), entry)
         return {"scan": sid, "name": entry["name"], "updated": now}
 
     def load_scan(self, sid):
         if not SCAN_ID.match(sid or ""): return None
-        try: return json.load(open(os.path.join(SCANS, sid + ".json"), encoding="utf-8"))
-        except (OSError, ValueError): return None
+        return _read_json(os.path.join(SCANS, sid + ".json"), None)
 
     def scan_index(self):
         out = []
@@ -247,7 +270,14 @@ class State:
         the open scan and the scan cache."""
         d = self.settings["output_dir"]
         if not os.path.isdir(d): return 0
-        known = {r["file"] for r in self.renders.values()}
+        with self.renders_lock:
+            known = {r["file"] for r in self.renders.values()}
+            n_renders = len(self.renders)
+        try: dir_mt = os.path.getmtime(d)
+        except OSError: return 0
+        rc_sig = (d, dir_mt, n_renders)
+        if getattr(self, "_reconcile_sig", None) == rc_sig: return 0
+        self._reconcile_sig = rc_sig
         new = [f for f in os.listdir(d) if f.lower().endswith(".mp4") and f not in known]
         if not new: return 0
         allm, scan_of = {}, {}
@@ -257,24 +287,25 @@ class State:
         for m in self.moments.get("list", []): allm.setdefault(m["id"], m)
         if os.path.isdir(CACHE):
             for f in os.listdir(CACHE):
-                try: c = json.load(open(os.path.join(CACHE, f), encoding="utf-8"))
-                except (OSError, ValueError): continue
+                c = _read_json(os.path.join(CACHE, f), None)
+                if not isinstance(c, dict): continue
                 for ms in c.values():
                     for m in ms: allm.setdefault(m["id"], m)
         n = 0
-        for f in new:
-            mm = VIDEO_ID.search(f)
-            if mm: cands = [m for i, m in allm.items() if i.startswith(mm.group(1))]
-            else:
-                base = re.sub(r"(-\d+)?\.mp4$", "", f, flags=re.I)
-                cands = [m for m in allm.values() if render.old_base(m) == base]
-            if len(cands) != 1 or cands[0]["id"] in self.renders: continue
-            m = cands[0]; demo = os.path.splitext(f)[0] + ".dm_91"
-            self.renders[m["id"]] = {"file": f, "title": m["title"], "map": m["map"], "date": m["date"],
-                                     "at": time.strftime("%Y-%m-%d %H:%M", time.localtime(os.path.getmtime(os.path.join(d, f)))),
-                                     "scan": scan_of.get(m["id"], ""), "found": True,
-                                     "demo": f"demo-clips/{demo}" if os.path.isfile(os.path.join(d, "demo-clips", demo)) else ""}
-            n += 1
+        with self.renders_lock:
+            for f in new:
+                mm = VIDEO_ID.search(f)
+                if mm: cands = [m for i, m in allm.items() if i.startswith(mm.group(1))]
+                else:
+                    base = re.sub(r"(-\d+)?\.mp4$", "", f, flags=re.I)
+                    cands = [m for m in allm.values() if render.old_base(m) == base]
+                if len(cands) != 1 or cands[0]["id"] in self.renders: continue
+                m = cands[0]; demo = os.path.splitext(f)[0] + ".dm_91"
+                self.renders[m["id"]] = {"file": f, "title": m["title"], "map": m["map"], "date": m["date"],
+                                         "at": time.strftime("%Y-%m-%d %H:%M", time.localtime(os.path.getmtime(os.path.join(d, f)))),
+                                         "scan": scan_of.get(m["id"], ""), "found": True,
+                                         "demo": f"demo-clips/{demo}" if os.path.isfile(os.path.join(d, "demo-clips", demo)) else ""}
+                n += 1
         if n: self.save_renders(); self.log(f"Matched {n} older video(s) to their moments.")
         return n
 
@@ -317,6 +348,25 @@ class State:
             except (OSError, ValueError): self._dindex = {"v": 1, "demos": {}}
         return self._dindex
 
+    def demo_stats(self):
+        """Single os.scandir() pass over demo_dir: {filename: (size, mtime_int, key)} for all matching demos."""
+        s = self.settings; d = s["demo_dir"]; skip = s["skip_clips"]
+        out = {}
+        try:
+            with os.scandir(d) as it:
+                for ent in it:
+                    f = ent.name
+                    if not f.lower().endswith(engine.DEMO_EXT): continue
+                    if skip and (re.match(r"^\d{3,}_", f) or "_CUT_" in f or f.startswith(("hl_", "kill_"))): continue
+                    try:
+                        st = ent.stat()
+                        out[f] = (st.st_size, int(st.st_mtime), f"{f}|{st.st_size}|{int(st.st_mtime)}")
+                    except OSError:
+                        continue
+        except OSError:
+            pass
+        return out
+
     def demo_key(self, f):
         p = os.path.join(self.settings["demo_dir"], f)
         return f"{f}|{os.path.getsize(p)}|{int(os.path.getmtime(p))}"
@@ -334,8 +384,9 @@ class State:
     def index_demos(self):
         """Indexes demos that have no record yet (or changed): UDT stats, then per-weapon accuracy in worker processes."""
         s = self.settings; folder = s["demo_dir"]; idx = self.dindex()["demos"]
-        files = self.all_demos()
-        stale = lambda f: (r := idx.get(self.demo_key(f))) is None or r.get("nv", 1) < demoindex.NAMES_V
+        stats = self.demo_stats()
+        files = sorted(stats)
+        stale = lambda f: (r := idx.get(stats[f][2])) is None or r.get("nv", 1) < demoindex.NAMES_V
         todo = sorted((f for f in files if stale(f)),            # newest first, so recent ranges fill in right away
                       key=lambda f: demoindex.stamp(f) or demoindex.dt.datetime.min, reverse=True)
         self.job.update(total=len(files), done=len(files) - len(todo), text=f"Indexing {len(todo)} demos, newest first ({len(files) - len(todo)} already indexed)")
@@ -349,7 +400,7 @@ class State:
             for _, part in engine.parallel_udt(partial(demoindex.index_part, s["udt_dll"], folder, me=s["me"], tmp=tmp), chunk, 8):
                 recs.update(part)
             for f in chunk:                     # re-read for names only: keep the weapon numbers already worked out
-                old = idx.get(self.demo_key(f))
+                old = idx.get(stats[f][2])
                 if old and "wacc" in old and recs.get(f, {}).get("played"):
                     recs[f]["wacc"] = old["wacc"]; recs[f]["av"] = old.get("av", 1)
             if s.get("index_weapons", True):
@@ -357,7 +408,7 @@ class State:
                 if want:
                     for f, acc in zip(want, engine._pool().map(partial(_weapon_acc, folder), [(f, recs[f]["window"]) for f in want])):
                         recs[f]["wacc"] = acc; recs[f]["av"] = weaponstats_v()
-            for f, r in recs.items(): idx[self.demo_key(f)] = r
+            for f, r in recs.items(): idx[stats[f][2]] = r
             self._dver = getattr(self, "_dver", 0) + 1
             self.job["done"] += len(chunk)
             rate = (time.time() - t0) / (i + len(chunk))
@@ -365,19 +416,20 @@ class State:
             self.job["text"] = (f"Indexing newest first: {self.job['done']}/{len(files)} demos, back to {upto}; "
                                 f"about {rate * (len(todo) - i - len(chunk)) / 60:.0f} min left")
             if (i // B) % 3 == 2: self.save_dindex()
-        self.recount_weapons(files)
+        self.recount_weapons(files, stats)
         self.save_dindex()
         self.job["text"] = f"Indexed {len(files)} demos." if not self.cancel else self.job["text"]
         self.log(self.job["text"])
         if not self.cancel and todo:        # the new games' highlights, for the Matches tab
             self.find_highlights(todo, keep_text=True)
 
-    def recount_weapons(self, files):
+    def recount_weapons(self, files, stats=None):
         """Re-counts per-weapon accuracy for indexed games counted the old way (no UDT re-read needed)."""
         if self.cancel or not self.settings.get("index_weapons", True): return
         from functools import partial
         idx = self.dindex()["demos"]; folder = self.settings["demo_dir"]; v = weaponstats_v()
-        keys = [(f, k) for f in files if (r := idx.get(k := self.demo_key(f))) and r.get("played") and r.get("window")
+        if stats is None: stats = self.demo_stats()
+        keys = [(f, k) for f in files if f in stats and (r := idx.get(k := stats[f][2])) and r.get("played") and r.get("window")
                 and "wacc" in r and r.get("av", 1) < v]
         if not keys: return
         self.log(f"Re-counting weapon accuracy in {len(keys)} games")
@@ -452,15 +504,16 @@ class State:
     def save_hl(self):
         os.makedirs(CACHE, exist_ok=True)
         p, d = self._hl
-        tmp = p + ".tmp"; json.dump(d, open(tmp, "w", encoding="utf-8")); os.replace(tmp, p)
+        _write_json(p, d)
         self._hlver = getattr(self, "_hlver", 0) + 1
 
-    def hl_todo(self):
+    def hl_todo(self, stats=None):
         """Your indexed games whose highlights haven't been looked for with the current settings."""
         idx, hl = self.dindex()["demos"], self.hl_cache()
+        if stats is None: stats = self.demo_stats()
         out = []
-        for f in self.all_demos():
-            k = self.demo_key(f); r = idx.get(k)
+        for f in sorted(stats):
+            k = stats[f][2]; r = idx.get(k)
             if r and r.get("played") and k not in hl: out.append(f)
         return out
 
@@ -468,8 +521,10 @@ class State:
         """Looks for highlights in your games that don't have them yet (newest first), in worker processes."""
         s = self.settings; folder = s["demo_dir"]; hl = self.hl_cache(); cfg = self.hl_cfg()
         idx = self.dindex()["demos"]
-        todo = sorted(self.hl_todo() if files is None else
-                      [f for f in files if self.demo_key(f) not in hl and (idx.get(self.demo_key(f)) or {}).get("played")],
+        stats = self.demo_stats()
+        sizes = {f: v[0] for f, v in stats.items()}
+        todo = sorted(self.hl_todo(stats) if files is None else
+                      [f for f in files if f in stats and stats[f][2] not in hl and (idx.get(stats[f][2]) or {}).get("played")],
                       key=lambda f: demoindex.stamp(f) or demoindex.dt.datetime.min, reverse=True)
         if not todo:
             if not keep_text: self.job["text"] = "Every game's highlights are already known."
@@ -480,8 +535,8 @@ class State:
         for i in range(0, len(todo), B):
             if self.cancel: self.log("Finding highlights stopped; it continues where it left off next time."); break
             chunk = todo[i:i + B]
-            for f, ms in engine.scan_batch(s["udt_dll"], folder, chunk, cfg).items():
-                hl[self.demo_key(f)] = ms
+            for f, ms in engine.scan_batch(s["udt_dll"], folder, chunk, cfg, sizes=sizes).items():
+                hl[stats[f][2]] = ms
             self.job["done"] += len(chunk)
             rate = (time.time() - t0) / (i + len(chunk))
             self.job["text"] = f"Finding highlights: {self.job['done']}/{len(todo)} games, about {rate * (len(todo) - i - len(chunk)) / 60:.0f} min left"
@@ -512,7 +567,7 @@ class State:
         if self.moments.get("scan"):              # the open saved scan keeps it too
             e = self.load_scan(self.moments["scan"])
             if e is not None and not any(x["id"] == m["id"] for x in e["list"]):
-                e["list"].insert(0, m); json.dump(e, open(os.path.join(SCANS, e["id"] + ".json"), "w", encoding="utf-8"))
+                e["list"].insert(0, m); _write_json(os.path.join(SCANS, e["id"] + ".json"), e)
         self.log(f"Added to Moments: {title} on {m['map']} ({m['date']})")
         return m["id"]
 
@@ -567,9 +622,7 @@ class State:
         return {"ok": True, "file": "demo-clips/" + os.path.basename(out) if save else ""}
 
     def save_dindex(self):
-        tmpf = DINDEX + ".part"
-        json.dump(self.dindex(), open(tmpf, "w", encoding="utf-8"), separators=(",", ":"))
-        os.replace(tmpf, DINDEX)
+        _write_json(DINDEX, self.dindex(), separators=(",", ":"))
 
     def matches_version(self):
         """Changes whenever the Matches data would: new index records, demos or screenshots added or removed."""
@@ -584,17 +637,17 @@ class State:
         cached = getattr(self, "_mcache", None)
         if cached and cached["version"] == v: return cached
         idx = self.dindex()["demos"]; shots = self.shots(); out, names, missing, seen, stale = [], {}, 0, {}, 0
-        hl = self.hl_cache()
+        hl = self.hl_cache(); stats = self.demo_stats(); all_files = sorted(stats)
         pid = {}             # SteamID -> number: each game lists who was in it as numbers into "pids" (small to send)
-        for f in self.all_demos():
-            r = idx.get(self.demo_key(f))
+        for f in all_files:
+            dk = stats[f][2]; r = idx.get(dk)
             if r is None: missing += 1; continue
             if r.get("nv", 1) < demoindex.NAMES_V or ("wacc" in r and r.get("av", 1) < weaponstats_v()): stale += 1
             if not r.get("played"): continue                     # only your games are shown; the rest stay indexed
             row = {k: r[k] for k in ("file", "when", "date", "map", "type", "dur", "result", "played", "me", "fb", "fd", "rounds",
                                      "fragsW", "deathsW", "wacc", "killed", "killedBy", "forfeit") if k in r}
             row["shot"] = demoindex.shot_for(f, shots)
-            found = hl.get(self.demo_key(f))       # this game's highlights: [finder, weapon, title]; absent = not looked for
+            found = hl.get(dk)       # this game's highlights: [finder, weapon, title]; absent = not looked for
             if found is not None:
                 gs = (r.get("window") or [1])[0] - 1
                 rk = (self.settings["finders"].get("railkills") or {}).get("min", 1) >= 2   # at 1 every rail kill would count
@@ -609,20 +662,24 @@ class State:
                     seen[pl["sid"]] = seen.get(pl["sid"], 0) + 1
                     if pl.get("name"): c = names.setdefault(pl["sid"], {}); c[pl["name"]] = c.get(pl["name"], 0) + 1
         people = {sid: {"name": max(c, key=c.get), "aliases": sorted(c, key=lambda k: -c[k])[:8], "games": seen.get(sid, 0)} for sid, c in names.items()}
-        self._mcache = {"list": out, "people": people, "pids": list(pid), "unindexed": missing, "stale": stale, "indexed": len(self.all_demos()) - missing, "version": v,
+        self._mcache = {"list": out, "people": people, "pids": list(pid), "unindexed": missing, "stale": stale, "indexed": len(all_files) - missing, "version": v,
                         "hlTodo": sum(1 for x in out if "hl" not in x)}
         return self._mcache
 
     SHOT_SIZES = {"thumb": 320, "pop": 1400}
+    SHOT_EXT = (".jpg", ".jpeg", ".png", ".tga")
     SCOREBOARD = (0.13, 0.02, 0.87, 0.75)   # where QL's match summary sits in the screenshot (fractions)
 
     def thumb(self, shot, size="thumb"):
         """A screenshot: 'full' as taken, or cropped to the scoreboard and scaled ('thumb', 'pop'), cached."""
-        src = os.path.join(self.shots_dir(), os.path.basename(shot))
-        if not os.path.isfile(src): return None
+        name = os.path.basename(str(shot or ""))
+        if not name or os.path.splitext(name)[1].lower() not in self.SHOT_EXT: return None
+        sdir = os.path.realpath(self.shots_dir())
+        src = os.path.realpath(os.path.join(sdir, name))
+        if not src.startswith(sdir + os.sep) or not os.path.isfile(src): return None
         if size == "full" or size not in self.SHOT_SIZES: return src
         os.makedirs(THUMBS, exist_ok=True)
-        dst = os.path.join(THUMBS, f"{size}-{os.path.basename(shot)}")
+        dst = os.path.join(THUMBS, f"{size}-{name}")
         if not os.path.exists(dst):
             from PIL import Image
             with Image.open(src) as im:
@@ -634,7 +691,8 @@ class State:
         return dst
 
     def log(self, text):
-        self.job["log"] = (self.job["log"] + [time.strftime("%H:%M:%S ") + text])[-200:]
+        with self.job_lock:
+            self.job["log"] = (self.job["log"] + [time.strftime("%H:%M:%S ") + text])[-200:]
 
     # -------------------------------------------------------------------------------------------- scanning
     def all_demos(self):
@@ -659,13 +717,13 @@ class State:
 
     def demo_list(self):
         """Every demo in the folder for the picker, newest first."""
-        d = self.settings["demo_dir"]; out = []; shots = self.shots()
-        for f in self.all_demos():
+        stats = self.demo_stats(); out = []; shots = self.shots()
+        for f in sorted(stats):
             m = re.search(r"(\d{4})_(\d{2})_(\d{2})-(\d{2})_(\d{2})_\d{2}", f)
             out.append({"name": f, "when": f"{m.group(1)}-{m.group(2)}-{m.group(3)} {m.group(4)}:{m.group(5)}" if m else "",
                         "type": f.split("-", 1)[0] if "-" in f else "", "map": engine.demo_map(f),
                         "shot": demoindex.shot_for(f, shots),
-                        "mb": round(os.path.getsize(os.path.join(d, f)) / 1e6, 1)})
+                        "mb": round(stats[f][0] / 1e6, 1)})
         out.sort(key=lambda x: (x["when"], x["name"]), reverse=True)
         return out
 
@@ -676,12 +734,13 @@ class State:
         sig = hashlib.sha1(json.dumps([engine.ENGINE_VERSION, cfg], sort_keys=True).encode()).hexdigest()[:16]
         os.makedirs(CACHE, exist_ok=True)
         cpath = os.path.join(CACHE, sig + ".json")
-        try: cache = json.load(open(cpath, encoding="utf-8"))
-        except (OSError, ValueError): cache = {}
+        cache = _read_json(cpath, {})
         files = self.demo_files()
         files = self.only_with_players(files, cfg)
-        key = lambda f: "%s|%d|%d" % (os.path.join(folder, f), os.path.getsize(os.path.join(folder, f)),
-                                      int(os.path.getmtime(os.path.join(folder, f))))
+        stats = self.demo_stats()
+        sizes = {f: v[0] for f, v in stats.items()}
+        key = lambda f: f"{os.path.join(folder, f)}|{stats[f][0]}|{stats[f][1]}" if f in stats else (
+            f"{os.path.join(folder, f)}|{os.path.getsize(os.path.join(folder, f))}|{int(os.path.getmtime(os.path.join(folder, f)))}")
         todo = [f for f in files if key(f) not in cache]
         self.job.update(total=len(files), done=len(files) - len(todo),
                         text=f"Scanning {len(todo)} demos ({len(files) - len(todo)} already known)")
@@ -691,13 +750,13 @@ class State:
         for i in range(0, len(todo), B):
             if self.cancel: self.log("Scan stopped."); break
             chunk = todo[i:i + B]
-            for f, ms in engine.scan_batch(s["udt_dll"], folder, chunk, cfg).items():
+            for f, ms in engine.scan_batch(s["udt_dll"], folder, chunk, cfg, sizes=sizes).items():
                 cache[key(f)] = ms
             self.job["done"] += len(chunk)
             rate = (time.time() - t0) / (i + len(chunk))
             self.job["text"] = f"Scanning: {self.job['done']}/{len(files)} demos, about {rate * (len(todo) - i - len(chunk)) / 60:.0f} min left"
-            if (i // B) % 8 == 7: json.dump(cache, open(cpath, "w", encoding="utf-8"))
-        json.dump(cache, open(cpath, "w", encoding="utf-8"))
+            if (i // B) % 8 == 7: _write_json(cpath, cache)
+        _write_json(cpath, cache)
         allm = [m for f in files if key(f) in cache for m in cache[key(f)]]
         allm.sort(key=lambda m: (m["date"], m["demo"], m["t0"]), reverse=True)
         scanned = len([f for f in files if key(f) in cache])
@@ -716,21 +775,25 @@ class State:
         r = render.Renderer(self.settings, self.log)
         t0 = time.time()
         def progress(i, mid_, state, file):
-            self.job["status"][mid_] = state
+            with self.job_lock:
+                self.job["status"][mid_] = state
             if file:
                 m = next(x for x in want if x["id"] == mid_)
                 demo = os.path.splitext(file)[0] + ".dm_91"   # render.py cuts to .dm_91
-                self.renders[mid_] = {"file": file, "at": time.strftime("%Y-%m-%d %H:%M"), "title": m["title"], "map": m["map"],
-                                      "preset": (video or {}).get(mid_, {}).get("preset", ""),
-                                      "encoder": getattr(r, "encoder_used", ""),
-                                      "date": m["date"], "scan": self.moments.get("name", ""),
-                                      "demo": f"demo-clips/{demo}" if os.path.isfile(os.path.join(self.settings["output_dir"], "demo-clips", demo)) else ""}
+                with self.renders_lock:
+                    self.renders[mid_] = {"file": file, "at": time.strftime("%Y-%m-%d %H:%M"), "title": m["title"], "map": m["map"],
+                                          "preset": (video or {}).get(mid_, {}).get("preset", ""),
+                                          "encoder": getattr(r, "encoder_used", ""),
+                                          "date": m["date"], "scan": self.moments.get("name", ""),
+                                          "demo": f"demo-clips/{demo}" if os.path.isfile(os.path.join(self.settings["output_dir"], "demo-clips", demo)) else ""}
                 self.save_renders()
             if state == "done" or state.startswith("failed"):
-                self.job["done"] = i + 1
+                with self.job_lock:
+                    self.job["done"] = i + 1
                 self.log(f"{i + 1}/{len(want)} {state} {file}")
-            left = (time.time() - t0) / max(1, self.job["done"]) * (len(want) - self.job["done"]) if self.job["done"] else 0
-            self.job["text"] = f"Clip {i + 1} of {len(want)}: {state}" + (f" · about {left / 60:.0f} min left" if left else "")
+            with self.job_lock:
+                left = (time.time() - t0) / max(1, self.job["done"]) * (len(want) - self.job["done"]) if self.job["done"] else 0
+                self.job["text"] = f"Clip {i + 1} of {len(want)}: {state}" + (f" · about {left / 60:.0f} min left" if left else "")
         n = r.run(want, self.moments["folder"], progress, lambda: self.cancel, video or {})
         self.job["text"] = f"Rendered {n} of {len(want)} clips." + (" Stopped." if self.cancel else "")
         self.log(self.job["text"])
@@ -767,6 +830,8 @@ class State:
                 self.job["text"] = f"Error: {ex}"
                 self.log(traceback.format_exc()[-800:])
             finally:
+                if kind in ("index", "games", "highlights", "scan"):
+                    engine.stop_pool(force=False)     # free idle worker RAM between jobs
                 self.job["running"] = False
         threading.Thread(target=run, daemon=True).start()
         return True
@@ -791,21 +856,23 @@ class State:
         d = os.path.realpath(self.settings["output_dir"])
         if self.job.get("running") and self.job.get("kind") == "render":
             return {"error": "A render is running. Delete videos when it has finished."}
-        by_file = {r["file"]: k for k, r in self.renders.items()}
-        paths, gone = [], []
-        for n in names:
-            p = os.path.realpath(os.path.join(d, n))
-            if os.path.dirname(p) != d or not p.lower().endswith(".mp4") or not os.path.isfile(p): continue
-            paths.append(p); gone.append(n)
-            k = by_file.get(n)
-            demo = self.renders.get(k, {}).get("demo", "") if k else ""
-            if with_demo and demo:
-                q = os.path.realpath(os.path.join(d, demo))
-                if q.startswith(os.path.join(d, "demo-clips") + os.sep) and os.path.isfile(q): paths.append(q)
+        with self.renders_lock:
+            by_file = {r["file"]: k for k, r in self.renders.items()}
+            paths, gone = [], []
+            for n in names:
+                p = os.path.realpath(os.path.join(d, n))
+                if os.path.dirname(p) != d or not p.lower().endswith(".mp4") or not os.path.isfile(p): continue
+                paths.append(p); gone.append(n)
+                k = by_file.get(n)
+                demo = self.renders.get(k, {}).get("demo", "") if k else ""
+                if with_demo and demo:
+                    q = os.path.realpath(os.path.join(d, demo))
+                    if q.startswith(os.path.join(d, "demo-clips") + os.sep) and os.path.isfile(q): paths.append(q)
         if not paths: return {"error": "Nothing to delete."}
         if not recycle(paths): return {"error": "Windows could not move the files to the Recycle Bin (is one open in a player?)."}
-        for n in gone:
-            if not os.path.exists(os.path.join(d, n)) and by_file.get(n): self.renders.pop(by_file[n], None)
+        with self.renders_lock:
+            for n in gone:
+                if not os.path.exists(os.path.join(d, n)) and by_file.get(n): self.renders.pop(by_file[n], None)
         self.save_renders()
         self.log(f"Moved {len(gone)} video(s) to the Recycle Bin.")
         return {"ok": True, "deleted": len(gone)}
@@ -913,18 +980,120 @@ def auto_name(snap):
     return " · ".join([rng] + (parts or ["no finders"]))
 
 
+_BAD_CTRL = re.compile(r"[\x00-\x1f\x7f]")
+_EXE_RE = {"wolfcam_exe": re.compile(r"^wolfcam[\w.-]*\.exe$", re.I),
+           "ffmpeg_exe": re.compile(r"^ffmpeg[\w.-]*\.exe$", re.I)}
+_SETTING_STR = ("demo_dir", "date_from", "date_to", "me", "output_dir", "last_preset")
+_SETTING_BOOL = ("setup_done", "skip_clips", "keep_demo_clips", "watch_ww", "render_front")
+_SETTING_NUM = {"lead": (0, 120), "tail": (0, 120), "handle": (0, 60), "fps": (24, 240),
+                "crf": (0, 51), "aa": (0, 16), "discord_mb": (5, 1000)}
+_SETTING_ENUM = {"range": set(RANGES), "demo_mode": {"range", "pick"}, "encoder": {"auto", "gpu", "cpu"},
+                 "cpu_use": {"light", "balanced", "full"}, "look": set(render.LOOKS),
+                 "render_res": {"1080", "1440to1080", "1440"}, "quality": {"discord", "sharing", "editing"},
+                 "blur": {0, 4, 8}}
+
+
+def _clean_str(v, maxlen=500):
+    if not isinstance(v, str) or _BAD_CTRL.search(v): return None
+    return v[:maxlen]
+
+
+def clean_settings(body, current):
+    """Allowlists and validates settings coming from /api/settings (rejects unknown keys and dangerous overrides)."""
+    if not isinstance(body, dict): return {}
+    out = {}
+    for k in _SETTING_STR:
+        if k in body:
+            s = _clean_str(body[k])
+            if s is not None: out[k] = s
+    if "me" in out and out["me"] and not re.fullmatch(r"7656119\d{10}", out["me"]):
+        out.pop("me")
+    for k in ("date_from", "date_to"):
+        if k in out and out[k] and not re.fullmatch(r"\d{4}-\d{2}-\d{2}", out[k]):
+            out.pop(k)
+    for k, pat in _EXE_RE.items():
+        if k in body:
+            s = _clean_str(body[k])
+            if s == "" or (s is not None and pat.match(os.path.basename(s))):
+                out[k] = s
+    if "udt_dll" in body and not os.path.isfile(BUNDLED_UDT):
+        s = _clean_str(body["udt_dll"])
+        if s == "" or (s is not None and os.path.basename(s).lower() == "udt.dll"):
+            out["udt_dll"] = s
+    for k in _SETTING_BOOL:
+        if k in body and isinstance(body[k], bool): out[k] = body[k]
+    for k, (lo, hi) in _SETTING_NUM.items():
+        if k in body:
+            try:
+                v = float(body[k]) if k == "discord_mb" else int(body[k])
+                if lo <= v <= hi: out[k] = v
+            except (TypeError, ValueError): pass
+    for k, allowed in _SETTING_ENUM.items():
+        if k in body:
+            v = body[k]
+            if k == "blur":
+                try: v = int(v)
+                except (TypeError, ValueError): continue
+            if v in allowed: out[k] = v
+    if "picked" in body and isinstance(body["picked"], list):
+        out["picked"] = [os.path.basename(x) for x in body["picked"][:20000]
+                         if isinstance(x, str) and not _BAD_CTRL.search(x) and "/" not in x and "\\" not in x]
+    if "players" in body and isinstance(body["players"], list):
+        pl = []
+        for p in body["players"][:500]:
+            if not isinstance(p, dict): continue
+            lbl = _clean_str(p.get("label", ""), 120)
+            sid = _clean_str(p.get("steamid", ""), 20)
+            if not lbl or not sid or not re.fullmatch(r"7656119\d{10}", sid): continue
+            alts = [a for a in (p.get("alts") or [])[:50] if isinstance(a, str) and re.fullmatch(r"7656119\d{10}", a)]
+            pl.append({"label": lbl, "steamid": sid, "alts": alts,
+                       "on": bool(p.get("on", True)), "don": bool(p.get("don", p.get("on", True)))})
+        out["players"] = pl
+    if "finders" in body and isinstance(body["finders"], dict):
+        fs = {}
+        for fk, fv in body["finders"].items():
+            if fk not in DEFAULTS["finders"] or not isinstance(fv, dict): continue
+            fdef = DEFAULTS["finders"][fk]; clean_f = {}
+            for ok, ov in fv.items():
+                if ok not in fdef: continue
+                if isinstance(fdef[ok], bool) and isinstance(ov, bool): clean_f[ok] = ov
+                elif isinstance(fdef[ok], (int, float)) and not isinstance(ov, bool):
+                    try:
+                        nv = float(ov) if isinstance(fdef[ok], float) else int(ov)
+                        if 0 <= nv <= 100000: clean_f[ok] = nv
+                    except (TypeError, ValueError): pass
+            if clean_f: fs[fk] = clean_f
+        if fs: out["finders"] = fs
+    if "video_presets" in body and isinstance(body["video_presets"], list):
+        vps = []
+        for vp in body["video_presets"][:100]:
+            if not isinstance(vp, dict): continue
+            nm = _clean_str(vp.get("name", ""), 60)
+            if not nm: continue
+            cv = clean_video(vp); cv["name"] = nm
+            vps.append(cv)
+        out["video_presets"] = vps
+    return out
+
+
 def handler(st, key, port):
     class H(http.server.BaseHTTPRequestHandler):
         def log_message(self, *a): pass
 
         def _ok_origin(self):
-            return self.headers.get("Host") in (f"127.0.0.1:{port}", f"localhost:{port}")
+            allowed = (f"127.0.0.1:{port}", f"localhost:{port}")
+            if self.headers.get("Host") not in allowed: return False
+            origin = self.headers.get("Origin")
+            if origin and origin not in (f"http://{h}" for h in allowed): return False
+            return True
 
-        def _send(self, code, body, ctype="application/json"):
+        def _send(self, code, body, ctype="application/json", csp=None):
             data = body if isinstance(body, bytes) else json.dumps(body).encode()
             self.send_response(code)
             self.send_header("Content-Type", ctype); self.send_header("Content-Length", str(len(data)))
             self.send_header("Cache-Control", "no-store"); self.send_header("X-Content-Type-Options", "nosniff")
+            self.send_header("Referrer-Policy", "no-referrer"); self.send_header("X-Frame-Options", "DENY")
+            if csp: self.send_header("Content-Security-Policy", csp)
             self.end_headers(); self.wfile.write(data)
 
         def do_GET(self):
@@ -933,10 +1102,17 @@ def handler(st, key, port):
             if u.path == "/":
                 if not secrets.compare_digest(parse_qs(u.query).get("k", [""])[0], key):
                     return self._send(403, b"Open QL Highlights from its shortcut.", "text/plain")
-                page = open(os.path.join(CODE, "ui.html"), encoding="utf-8").read().replace("__KEY__", key).replace("__VERSION__", VERSION)
-                return self._send(200, page.encode(), "text/html; charset=utf-8")
+                nonce = secrets.token_urlsafe(16)
+                with open(os.path.join(CODE, "ui.html"), encoding="utf-8") as fh:
+                    page = fh.read().replace("__KEY__", key).replace("__VERSION__", VERSION).replace("__NONCE__", nonce)
+                csp = (f"default-src 'none'; script-src 'nonce-{nonce}'; script-src-attr 'none'; "
+                       "style-src 'unsafe-inline'; img-src 'self' data:; connect-src 'self'; "
+                       "base-uri 'none'; form-action 'none'; frame-ancestors 'none'")
+                return self._send(200, page.encode(), "text/html; charset=utf-8", csp=csp)
             if u.path == "/favicon.ico":
-                try: return self._send(200, open(os.path.join(RES, "icon.ico"), "rb").read(), "image/x-icon")
+                try:
+                    with open(os.path.join(RES, "icon.ico"), "rb") as fh:
+                        return self._send(200, fh.read(), "image/x-icon")
                 except OSError: return self._send(404, {"error": "not found"})
             if u.path == "/api/shot":      # images are loaded by <img>, so the key comes in the query
                 q = parse_qs(u.query)
@@ -944,14 +1120,19 @@ def handler(st, key, port):
                 try: p = st.thumb(q.get("f", [""])[0], q.get("size", ["thumb"])[0])
                 except Exception: p = None
                 if not p: return self._send(404, {"error": "not found"})
-                return self._send(200, open(p, "rb").read(), "image/jpeg")
+                ext = os.path.splitext(p)[1].lower()
+                mime = "image/png" if ext == ".png" else "image/x-tga" if ext == ".tga" else "image/jpeg"
+                with open(p, "rb") as fh:
+                    return self._send(200, fh.read(), mime)
+            if u.path == "/api/ping":
+                return self._send(200, {"app": "ql-highlights", "version": VERSION})
             if not secrets.compare_digest(self.headers.get("X-Key", ""), key): return self._send(403, {"error": "forbidden"})
             st.seen = time.time()
             if u.path == "/api/setup": return self._send(200, st.setup_info())
             if u.path == "/api/update": return self._send(200, st.update_info(parse_qs(u.query).get("force") == ["1"]))
             if u.path == "/api/state":
                 ww = bool(render.wolf_whisperer(st.settings.get("wolfcam_exe")))     # the Watch-in-Wolf-Whisperer option
-                return self._send(200, {"settings": dict(st.settings, has_ww=ww), "job": st.job, "problems": st.check(),
+                return self._send(200, {"settings": dict(st.settings, has_ww=ww), "job": st.job_snapshot(), "problems": st.check(),
                                         "counts": {"moments": len(st.moments["list"]), "scanned": st.moments.get("scanned", 0)}})
             if u.path == "/api/moments": return self._send(200, st.with_files())
             if u.path == "/api/scans": return self._send(200, {"list": st.scan_index(), "open": st.moments.get("scan", "")})
@@ -988,12 +1169,23 @@ def handler(st, key, port):
         def do_POST(self):
             if not self._ok_origin() or not secrets.compare_digest(self.headers.get("X-Key", ""), key):
                 return self._send(403, {"error": "forbidden"})
-            n = int(self.headers.get("Content-Length") or 0)
-            body = json.loads(self.rfile.read(min(n, 5_000_000)) or b"{}")
+            try:
+                n = int(self.headers.get("Content-Length") or 0)
+            except ValueError:
+                return self._send(400, {"error": "invalid content length"})
+            if n < 0: return self._send(400, {"error": "invalid content length"})
+            if n > 5_000_000: return self._send(413, {"error": "request too large"})
+            try:
+                body = json.loads(self.rfile.read(n) or b"{}")
+            except (ValueError, UnicodeDecodeError):
+                return self._send(400, {"error": "invalid json"})
+            if not isinstance(body, dict):
+                return self._send(400, {"error": "expected json object"})
             p = urlparse(self.path).path
             if p == "/api/settings":
-                if st.job["running"] and st.job["kind"] in ("scan", "render"): return self._send(409, {"error": "Wait for the current job to finish."})
-                st.settings = merged(DEFAULTS, merged(st.settings, body)); st.save()
+                if st.job["running"]: return self._send(409, {"error": "Wait for the current job to finish."})
+                clean = clean_settings(body, st.settings)
+                st.settings = merged(DEFAULTS, merged(st.settings, clean)); st.save()
                 return self._send(200, {"ok": True})
             st.seen = time.time()
             if p == "/api/setup/install":
@@ -1061,7 +1253,7 @@ def handler(st, key, port):
                     name = str(body.get("name", "")).strip()[:200]
                     if not name: return self._send(400, {"error": "Give it a name."})
                     e = st.load_scan(sid); e["name"] = name
-                    json.dump(e, open(os.path.join(SCANS, sid + ".json"), "w", encoding="utf-8"))
+                    _write_json(os.path.join(SCANS, sid + ".json"), e)
                     if st.moments.get("scan") == sid: st.moments["name"] = name; st.save_moments()
                 elif act == "delete":
                     os.remove(os.path.join(SCANS, sid + ".json"))
@@ -1135,13 +1327,22 @@ def open_window(url):
 
 
 def main():
-    # already running? open it again instead of starting a second copy
+    # already running? verify it is QL Highlights before reopening its window
     try:
-        sess = json.load(open(SESSION))
-        with socket.create_connection(("127.0.0.1", sess["port"]), timeout=1):
-            if not os.environ.get("QLH_NOBROWSER"): open_window(sess["url"])
-            print("QL Highlights is already running:", sess["url"]); return
-    except (OSError, ValueError, KeyError):
+        sess = _read_json(SESSION, None)
+        if isinstance(sess, dict) and "port" in sess and "url" in sess:
+            import http.client
+            conn = http.client.HTTPConnection("127.0.0.1", int(sess["port"]), timeout=1)
+            try:
+                conn.request("GET", "/api/ping", headers={"Host": f"127.0.0.1:{int(sess['port'])}"})
+                resp = conn.getresponse()
+                info = json.loads(resp.read(4096) or b"{}")
+                if resp.status == 200 and info.get("app") == "ql-highlights":
+                    if not os.environ.get("QLH_NOBROWSER"): open_window(sess["url"])
+                    print("QL Highlights is already running."); return
+            finally:
+                conn.close()
+    except (OSError, ValueError, KeyError, TypeError):
         pass
     st = State(); key = secrets.token_urlsafe(24)
     try:     # a render or preview that never finished (closed or crashed mid-clip) left WolfcamQL's files swapped
@@ -1154,8 +1355,8 @@ def main():
     except OSError: srv = http.server.ThreadingHTTPServer(("127.0.0.1", 0), None); port = srv.server_address[1]
     srv.RequestHandlerClass = handler(st, key, port)
     url = f"http://127.0.0.1:{port}/?k={key}"
-    json.dump({"port": port, "url": url}, open(SESSION, "w"))
-    print(f"QL Highlights {VERSION} running at {url}\nClose the QL Highlights window (or this one) to quit.", flush=True)
+    _write_json(SESSION, {"port": port, "url": url})
+    print(f"QL Highlights {VERSION} running on http://127.0.0.1:{port}/\nClose the QL Highlights window (or this one) to quit.", flush=True)
     if FROZEN:       # no console window to close: quit once the page has been gone a while and nothing is running
         def idle():
             while True:

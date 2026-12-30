@@ -49,12 +49,12 @@ def analyse(rec):
         if not rounds or not snaps: continue
         # group rounds into blocks bounded by scoreboard snapshots before start / after end
         block = []
-        for r in rounds:
+        for idx, r in enumerate(rounds):
             block.append(r)
             before = [s for s in snaps if s[0] <= block[0]["start"]]
             after = [s for s in snaps if s[0] >= r["end"]]
             if not after: break
-            nxt = rounds[rounds.index(r) + 1] if rounds.index(r) + 1 < len(rounds) else None
+            nxt = rounds[idx + 1] if idx + 1 < len(rounds) else None
             a = after[0]
             if nxt and a[0] > nxt["start"]:
                 continue  # no snapshot in this intermission: merge with next round

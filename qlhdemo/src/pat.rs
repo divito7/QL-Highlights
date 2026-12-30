@@ -5,6 +5,7 @@
 
 use crate::fields::*;
 use crate::{Ent, Ps};
+use std::io::Write;
 
 const ENTITYNUM_NONE: i64 = 1023;
 const ET_PLAYER: i64 = 1;
@@ -248,7 +249,7 @@ impl Pat {
             }
             let air = (v.last_update.wrapping_sub(v.last_zchange)).max(0) as u32;
             if self.a.min_air > 0 && air < self.a.min_air { continue; }
-            out.extend_from_slice(format!("[\"M\",{},{}],\n", self.gs, t).as_bytes());
+            let _ = write!(out, "[\"M\",{},{}],\n", self.gs, t);
         }
     }
 
@@ -300,7 +301,7 @@ impl Pat {
                 if old.tele != new.tele { return; }
                 if quat_angle_diff(&qn, &quat_from_euler_deg(&old.ang)) < self.a.min_angle { return; }
             }
-            out.extend_from_slice(format!("[\"F\",{},{}],\n", self.gs, t).as_bytes());
+            let _ = write!(out, "[\"F\",{},{}],\n", self.gs, t);
         }
     }
 }

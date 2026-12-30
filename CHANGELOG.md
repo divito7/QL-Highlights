@@ -1,5 +1,27 @@
 # Changelog
 
+## 0.10.13
+
+- **Rail kill clips start at the first rail hit.** The finder counts every rail that hit the player during their life, which can be half a minute or more, but clips started 5 s before the kill, so they often showed only the last hit or two (31 of 38 rail kills in 150 recent games). Clips now start at the first of those hits, and titles say how long it took, for example "Rail kill · 3 hits in 11 s". Saved scans are redone once (engine version 5).
+- **Security hardening.**
+  - Fixed escaping of single quotes and removed inline HTML event handlers in the UI (closes a screenshot-filename script injection path).
+  - Added Content-Security-Policy (with per-request script nonce), `Referrer-Policy: no-referrer`, `X-Frame-Options: DENY`, and `Origin` checks on POST requests.
+  - Validated all keys, types, ranges, and executable names on `POST /api/settings`; restricted thumbnail serving to image extensions inside the screenshots folder.
+  - Passed file/folder picker text via environment variables instead of PowerShell string interpolation.
+  - Hardened the updater and tool downloader: HTTPS GitHub-only redirects, NTFS ADS (`:`) and extension checks, zip extraction size caps, and version validation in the launcher's `current.txt` handling.
+  - Stopped writing the session key to stdout / `app.log`, and verified the running server via `/api/ping` before reusing `.session`.
+- **Reliability & rendering fixes.**
+  - Atomic JSON writes (temp file + replace) with `with open(...)` across settings, moments, renders, scans, and caches; added request JSON/size guards (`400`/`413`) and locks around job state and render records.
+  - Fixed the commented-out `"cpu_use": "balanced"` default and blocked settings changes during any running job.
+  - Isolated per-request temp folders for event logs (fixes concurrent `/api/events` races).
+  - Multi-part split AVI recordings are now concatenated instead of dropping extra segments; two-pass `x264pass` temp files moved to `work/`; Stop/Cancel now interrupts active FFmpeg encodes.
+  - Wrapped `AttachThreadInput` in `try/finally` and removed synthetic Alt key presses when bringing WolfcamQL to the front.
+- **CPU, memory & speed optimizations.**
+  - Capped "Light" CPU mode at 4 workers, shut down the worker pool gracefully after jobs finish (frees idle RAM and avoids orphaned temp folders).
+  - Single `os.scandir()` pass per demo folder instead of repeated stat calls, and cached video reconciliation.
+  - Faster kill-feed enrichment, event-log round/player lookups (`bisect`), and Impressive round grouping.
+  - Rust demo reader (`qlhdemo`): halved entity state size (`i32`), removed per-event `format!` allocations, added file/output size caps (256 MB), FFI null checks, and sound boxed-slice deallocation.
+
 ## 0.10.12
 
 - **GPU video encoding.** The render window has an Encoder choice. Auto, the default, encodes Editing and Sharing quality on the graphics card (AMD, NVIDIA or Intel, whichever works on this PC) and Discord clips with x264, which looks clearly better under a size limit. A GPU encode is about 5x faster at the same quality, with files about 40% larger. If the GPU encoder fails, the clip is encoded with x264 instead and the render log says so. Each video's record notes which encoder made it.

@@ -2,7 +2,7 @@
 and config strings). One record per demo: your line of the scoreboard, everyone's line, the result, and who you killed
 and who killed you, by SteamID. About 0.1 s per demo.
 Also matches QL's end-of-match screenshots (baseq3/screenshots, named like the demo but with the match-end time)."""
-import bisect, ctypes as C, datetime as dt, json, os, re, shutil
+import bisect, ctypes as C, datetime as dt, json, os, re, shutil, tempfile
 import engine
 
 PLUGINS = (1, 2, 3, 4, 5)        # GameState, Obituaries, Stats, RawCommands, RawConfigStrings
@@ -265,23 +265,31 @@ def index_part(dll, folder, files, me, tmp):
 def index_batch(dll, folder, files, me, tmp):
     """{file: record} for a batch of demo file names."""
     os.makedirs(tmp, exist_ok=True)
-    for f in os.listdir(tmp): os.remove(os.path.join(tmp, f))
-    with engine._lock:
-        u = engine.udt(dll)
-        plugins = (C.c_uint32 * len(PLUGINS))(*PLUGINS)
-        paths = (C.c_char_p * len(files))(*[os.path.join(folder, f).encode("utf-8") for f in files])
-        errs = (C.c_int32 * len(files))()
-        pa = _ParseArg(PlugIns=plugins, OutputFolderPath=tmp.encode("utf-8"), PlugInCount=len(PLUGINS), GameStateIndex=-1)
-        u.udtSaveDemoFilesAnalysisDataToJSON(C.byref(pa), C.byref(_MultiParseArg(paths, errs, len(files), 1)), C.byref(_JSONArg(0, 0)))
+    for f in os.listdir(tmp):
+        try: os.remove(os.path.join(tmp, f))
+        except OSError: pass
     out = {}
-    for f in files:
-        p = os.path.join(tmp, os.path.splitext(f)[0] + ".json")
-        try: j = json.load(open(p, encoding="utf-8", errors="replace"))
-        except (OSError, ValueError): out[f] = {"nv": NAMES_V, "file": f, "date": engine.demo_date(f), "map": engine.demo_map(f), "played": False, "error": True}; continue
-        try: out[f] = record(f, j, me)
-        except Exception as ex: out[f] = {"nv": NAMES_V, "file": f, "date": engine.demo_date(f), "map": engine.demo_map(f), "played": False, "error": str(ex)[:200]}
-        os.remove(p)
-    shutil.rmtree(tmp, ignore_errors=True)
+    try:
+        with engine._lock:
+            u = engine.udt(dll)
+            plugins = (C.c_uint32 * len(PLUGINS))(*PLUGINS)
+            paths = (C.c_char_p * len(files))(*[os.path.join(folder, f).encode("utf-8") for f in files])
+            errs = (C.c_int32 * len(files))()
+            pa = _ParseArg(PlugIns=plugins, OutputFolderPath=tmp.encode("utf-8"), PlugInCount=len(PLUGINS), GameStateIndex=-1)
+            u.udtSaveDemoFilesAnalysisDataToJSON(C.byref(pa), C.byref(_MultiParseArg(paths, errs, len(files), 1)), C.byref(_JSONArg(0, 0)))
+        for f in files:
+            p = os.path.join(tmp, os.path.splitext(f)[0] + ".json")
+            try:
+                with open(p, encoding="utf-8", errors="replace") as fh:
+                    j = json.load(fh)
+            except (OSError, ValueError):
+                out[f] = {"nv": NAMES_V, "file": f, "date": engine.demo_date(f), "map": engine.demo_map(f), "played": False, "error": True}; continue
+            try: out[f] = record(f, j, me)
+            except Exception as ex: out[f] = {"nv": NAMES_V, "file": f, "date": engine.demo_date(f), "map": engine.demo_map(f), "played": False, "error": str(ex)[:200]}
+            try: os.remove(p)
+            except OSError: pass
+    finally:
+        shutil.rmtree(tmp, ignore_errors=True)
     return out
 
 
@@ -290,17 +298,20 @@ def events(dll, path, me, tmp):
     """Chat, kills and CA rounds of one demo (the match you played in, else the longest), for the event log.
     Times: t = server time in ms (what cuts use), c = seconds since the match started (negative in warm-up)."""
     os.makedirs(tmp, exist_ok=True)
-    for f in os.listdir(tmp): os.remove(os.path.join(tmp, f))
-    pl = (0, 1, 2, 3, 4, 5)
-    with engine._lock:
-        u = engine.udt(dll)
-        plugins = (C.c_uint32 * len(pl))(*pl)
-        paths = (C.c_char_p * 1)(path.encode("utf-8")); errs = (C.c_int32 * 1)()
-        pa = _ParseArg(PlugIns=plugins, OutputFolderPath=tmp.encode("utf-8"), PlugInCount=len(pl), GameStateIndex=-1)
-        u.udtSaveDemoFilesAnalysisDataToJSON(C.byref(pa), C.byref(_MultiParseArg(paths, errs, 1, 1)), C.byref(_JSONArg(0, 0)))
-    jp = os.path.join(tmp, os.path.splitext(os.path.basename(path))[0] + ".json")
-    j = json.load(open(jp, encoding="utf-8", errors="replace"))
-    shutil.rmtree(tmp, ignore_errors=True)
+    req_tmp = tempfile.mkdtemp(prefix="ev_", dir=tmp)
+    try:
+        pl = (0, 1, 2, 3, 4, 5)
+        with engine._lock:
+            u = engine.udt(dll)
+            plugins = (C.c_uint32 * len(pl))(*pl)
+            paths = (C.c_char_p * 1)(path.encode("utf-8")); errs = (C.c_int32 * 1)()
+            pa = _ParseArg(PlugIns=plugins, OutputFolderPath=req_tmp.encode("utf-8"), PlugInCount=len(pl), GameStateIndex=-1)
+            u.udtSaveDemoFilesAnalysisDataToJSON(C.byref(pa), C.byref(_MultiParseArg(paths, errs, 1, 1)), C.byref(_JSONArg(0, 0)))
+        jp = os.path.join(req_tmp, os.path.splitext(os.path.basename(path))[0] + ".json")
+        with open(jp, encoding="utf-8", errors="replace") as fh:
+            j = json.load(fh)
+    finally:
+        shutil.rmtree(req_tmp, ignore_errors=True)
     rec = record(os.path.basename(path), j, me)
     if rec.get("window"): gsn, t0, t1 = rec["window"]
     else:
@@ -309,10 +320,19 @@ def events(dll, path, me, tmp):
     hist = _slot_history(j).get(gsn, [])
     starts = sorted(c["serverTime"] for c in j.get("rawCommands", []) if c["gameStateNumber"] == gsn
                     and re.match(r'cs 661 "\\round\\\d+"', c["rawCommand"]))
-    rnd = lambda t: sum(1 for s in starts if s <= t) if starts else 0
+    rnd = lambda t: bisect.bisect_right(starts, t) if starts else 0
     clock = lambda t: round((t - t0) / 1000) if t0 else None
-    name = lambda slot, t, clean: (_slots_at(hist, t).get(slot, (None, ""))[1] or clean or "")
-    sid = lambda slot, t: _slots_at(hist, t).get(slot, (None,))[0]
+    hist_times = [e[0] for e in hist]
+    hist_snaps = []
+    _cur = {}
+    for _, slot, s_id, s_nm in hist:
+        _cur[slot] = (s_id, s_nm)
+        hist_snaps.append(dict(_cur))
+    def slots_at_fast(t):
+        idx = bisect.bisect_right(hist_times, t) - 1
+        return hist_snaps[idx] if idx >= 0 else {}
+    name = lambda slot, t, clean: (slots_at_fast(t).get(slot, (None, ""))[1] or clean or "")
+    sid = lambda slot, t: slots_at_fast(t).get(slot, (None,))[0]
     kills = []
     for o in j.get("obituaries", []):
         if o["gameStateNumber"] != gsn or o["causeOfDeath"] == "team switch": continue

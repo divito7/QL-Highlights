@@ -135,8 +135,9 @@ def lg_burst(g, t_kill):
     return sum(x[1] for x in win), sum(x[2] for x in win)
 
 
-def rail_on_victim(g, victim, t_kill, life_start):
-    """(rails that hit the victim, rail shots fired) between the victim's spawn/round start and the kill."""
-    hits = sum(vs.count(victim) for t, vs in g["rail"] if life_start < t <= t_kill + 25)
+def rail_on_victim(g, victim, t_kill, life_start, times=False):
+    """(rails that hit the victim, rail shots fired) between the victim's spawn/round start and the kill;
+    with times, also the hit times, so a clip can start at the first one."""
+    at = [t for t, vs in g["rail"] if life_start < t <= t_kill + 25 for _ in range(vs.count(victim))]
     shots = sum(1 for t in g["rail_shots"] if life_start < t <= t_kill + 25)
-    return hits, shots
+    return (len(at), shots, at) if times else (len(at), shots)

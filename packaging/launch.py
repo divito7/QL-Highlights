@@ -28,13 +28,18 @@ def _updated_code(bundled_version):
     """Folder of an installed code update newer than the exe's own code, or None."""
     root = os.path.join(_data_dir(), "app")
     try:
-        v = open(os.path.join(root, "current.txt")).read().strip()
-        import json
-        man = json.load(open(os.path.join(root, v, "manifest.json")))
+        import json, re
+        with open(os.path.join(root, "current.txt"), encoding="utf-8") as fh:
+            v = fh.read().strip()
+        if not re.fullmatch(r"\d+\.\d+\.\d+", v): return None
+        dest = os.path.realpath(os.path.join(root, v))
+        if not dest.startswith(os.path.realpath(root) + os.sep): return None
+        with open(os.path.join(dest, "manifest.json"), encoding="utf-8") as fh:
+            man = json.load(fh)
     except (OSError, ValueError):
         return None
     if man.get("runtime") != RUNTIME or _vt(man.get("version", "0")) <= _vt(bundled_version): return None
-    return os.path.join(root, v)
+    return dest
 
 
 def _wait_for(pid):
@@ -56,7 +61,8 @@ if __name__ == "__main__":
         log = open(os.path.join(_data_dir(), "app.log"), "a", encoding="utf-8", buffering=1)
         sys.stdout = sys.stderr = log
     if len(sys.argv) > 2 and sys.argv[1] == "--after":
-        _wait_for(int(sys.argv[2]))
+        try: _wait_for(int(sys.argv[2]))
+        except ValueError: pass
     os.environ["QLH_RUNTIME"] = str(RUNTIME)
     try:
         import app

@@ -8,7 +8,7 @@ Finders (all keyed on SteamIDs, so in-game aliases don't matter):
   flick / midair / multirail - UDT's own pattern analyzers, run for the demo taker
   railstreak- N+ rail hits in a row without a miss (slow: pure-Python snapshot reader, ~1 s per demo)
 """
-import ctypes as C, hashlib, os, re, sys, threading
+import bisect, ctypes as C, hashlib, os, re, sys, threading
 
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))   # helper modules live next to this file (also for worker processes)
 from udt_patterns import (ParseArg, MultiParseArg, PatternInfo, PatternSearchArg, SearchResults,
@@ -19,7 +19,7 @@ import impressives as _imp                                           # noqa: E40
 
 CS_PLAYERS, CS_ROUND = 529, 661
 DEMO_EXT = (".dm_91", ".dm_90", ".dm_73")
-ENGINE_VERSION = 4   # 2: weapon + opponents on every moment; 3: whole opponent names (0.10.8), Last standing; 4: Last standing roster fix
+ENGINE_VERSION = 5   # 2: weapon + opponents on every moment; 3: whole opponent names (0.10.8), Last standing; 4: Last standing roster fix; 5: rail kills start at the first hit
 FINDERS = ("kills", "deaths", "fragrun", "impressive", "clutch", "flick", "midair", "multirail", "railstreak", "lgkills", "railkills")
 WEAPON_FINDERS = ("lgkills", "railkills")   # need weaponstats (snapshot entities, ~4 s per demo)
 
@@ -193,9 +193,24 @@ def enrich(moments, tl, cfg, pad=300):
     """Fills weapon + opponents from your kills inside each moment's time span (moments that have them already are kept)."""
     me = cfg["me"].strip()
     players = {p["steamid"].strip(): p["label"].strip() for p in cfg["players"] + cfg.get("death_players", []) if p.get("steamid", "").strip()}
+    by_gs, times_gs = {}, {}
+    for x in tl:
+        if x[2] == me:
+            by_gs.setdefault(x[0], []).append(x)
+    for gs, lst in by_gs.items():
+        if any(lst[i][1] > lst[i + 1][1] for i in range(len(lst) - 1)):
+            lst.sort(key=lambda x: x[1])
+        times_gs[gs] = [x[1] for x in lst]
     for m in moments:
         if m.get("weapon") or m.get("opponents"): continue
-        ks = [x for x in tl if x[0] == m["gs"] and x[2] == me and m["t0"] - pad <= x[1] <= m["t1"] + pad]
+        lst = by_gs.get(m["gs"])
+        if lst:
+            ts = times_gs[m["gs"]]
+            lo = bisect.bisect_left(ts, m["t0"] - pad)
+            hi = bisect.bisect_right(ts, m["t1"] + pad)
+            ks = lst[lo:hi]
+        else:
+            ks = []
         m["weapon"] = ", ".join(dict.fromkeys(weapon_name(x[4]) for x in ks)) or \
             ("Railgun" if m["finder"] in ("impressive", "railstreak", "multirail", "flick") else "")
         m["opponents"] = _counted(player_name(x[3], x[7], players) for x in ks)
@@ -337,15 +352,20 @@ def weapon_moments(demo, rec, tl, ws, cfg, moments):
             keep = cfg["lgkills"]["on"] and pct >= cfg["lgkills"]["min"] and sh >= cfg["lgkills"]["shots"]
             title, finder, who = f"LG kill · {pct}%", "lgkills", f"lg{pct}"
         else:
-            hi, sh = weaponstats.rail_on_victim(g, vslot, t, life)
+            hi, sh, at = weaponstats.rail_on_victim(g, vslot, t, life, times=True)
+            # the clip starts at the first of those hits: they can be spread over the victim's whole life, and
+            # a clip from just before the kill showed only the last one or two
+            t_first = min(at + [t])
             stat, val = f"{hi} rail{'s' if hi != 1 else ''} on them · {sh} shot{'s' if sh != 1 else ''}", hi
             keep = cfg["railkills"]["on"] and hi >= cfg["railkills"]["min"]
             title, finder, who = f"Rail kill · {hi} hit{'s' if hi != 1 else ''}", "railkills", f"rail{hi}"
+            if t - t_first >= 1000: title += f" in {(t - t_first) / 1000:.0f} s"
         for m in moments:                       # same kill already listed (Kills on players): add the stat
             if m["finder"] == "kills" and m["gs"] == gs and m["t0"] == t: m["stat"], m["statval"] = stat, val
         if keep:
+            t0 = t_first if mod == "railgun" else t
             out.append(dict(id=mid(demo, finder, gs, t, who), finder=finder, demo=demo, date=demo_date(demo), map=demo_map(demo),
-                            gs=gs, t0=t, t1=t, round=rnd, title=title, who=who, detail="", score=val,
+                            gs=gs, t0=t0, t1=t, round=rnd, title=title, who=who, detail="", score=val,
                             weapon=weapon_name(mod), opponents=opp, kills=1, stat=stat, statval=val))
     return out
 
@@ -434,7 +454,7 @@ CPU_USE = "balanced"
 
 def workers(mode=None):
     n = os.cpu_count() or 4
-    return max(1, {"light": n // 4, "balanced": n // 2, "full": min(n - 2, 16)}.get(mode or CPU_USE, n // 2))
+    return max(1, {"light": min(4, max(1, n // 4)), "balanced": n // 2, "full": min(n - 2, 16)}.get(mode or CPU_USE, n // 2))
 
 
 def lower_priority():
@@ -455,16 +475,21 @@ def _pool():
     return _executor
 
 
-def stop_pool():
-    """Ends the worker processes (on quit: they would otherwise outlive the app; or to resize the pool)."""
+def stop_pool(force=False):
+    """Ends the worker processes (on quit or crash recovery: force=True terminates immediately; after a job
+    or resize, force=False waits cleanly so workers don't leave orphaned scratch folders)."""
     global _executor
     ex, _executor = _executor, None
     if ex is None: return
-    for p in list((getattr(ex, "_processes", None) or {}).values()):
-        try: p.terminate()
+    if force:
+        for p in list((getattr(ex, "_processes", None) or {}).values()):
+            try: p.terminate()
+            except Exception: pass
+        try: ex.shutdown(wait=False, cancel_futures=True)
         except Exception: pass
-    try: ex.shutdown(wait=False, cancel_futures=True)
-    except Exception: pass
+    else:
+        try: ex.shutdown(wait=True, cancel_futures=True)
+        except Exception: pass
 
 
 def _records(u, paths):
@@ -513,7 +538,7 @@ def parallel_udt(fn, items, min_each=4):
     if len(parts) > 1:
         try: return list(zip([o for o, _ in parts], _pool().map(fn, [p for _, p in parts])))
         except Exception:
-            stop_pool()
+            stop_pool(force=True)
     return [(o, fn(p)) for o, p in parts]
 
 
@@ -552,11 +577,12 @@ def _scan_part(dll, folder, files, cfg):
     return out
 
 
-def scan_batch(dll, folder, files, cfg):
+def scan_batch(dll, folder, files, cfg, sizes=None):
     """{file: [moments]} for a batch of demo file names in one folder."""
     from functools import partial
     w = min(workers(), len(files) // 4 or 1)
-    by_size = sorted(files, key=lambda f: os.path.getsize(os.path.join(folder, f)), reverse=True)
+    size_of = (lambda f: sizes.get(f, 0)) if sizes is not None else (lambda f: os.path.getsize(os.path.join(folder, f)))
+    by_size = sorted(files, key=size_of, reverse=True)
     balanced = [f for r in range(w) for f in by_size[r::w]]
     out = {}
     for _, part in parallel_udt(partial(_scan_part, dll, folder, cfg=cfg), balanced):

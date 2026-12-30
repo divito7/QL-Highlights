@@ -1,6 +1,6 @@
 """Turns moments into MP4s: UDT cuts a short demo, WolfcamQL plays and records it, ffmpeg encodes.
 Same pipeline as qlstats/render_kills_vs.py, made reusable."""
-import ctypes as C, os, re, shutil, subprocess, threading, time
+import ctypes as C, os, re, shutil, subprocess, tempfile, threading, time
 
 NO_WINDOW, BELOW_NORMAL = 0x08000000, 0x00004000      # process flags: no console; below-normal priority
 FFMPEG_TIMEOUT = 3600                                 # seconds; a stuck encode can't hold a job forever
@@ -344,10 +344,11 @@ def bring_to_front(proc, seconds=40):
             if u.IsIconic(h): u.ShowWindow(h, 9)  # SW_RESTORE
             fg = u.GetForegroundWindow()
             mine = k.GetCurrentThreadId(); theirs = u.GetWindowThreadProcessId(fg, None) if fg else 0
-            if theirs and theirs != mine: u.AttachThreadInput(mine, theirs, True)   # borrow the right to change focus
-            u.keybd_event(0x12, 0, 0, 0); u.keybd_event(0x12, 0, 2, 0)              # a tap of Alt unlocks it too
-            u.BringWindowToTop(h); u.SetForegroundWindow(h)
-            if theirs and theirs != mine: u.AttachThreadInput(mine, theirs, False)
+            attached = bool(theirs and theirs != mine and u.AttachThreadInput(mine, theirs, True))
+            try:
+                u.BringWindowToTop(h); u.SetForegroundWindow(h)
+            finally:
+                if attached: u.AttachThreadInput(mine, theirs, False)
     except Exception:
         pass
 
@@ -370,7 +371,7 @@ class Renderer:
             arr = (Cut * 1)(Cut(out_path.encode("utf-8"), None, start, end, m["gs"], 0))
             pa = ParseArg(OutputFolderPath=os.path.dirname(out_path).encode("utf-8"))
             rc = u.udtCutDemoFileByTime(ctx, C.byref(pa), C.byref(CutByTimeArg(arr, None, 1, 0)),
-                                        os.path.join(folder, m["demo"]).encode("utf-8"))
+                                        os.path.join(folder, os.path.basename(m["demo"])).encode("utf-8"))
             u.udtDestroyContext(ctx)
         return rc == 0 and os.path.isfile(out_path), (end - start) / 1000, end
 
@@ -458,11 +459,36 @@ class Renderer:
         threading.Thread(target=bring_to_front, args=(p,), daemon=True).start()     # it's for watching: show it
         return p, clip
 
-    def encode(self, avi, clip_s, mp4, mid_=""):
+    def _run_ffmpeg(self, cmd, cancel=None):
+        """Runs FFmpeg with cancel polling and timeout, capturing stderr via a temp file (avoids pipe deadlocks)."""
+        t0 = time.time()
+        with tempfile.TemporaryFile(mode="w+", encoding="utf-8", errors="replace") as errf:
+            p = subprocess.Popen(cmd, stdout=subprocess.DEVNULL, stderr=errf, creationflags=NO_WINDOW | BELOW_NORMAL)
+            while p.poll() is None:
+                if (cancel and cancel()) or time.time() - t0 > FFMPEG_TIMEOUT:
+                    p.kill(); p.wait()
+                    return -1, "cancelled" if (cancel and cancel()) else "timed out"
+                time.sleep(0.25)
+            errf.seek(0)
+            return p.returncode, errf.read()
+
+    def encode(self, avis, clip_s, mp4, mid_="", cancel=None):
+        if isinstance(avis, str): avis = [avis]
         part = mp4 + ".part"
         cap, out = capture_sizes(self.s)
         scale = ["-vf", f"scale={out[0]}:{out[1]}:flags=lanczos"] if cap != out else []
-        src = [self.s["ffmpeg_exe"], "-hide_banner", "-loglevel", "error", "-y", "-i", avi, "-t", f"{clip_s:.2f}",
+        work = WORK; os.makedirs(work, exist_ok=True)
+        concat_file = None
+        if len(avis) == 1:
+            in_args = ["-i", avis[0]]
+        else:
+            concat_file = os.path.join(work, f"concat_{mid_ or 'clip'}_{os.getpid()}.txt")
+            with open(concat_file, "w", encoding="utf-8") as fh:
+                for a in avis:
+                    escaped = a.replace("\\", "/").replace("'", "'\\''")
+                    fh.write(f"file '{escaped}'\n")
+            in_args = ["-f", "concat", "-safe", "0", "-i", concat_file]
+        src = [self.s["ffmpeg_exe"], "-hide_banner", "-loglevel", "error", "-y", *in_args, "-t", f"{clip_s:.2f}",
                "-r", str(self.s["fps"]), *scale]
         head = src + ["-c:v", "libx264", "-preset", "medium"]    # "slow": 60% longer for SSIM +0.0003
         tail = ["-c:a", "aac", "-ac", "2", "-b:a", f"{AUDIO_KBPS}k", "-movflags", "+faststart",
@@ -470,36 +496,48 @@ class Renderer:
         discord = self.s.get("quality") == "discord"
         cap_bits = float(self.s.get("discord_mb", 20)) * 1e6 * 8 * 0.95
         v_kbps = max(500, min(40000, int(cap_bits / clip_s / 1000 - AUDIO_KBPS)))
-        enc = gpu_encoder(self.s["ffmpeg_exe"]) if use_gpu(self.s) else None
-        if use_gpu(self.s) and not enc and self.s.get("encoder") == "gpu":
-            self.log("No GPU encoder works on this PC; encoding with x264 instead.")
-        if enc:
-            a = gpu_args(enc, kbps=v_kbps) if discord else gpu_args(enc, qp=crf(self.s) + GPU_QP_OFFSET)
-            rc = subprocess.run(src + a + ["-pix_fmt", "nv12" if enc == "h264_qsv" else "yuv420p"] + tail, capture_output=True,
-                                text=True, creationflags=NO_WINDOW | BELOW_NORMAL, timeout=FFMPEG_TIMEOUT)
-            if rc.returncode == 0:
-                os.replace(part, mp4); self.encoder_used = GPU_ENCODERS[enc] + " GPU"; return True
-            self.log(f"GPU encode ({GPU_ENCODERS[enc]}) failed, using x264: " + rc.stderr.strip()[-200:])
+        try:
+            enc = gpu_encoder(self.s["ffmpeg_exe"]) if use_gpu(self.s) else None
+            if use_gpu(self.s) and not enc and self.s.get("encoder") == "gpu":
+                self.log("No GPU encoder works on this PC; encoding with x264 instead.")
+            if enc:
+                a = gpu_args(enc, kbps=v_kbps) if discord else gpu_args(enc, qp=crf(self.s) + GPU_QP_OFFSET)
+                rc, err = self._run_ffmpeg(src + a + ["-pix_fmt", "nv12" if enc == "h264_qsv" else "yuv420p"] + tail, cancel)
+                if rc == 0:
+                    os.replace(part, mp4); self.encoder_used = GPU_ENCODERS[enc] + " GPU"; return True
+                if cancel and cancel():
+                    if os.path.exists(part): os.remove(part)
+                    return False
+                self.log(f"GPU encode ({GPU_ENCODERS[enc]}) failed, using x264: " + err.strip()[-200:])
+                if os.path.exists(part): os.remove(part)
+            self.encoder_used = "x264"
+            tail = ["-pix_fmt", "yuv420p"] + tail
+            if discord:
+                # two-pass to a size: 95% of the cap (Discord may count binary MB), minus the audio
+                pass_base = f"x264pass_{mid_ or 'clip'}_{os.getpid()}"
+                log = os.path.join(work, pass_base)
+                rate = ["-b:v", f"{v_kbps}k", "-maxrate", f"{int(v_kbps * 1.5)}k", "-bufsize", f"{v_kbps * 2}k", "-passlogfile", log]
+                try:
+                    rc, err = self._run_ffmpeg(head + rate + ["-pass", "1", "-an", "-f", "null", "NUL"], cancel)
+                    if rc == 0:
+                        rc, err = self._run_ffmpeg(head + rate + ["-pass", "2"] + tail, cancel)
+                finally:
+                    for f in os.listdir(work):
+                        if f.startswith(pass_base):
+                            try: os.remove(os.path.join(work, f))
+                            except OSError: pass
+            else:
+                rc, err = self._run_ffmpeg(head + ["-crf", str(crf(self.s))] + tail, cancel)
+            if rc == 0:
+                os.replace(part, mp4); return True
             if os.path.exists(part): os.remove(part)
-        self.encoder_used = "x264"
-        tail = ["-pix_fmt", "yuv420p"] + tail
-        if discord:
-            # two-pass to a size: 95% of the cap (Discord may count binary MB), minus the audio
-            log = os.path.join(os.path.dirname(part), "x264pass")
-            rate = ["-b:v", f"{v_kbps}k", "-maxrate", f"{int(v_kbps * 1.5)}k", "-bufsize", f"{v_kbps * 2}k", "-passlogfile", log]
-            p1 = subprocess.run(head + rate + ["-pass", "1", "-an", "-f", "null", "NUL"], capture_output=True, text=True,
-                                creationflags=NO_WINDOW | BELOW_NORMAL, timeout=FFMPEG_TIMEOUT)
-            rc = p1 if p1.returncode else subprocess.run(head + rate + ["-pass", "2"] + tail, capture_output=True, text=True,
-                                                         creationflags=NO_WINDOW | BELOW_NORMAL, timeout=FFMPEG_TIMEOUT)
-            for f in os.listdir(os.path.dirname(part)):
-                if f.startswith("x264pass"): os.remove(os.path.join(os.path.dirname(part), f))
-        else:
-            rc = subprocess.run(head + ["-crf", str(crf(self.s))] + tail, capture_output=True, text=True, creationflags=NO_WINDOW | BELOW_NORMAL, timeout=FFMPEG_TIMEOUT)
-        if rc.returncode == 0:
-            os.replace(part, mp4); return True
-        if os.path.exists(part): os.remove(part)
-        self.log("ffmpeg: " + rc.stderr.strip()[-300:])
-        return False
+            if not (cancel and cancel()):
+                self.log("ffmpeg: " + err.strip()[-300:])
+            return False
+        finally:
+            if concat_file and os.path.exists(concat_file):
+                try: os.remove(concat_file)
+                except OSError: pass
 
     def run(self, moments, folder, progress, cancel, video=None):
         """Renders each moment; calls progress(index, moment_id, state, file). video = {moment id: video settings}
@@ -525,7 +563,7 @@ class Renderer:
                     progress(i, m["id"], "failed: WolfcamQL made no video", ""); continue
                 progress(i, m["id"], "encoding", "")
                 name = file_name(m, out_dir, taken)
-                ok = self.encode(avis[0], clip_s, os.path.join(out_dir, name), m["id"])
+                ok = self.encode(avis, clip_s, os.path.join(out_dir, name), m["id"], cancel=cancel)
                 for a in os.listdir(os.path.join(self.wqd, "videos")):
                     if a.startswith("hl_tmp"): os.remove(os.path.join(self.wqd, "videos", a))
                 if ok and self.s.get("keep_demo_clips", True):   # the short demo, next to its video

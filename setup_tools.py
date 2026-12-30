@@ -15,6 +15,21 @@ WOLFCAM_API = "https://api.github.com/repos/brugal/wolfcamql/releases?per_page=1
 FFMPEG_API = "https://api.github.com/repos/BtbN/FFmpeg-Builds/releases/latest"
 SID = re.compile(r"^7656119\d{10}$")
 NO_WINDOW = 0x08000000
+MAX_EXTRACT_BYTES = 1_000_000_000     # 1 GB uncompressed cap per downloaded archive
+_ALLOWED_HOSTS = ("github.com", "api.github.com", "objects.githubusercontent.com", "release-assets.githubusercontent.com")
+
+
+class _SafeRedirect(urllib.request.HTTPRedirectHandler):
+    def redirect_request(self, req, fp, code, msg, headers, newurl):
+        from urllib.parse import urlparse
+        u = urlparse(newurl)
+        host = (u.hostname or "").lower()
+        if u.scheme != "https" or not (host in _ALLOWED_HOSTS or host.endswith(".githubusercontent.com")):
+            raise RuntimeError(f"Blocked unexpected redirect to {newurl}")
+        return super().redirect_request(req, fp, code, msg, headers, newurl)
+
+
+_OPENER = urllib.request.build_opener(_SafeRedirect)
 
 
 # ---------- Steam, Quake Live and the player's demos ----------
@@ -198,13 +213,13 @@ def ffmpeg_candidates(current="", tools_dir="", wolfcam_exes=()):
 
 def _get_json(url):
     req = urllib.request.Request(url, headers={**UA, "Accept": "application/vnd.github+json"})
-    with urllib.request.urlopen(req, timeout=30) as r:
+    with _OPENER.open(req, timeout=30) as r:
         return json.load(r)
 
 
 def _download(url, out, size, progress, label):
     req = urllib.request.Request(url, headers=UA); h = hashlib.sha256(); got = 0
-    with urllib.request.urlopen(req, timeout=60) as r, open(out, "wb") as fh:
+    with _OPENER.open(req, timeout=60) as r, open(out, "wb") as fh:
         size = size or int(r.headers.get("Content-Length") or 0)
         while True:
             b = r.read(1 << 20)
@@ -216,19 +231,32 @@ def _download(url, out, size, progress, label):
 
 
 def _extract(zpath, dest, keep=lambda name: True):
-    """Unzips into dest, dropping the zip's single top folder, refusing paths that leave dest."""
+    """Unzips into dest, dropping the zip's single top folder, refusing paths that leave dest or exceed size limit."""
     with zipfile.ZipFile(zpath) as z:
-        names = [n for n in z.namelist() if not n.endswith("/")]
+        infos = [i for i in z.infolist() if not i.filename.endswith("/")]
+        names = [i.filename for i in infos]
         tops = {n.split("/", 1)[0] for n in z.namelist()}
         strip = len(tops) == 1 and all("/" in n for n in names)
         dest_real = os.path.realpath(dest)
-        for n in names:
+        total = 0
+        for info in infos:
+            n = info.filename
             rel = n.split("/", 1)[1] if strip else n
             if not keep(rel): continue
+            if ":" in rel: raise RuntimeError("The download has an unsafe file path; not installing it.")
+            total += info.file_size
+            if total > MAX_EXTRACT_BYTES: raise RuntimeError("The download expands larger than expected; not installing it.")
             t = os.path.realpath(os.path.join(dest, rel))
             if not t.startswith(dest_real + os.sep): raise RuntimeError("The download has an unsafe file path; not installing it.")
             os.makedirs(os.path.dirname(t), exist_ok=True)
-            with z.open(n) as src, open(t, "wb") as fh: shutil.copyfileobj(src, fh)
+            with z.open(info) as src, open(t, "wb") as fh:
+                left = MAX_EXTRACT_BYTES - (total - info.file_size)
+                while True:
+                    chunk = src.read(1 << 20)
+                    if not chunk: break
+                    left -= len(chunk)
+                    if left < 0: raise RuntimeError("The download expands larger than expected; not installing it.")
+                    fh.write(chunk)
 
 
 def install_wolfcam(tools_dir, progress):
@@ -269,9 +297,12 @@ def install_ffmpeg(tools_dir, progress):
         raise RuntimeError("Unexpected FFmpeg download location; not installing it.")
     sums = {}
     if "checksums.sha256" in assets:
-        req = urllib.request.Request(assets["checksums.sha256"]["browser_download_url"], headers=UA)
-        with urllib.request.urlopen(req, timeout=30) as r:
-            for line in r.read().decode("utf-8", "replace").splitlines():
+        sum_url = assets["checksums.sha256"]["browser_download_url"]
+        if not re.match(r"https://github\.com/(BtbN|FFmpeg-Builds)/FFmpeg-Builds/", sum_url):
+            raise RuntimeError("Unexpected FFmpeg checksum location; not installing it.")
+        req = urllib.request.Request(sum_url, headers=UA)
+        with _OPENER.open(req, timeout=30) as r:
+            for line in r.read(1_000_000).decode("utf-8", "replace").splitlines():
                 p = line.split()
                 if len(p) == 2: sums[p[1].lstrip("*")] = p[0].lower()
     want = sums.get(name) or (a.get("digest") or "").removeprefix("sha256:")
@@ -294,20 +325,20 @@ def install_ffmpeg(tools_dir, progress):
 
 def pick(kind, title="", start="", filt=""):
     """Opens a Windows folder or file dialog on top of everything; returns the chosen path or ""."""
-    esc = lambda s: (s or "").replace("'", "''")
+    env = dict(os.environ, QLH_TITLE=str(title or ""), QLH_START=str(start or ""), QLH_FILTER=str(filt or "All files|*.*"))
     if kind == "folder":
-        body = (f"$d = New-Object System.Windows.Forms.FolderBrowserDialog; $d.Description = '{esc(title)}'; "
-                f"$d.UseDescriptionForTitle = $true; $d.ShowNewFolderButton = $true; "
-                f"if (Test-Path -LiteralPath '{esc(start)}') {{ $d.SelectedPath = '{esc(start)}' }}; "
-                f"if ($d.ShowDialog($o) -eq 'OK') {{ $d.SelectedPath }}")
+        body = ("$d = New-Object System.Windows.Forms.FolderBrowserDialog; $d.Description = $env:QLH_TITLE; "
+                "$d.UseDescriptionForTitle = $true; $d.ShowNewFolderButton = $true; "
+                "if ($env:QLH_START -and (Test-Path -LiteralPath $env:QLH_START)) { $d.SelectedPath = $env:QLH_START }; "
+                "if ($d.ShowDialog($o) -eq 'OK') { $d.SelectedPath }")
     else:
-        body = (f"$d = New-Object System.Windows.Forms.OpenFileDialog; $d.Title = '{esc(title)}'; $d.Filter = '{esc(filt) or 'All files|*.*'}'; "
-                f"if (Test-Path -LiteralPath '{esc(start)}') {{ $d.InitialDirectory = (Split-Path -LiteralPath '{esc(start)}') }}; "
-                f"if ($d.ShowDialog($o) -eq 'OK') {{ $d.FileName }}")
+        body = ("$d = New-Object System.Windows.Forms.OpenFileDialog; $d.Title = $env:QLH_TITLE; $d.Filter = $env:QLH_FILTER; "
+                "if ($env:QLH_START -and (Test-Path -LiteralPath $env:QLH_START)) { $d.InitialDirectory = (Split-Path -LiteralPath $env:QLH_START) }; "
+                "if ($d.ShowDialog($o) -eq 'OK') { $d.FileName }")
     ps = ("[Console]::OutputEncoding = [Text.Encoding]::UTF8; Add-Type -AssemblyName System.Windows.Forms; "
           "[Windows.Forms.Application]::EnableVisualStyles(); "
           "$o = New-Object System.Windows.Forms.Form -Property @{TopMost = $true; ShowInTaskbar = $false; WindowState = 'Minimized'}; "
           "$o.Show(); $o.Hide(); " + body)
     r = subprocess.run(["powershell", "-NoProfile", "-STA", "-Command", ps], capture_output=True, timeout=3600,
-                       creationflags=NO_WINDOW)
+                       creationflags=NO_WINDOW, env=env)
     return r.stdout.decode("utf-8", "replace").strip()

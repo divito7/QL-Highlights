@@ -33,7 +33,11 @@ use fields::*;
 use huff::HUFF;
 use std::collections::BTreeMap;
 use std::ffi::CStr;
+use std::io::Write;
 use std::os::raw::c_char;
+
+const MAX_DEMO_BYTES: u64 = 256 * 1024 * 1024;
+const MAX_OUT_BYTES: usize = 256 * 1024 * 1024;
 
 const SVC_NOP: i64 = 1;
 const SVC_GAMESTATE: i64 = 2;
@@ -118,9 +122,9 @@ impl<'a> Msg<'a> {
 }
 
 #[derive(Clone, Copy)]
-pub(crate) struct Ent { pub id: u64, pub set: u32, pub fl: u32, pub v: [i64; N_KEEP] }   // id: new for every new state; fl: full floats
+pub(crate) struct Ent { pub id: u64, pub set: u32, pub fl: u32, pub v: [i32; N_KEEP] }   // id: new for every new state; fl: full floats
 impl Ent {
-    #[inline] pub fn i(&self, k: usize) -> i64 { self.v[k] }
+    #[inline] pub fn i(&self, k: usize) -> i64 { if self.fl & (1 << k) != 0 { self.v[k] as u32 as i64 } else { self.v[k] as i64 } }
     /// A float field's value, as the game (and UDT) sees it.
     #[inline] pub fn f(&self, k: usize) -> f32 { if self.fl & (1 << k) != 0 { f32::from_bits(self.v[k] as u32) } else { self.v[k] as f32 } }
 }
@@ -152,7 +156,7 @@ impl Reader {
                 let (val, full) = if !m.bit() { (0, false) } else { m.field_f(ENT_BITS[i]) };
                 let k = self.keep_of[i];
                 if k >= 0 {
-                    let k = k as usize; to.v[k] = val; to.set |= 1 << k;
+                    let k = k as usize; to.v[k] = val as i32; to.set |= 1 << k;
                     if full { to.fl |= 1 << k; } else { to.fl &= !(1 << k); }
                 }
             }
@@ -213,7 +217,12 @@ impl Reader {
     }
 }
 
-fn opt(out: &mut Vec<u8>, v: Option<i64>) { match v { Some(x) => out.extend_from_slice(x.to_string().as_bytes()), None => out.extend_from_slice(b"null") } }
+fn opt(out: &mut Vec<u8>, v: Option<i64>) {
+    match v {
+        Some(x) => { let _ = write!(out, "{}", x); }
+        None => out.extend_from_slice(b"null"),
+    }
+}
 
 fn jstr(out: &mut Vec<u8>, s: &[u8]) {
     let s = String::from_utf8_lossy(s);
@@ -222,7 +231,7 @@ fn jstr(out: &mut Vec<u8>, s: &[u8]) {
         match ch {
             '"' => out.extend_from_slice(b"\\\""),
             '\\' => out.extend_from_slice(b"\\\\"),
-            c if (c as u32) < 0x20 => out.extend_from_slice(format!("\\u{:04x}", c as u32).as_bytes()),
+            c if (c as u32) < 0x20 => { let _ = write!(out, "\\u{:04x}", c as u32); }
             c => { let mut b = [0u8; 4]; out.extend_from_slice(c.encode_utf8(&mut b).as_bytes()); }
         }
     }
@@ -251,6 +260,7 @@ fn read(data: &[u8], flags: i32, args: pat::Args, out: &mut Vec<u8>) -> Result<(
     let mut prev_ids: Vec<u64> = vec![0; 1024];                // entity state ids of the previous snapshot (0 = none)
     let mut prev_nums: Vec<u32> = Vec::new();
     while off + 8 <= data.len() {
+        if out.len() > MAX_OUT_BYTES { return Err("demo output exceeded size limit".into()); }
         let seq = i32::from_le_bytes(data[off..off + 4].try_into().unwrap()) as i64;
         let ln = i32::from_le_bytes(data[off + 4..off + 8].try_into().unwrap());
         off += 8;
@@ -267,10 +277,10 @@ fn read(data: &[u8], flags: i32, args: pat::Args, out: &mut Vec<u8>) -> Result<(
                 let s = m.string();
                 if records && seq_c > last_seq {
                     last_seq = seq_c;
-                    out.extend_from_slice(format!("[\"C\",{},{},", rec_t, gs).as_bytes()); jstr(out, &s); out.extend_from_slice(b"],\n");
+                    let _ = write!(out, "[\"C\",{},{},", rec_t, gs); jstr(out, &s); out.extend_from_slice(b"],\n");
                 }
                 if s.starts_with(b"cs 661 ") {
-                    out.extend_from_slice(format!("[\"c\",{},", last_t).as_bytes()); jstr(out, &s); out.extend_from_slice(b"],\n");
+                    let _ = write!(out, "[\"c\",{},", last_t); jstr(out, &s); out.extend_from_slice(b"],\n");
                 }
             } else if cmd == SVC_GAMESTATE {
                 last_seq = m.long();
@@ -295,14 +305,14 @@ fn read(data: &[u8], flags: i32, args: pat::Args, out: &mut Vec<u8>) -> Result<(
                 if patterns { pt.gamestate(cn); }
                 snaps.clear(); prev_ps = None; for n in prev_nums.drain(..) { prev_ids[n as usize] = 0; }
                 if records {
-                    out.extend_from_slice(format!("[\"G\",{},{},[", gs, cn).as_bytes());
+                    let _ = write!(out, "[\"G\",{},{},[", gs, cn);
                     for (j, (idx, s)) in all_cs.iter().enumerate() {
                         if j > 0 { out.push(b','); }
-                        out.extend_from_slice(format!("[{},", idx).as_bytes()); jstr(out, s); out.push(b']');
+                        let _ = write!(out, "[{},", idx); jstr(out, s); out.push(b']');
                     }
                     out.extend_from_slice(b"]],\n");
                 }
-                out.extend_from_slice(format!("[\"g\",{},", cn).as_bytes());
+                let _ = write!(out, "[\"g\",{},", cn);
                 match &cs661 { Some(s) => jstr(out, s), None => out.extend_from_slice(b"null") }
                 out.extend_from_slice(b"],\n");
             } else if cmd == SVC_SNAPSHOT {
@@ -322,34 +332,38 @@ fn read(data: &[u8], flags: i32, args: pat::Args, out: &mut Vec<u8>) -> Result<(
                     for (num, e) in ents.iter() {
                         if e.id <= id_mark { continue; }
                         let n = *num as usize;
-                        let new_event = e.v[E_TYPE] >= 13 && (t as i32) > event_times[n].wrapping_add(300);
+                        let new_event = e.i(E_TYPE) >= 13 && (t as i32) > event_times[n].wrapping_add(300);
                         if new_event { event_times[n] = t as i32; }
                         changed.push((e, new_event));
                         if records && new_event {
                             if let Some((a, v, md)) = pat::obituary(e) {
-                                out.extend_from_slice(format!("[\"K\",{},{},{},{},{}],\n", t, gs, a, v, md).as_bytes());
-                            } else if e.v[E_TYPE] == ET_DAMAGEPLUM {
-                                out.extend_from_slice(format!("[\"D\",{},{},{},{},{},{}],\n", t, gs, ps.client_num(), e.v[E_CLIENT],
-                                                              e.v[E_TIME], e.v[E_GEN1]).as_bytes());
+                                let _ = write!(out, "[\"K\",{},{},{},{},{}],\n", t, gs, a, v, md);
+                            } else if e.i(E_TYPE) == ET_DAMAGEPLUM {
+                                let _ = write!(out, "[\"D\",{},{},{},{},{},{}],\n", t, gs, ps.client_num(), e.i(E_CLIENT),
+                                               e.i(E_TIME), e.i(E_GEN1));
                             }
                         }
                     }
                     if patterns { pt.snapshot(t as i32, &ps, &changed, out); }
                     for (num, e) in ents.iter() {
                         if *num < 64 || e.set & 1 == 0 { continue; }
-                        if rails && prev_ids[*num as usize] != e.id && (e.v[E_TYPE] == 60 || e.v[E_TYPE] == 63) { fresh.push((*num, *e)); }
+                        if rails && prev_ids[*num as usize] != e.id && (e.i(E_TYPE) == 60 || e.i(E_TYPE) == 63) { fresh.push((*num, *e)); }
                     }
                     for n in prev_nums.drain(..) { prev_ids[n as usize] = 0; }
                     for (num, e) in ents.iter() { prev_ids[*num as usize] = e.id; prev_nums.push(*num); }
                 }
                 if snap_lines && (prev_ps.as_ref() != Some(&ps) || !fresh.is_empty()) {
-                    out.extend_from_slice(format!("[\"s\",{},", t).as_bytes());
+                    let _ = write!(out, "[\"s\",{},", t);
                     opt(out, ps.client); out.push(b','); opt(out, ps.weapon);
-                    out.extend_from_slice(format!(",{:?},{:?},[", ps.ammo, ps.pers).replace(' ', "").as_bytes());
+                    out.extend_from_slice(b",[");
+                    for (j, x) in ps.ammo.iter().enumerate() { if j > 0 { out.push(b','); } let _ = write!(out, "{}", x); }
+                    out.extend_from_slice(b"],[");
+                    for (j, x) in ps.pers.iter().enumerate() { if j > 0 { out.push(b','); } let _ = write!(out, "{}", x); }
+                    out.extend_from_slice(b"],[");
                     for (j, (num, e)) in fresh.iter().enumerate() {
                         if j > 0 { out.push(b','); }
-                        out.extend_from_slice(format!("[{}", num).as_bytes());
-                        for k in 0..N_OUT { out.push(b','); opt(out, if e.set & (1 << k) != 0 { Some(e.v[k]) } else { None }); }
+                        let _ = write!(out, "[{}", num);
+                        for k in 0..N_OUT { out.push(b','); opt(out, if e.set & (1 << k) != 0 { Some(e.i(k)) } else { None }); }
                         out.push(b']');
                     }
                     out.extend_from_slice(b"]],\n");
@@ -377,10 +391,12 @@ pub extern "C" fn qlh_read(path: *const c_char, entities: i32, len: *mut usize) 
 #[no_mangle]
 pub extern "C" fn qlh_read_ex(path: *const c_char, flags: i32, min_dist: u32, min_air: u32, min_speed: f32, speed_snaps: u32,
                               min_angle: f32, angle_snaps: u32, len: *mut usize) -> *mut u8 {
+    if path.is_null() || len.is_null() { return std::ptr::null_mut(); }
     let res = std::panic::catch_unwind(|| {
         let args = pat::Args { midair: flags & F_MIDAIR != 0, min_dist, min_air, flick: flags & F_FLICK != 0,
                                min_speed, speed_snaps, min_angle, angle_snaps };
         let p = unsafe { CStr::from_ptr(path) }.to_string_lossy().into_owned();
+        if std::fs::metadata(&p).ok()?.len() > MAX_DEMO_BYTES { return None; }
         let data = std::fs::read(&p).ok()?;
         let mut out = Vec::with_capacity(data.len() / 4);
         out.extend_from_slice(b"[\n");
@@ -388,13 +404,13 @@ pub extern "C" fn qlh_read_ex(path: *const c_char, flags: i32, min_dist: u32, mi
             Ok(()) => out.extend_from_slice(b"{\"ok\":1}]"),
             Err(e) => { out.extend_from_slice(b"{\"error\":"); jstr(&mut out, e.as_bytes()); out.extend_from_slice(b"}]"); }
         }
-        Some(out)
+        Some(out.into_boxed_slice())
     });
     match res {
-        Ok(Some(mut v)) => {
-            v.shrink_to_fit();
-            unsafe { *len = v.len(); }
-            let p = v.as_mut_ptr(); std::mem::forget(v); p
+        Ok(Some(b)) => {
+            let n = b.len();
+            unsafe { *len = n; }
+            Box::into_raw(b) as *mut u8
         }
         _ => std::ptr::null_mut(),
     }
@@ -402,7 +418,9 @@ pub extern "C" fn qlh_read_ex(path: *const c_char, flags: i32, min_dist: u32, mi
 
 #[no_mangle]
 pub extern "C" fn qlh_free(p: *mut u8, len: usize) {
-    if !p.is_null() { unsafe { drop(Vec::from_raw_parts(p, len, len)); } }
+    if !p.is_null() {
+        unsafe { drop(Box::from_raw(std::slice::from_raw_parts_mut(p, len))); }
+    }
 }
 
 #[no_mangle]

@@ -605,7 +605,7 @@
   <div class="modal" id="mtModal"><div class="box" id="mtDetail"></div></div>
   <div class="modal" id="rendModal"><div class="box" id="rendBox" style="width:min(900px,100%)"></div></div>
   <img id="shotPop" alt="">
-  <div class="modal" id="shotView" style="align-items:center;z-index:40;cursor:zoom-out" onclick="this.classList.remove('on')"><img id="shotBig" alt="" style="max-width:96vw;max-height:94vh;border-radius:8px"></div>
+  <div class="modal" id="shotView" style="align-items:center;z-index:40;cursor:zoom-out"><img id="shotBig" alt="" style="max-width:96vw;max-height:94vh;border-radius:8px"></div>
 
   <!-- ============================================================ VIDEOS -->
   <section id="videos">
@@ -679,7 +679,7 @@
   </section>
 </main>
 
-<script>
+<script nonce="__NONCE__">
 const KEY = "__KEY__";
 const FINDERS = {
   kills:      {name: "Kills on players", desc: "Every time you killed one of the players you pick below.", opts: []},
@@ -700,7 +700,8 @@ let S = null, M = [], sortKey = "date", sortDir = -1, kindFilter = new Set(), se
 const $ = id => document.getElementById(id);
 const api = (path, body) => fetch(path, {method: body ? "POST" : "GET", headers: {"X-Key": KEY, "Content-Type": "application/json"},
                                          body: body ? JSON.stringify(body) : undefined}).then(r => r.json());
-const esc = s => String(s ?? "").replace(/[&<>"]/g, c => ({"&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;"}[c]));
+const esc = s => String(s ?? "").replace(/[&<>"']/g, c => ({"&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;"}[c]));
+const safeGhUrl = u => /^https:\/\/github\.com\/[A-Za-z0-9._-]+\/[A-Za-z0-9._-]+(\/|$)/.test(String(u || "")) ? String(u) : "";
 
 document.querySelectorAll("nav button").forEach(b => b.onclick = () => tab(b.dataset.tab));
 function tab(t) {
@@ -927,7 +928,7 @@ const METRICS = [["acc", "Accuracy"], ["score", "Score"], ["kills", "Kills"], ["
 let MT = null, MTF = [], mtRange = localStorage.mtRange || "last_90", mtMetric = "acc", mtN = 0, mtSort = "when", mtDir = -1, mtPage = 1, mtPer = +(localStorage.mtPer || 50),
     mtPlayer = "", mtOff = new Set(JSON.parse(localStorage.mtOff2 || '["Plasma","Grenade","HMG","MG","BFG"]'));
 const shotUrl = (f, size) => `/api/shot?k=${KEY}&f=${encodeURIComponent(f)}&size=${size || "thumb"}`;
-const thumbImg = f => f ? `<img class="thumb" loading="lazy" src="${shotUrl(f)}" data-shot="${esc(f)}" alt="" onerror="this.outerHTML='<span class=&quot;thumb none&quot;></span>'">`
+const thumbImg = f => f ? `<img class="thumb" loading="lazy" src="${shotUrl(f)}" data-shot="${esc(f)}" data-fallback="thumb" alt="">`
                             : '<span class="thumb none" title="No end-of-match screenshot"></span>';
 const fmtN = n => n == null ? "–" : Number(n).toLocaleString();
 // alt accounts from Settings count as one person: everything is keyed by the player's main SteamID
@@ -1312,7 +1313,7 @@ function drawBest() {
     ["Most damage", pick(m => m.me.dmg), m => fmtN(m.me.dmg)], ["Best K/D (10+ kills)", pick(kd, m => m.me.kills >= 10), m => kd(m).toFixed(2)],
     ["Best accuracy (10+ kills)", pick(accOf, m => m.me.kills >= 10), m => accOf(m) + "%"], ["Most impressives", pick(m => m.me.imp), m => m.me.imp]];
   $("mtBest").innerHTML = items.filter(([, m]) => m).map(([cap, m, v]) => `<div class="b" data-f="${esc(m.file)}">
-    ${m.shot ? `<img loading="lazy" src="${shotUrl(m.shot)}" alt="" onerror="this.outerHTML='<div class=noimg>No screenshot</div>'">` : '<div class="noimg">No screenshot</div>'}
+    ${m.shot ? `<img loading="lazy" src="${shotUrl(m.shot)}" data-fallback="noimg" alt="">` : '<div class="noimg">No screenshot</div>'}
     <div class="t"><div class="cap">${cap}</div><b>${v(m)}</b> <span class="dim">· ${esc(m.map)} · ${esc(m.date)}</span></div></div>`).join("");
   document.querySelectorAll("#mtBest .b").forEach(el => el.onclick = () => openMatch(el.dataset.f));
 }
@@ -1575,7 +1576,7 @@ async function openMatch(file, go) {
       [me.imp, "impressives"], [me.exc, "excellents"], ...(r.type === "CA" ? [[`${r.fb} <small>/ ${r.fd}</small>`, "first blood / death"]] : [])]
       .map(([b, s]) => `<div><b>${b}</b><span>${s}</span></div>`).join("")}</div>
     <div id="mdMain"><div id="mdHL"></div><div class="mtop" style="${m.shot ? "" : "grid-template-columns:1fr"}">
-      ${m.shot ? `<img class="shot" src="${shotUrl(m.shot, "pop")}" alt="End-of-match scoreboard" title="Click for the full screenshot" style="cursor:zoom-in" onclick="showShot('${esc(m.shot)}')">` : ""}
+      ${m.shot ? `<img class="shot" src="${shotUrl(m.shot, "pop")}" data-shot="${esc(m.shot)}" alt="End-of-match scoreboard" title="Click for the full screenshot" style="cursor:zoom-in">` : ""}
       <div><div class="h3">Weapons</div>${wrows ? `<table><thead><tr><th>Weapon</th><th class="num">Hits / shots</th><th class="num">Accuracy</th><th class="num">Frags</th></tr></thead><tbody>${wrows}</tbody></table>`
         : '<div class="dim">No per-weapon numbers for this game.</div>'}
         <div class="h3">You killed</div><div>${list(r.killed)}</div><div class="h3">Killed you</div><div>${list(r.killedBy)}</div></div>
@@ -1611,8 +1612,14 @@ document.addEventListener("mouseover", ev => {
   pop.style.width = w + "px";
   pop.style.left = (r.right + 14) + "px"; pop.style.top = Math.min(vh - h - 10, Math.max(10, r.top + r.height / 2 - h / 2)) + "px"; pop.style.display = "block";
 });
+document.addEventListener("error", ev => {
+  const el = ev.target; if (!el || el.tagName !== "IMG") return;
+  if (el.dataset.fallback === "thumb") { const s = document.createElement("span"); s.className = "thumb none"; el.replaceWith(s); }
+  else if (el.dataset.fallback === "noimg") { const d = document.createElement("div"); d.className = "noimg"; d.textContent = "No screenshot"; el.replaceWith(d); }
+}, true);
+$("shotView").onclick = () => $("shotView").classList.remove("on");
 document.addEventListener("click", ev => {
-  const im = ev.target.closest && ev.target.closest("img.thumb"); if (!im) return;
+  const im = ev.target.closest && ev.target.closest("img.thumb, img.shot"); if (!im || !im.dataset.shot) return;
   ev.stopPropagation(); ev.preventDefault(); showShot(im.dataset.shot);
 }, true);
 function showShot(f) { $("shotPop").style.display = "none"; $("shotBig").src = shotUrl(f, "full"); $("shotView").classList.add("on"); }
@@ -1840,7 +1847,7 @@ function updDialog() {
       <button class="btn" id="updLater">Later</button>
       ${done ? `<button class="btn main" id="updRestart" ${busy ? "disabled title='Wait for the current job to finish'" : ""}>Restart now</button>`
         : a.code ? `<button class="btn main" id="updGo" ${busy ? "disabled title='Wait for the current job to finish'" : ""}>Install update</button>`
-        : `<a class="btn main" href="${esc(a.page)}" target="_blank" rel="noopener" style="text-decoration:none">Open the download page</a>`}</div>`;
+        : safeGhUrl(a.page) ? `<a class="btn main" href="${esc(safeGhUrl(a.page))}" target="_blank" rel="noopener" style="text-decoration:none">Open the download page</a>` : ""}</div>`;
   $("updModal").classList.add("on");
   $("updLater").onclick = () => $("updModal").classList.remove("on");
   if ($("updGo")) $("updGo").onclick = async () => {
