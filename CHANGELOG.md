@@ -1,5 +1,9 @@
 # Changelog
 
+## 0.10.20
+
+- **Open a video's game from the Videos tab.** The map and date under a video's title in the player, and in the table's Moment column, open that game's summary (scoreboard, weapons, the end-of-match screenshot, Event log). Videos whose moment the app knows and whose demo is in your demo folder get the link (13 of 20 here).
+
 ## 0.10.19
 
 - **Play from the render card.** Each finished clip in the render card has "▶ Play" beside "Show in folder" (was "Show video"): it opens the player under that video's row and scrolls it into view. A clip that stopped early gets "▶ Play short video".

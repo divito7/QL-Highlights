@@ -8,7 +8,7 @@ HERE = os.path.dirname(os.path.abspath(__file__))
 sys.path.insert(0, HERE)
 import engine, render, demoindex, setup_tools, updates                 # noqa: E402
 
-VERSION = "0.10.19"
+VERSION = "0.10.20"
 FROZEN = getattr(sys, "frozen", False)                  # running as the packaged QL Highlights.exe
 RES = getattr(sys, "_MEIPASS", HERE)                    # read-only files that ship with the app (page, UDT.dll)
 CODE = os.environ.get("QLH_CODE") or RES                # the page comes from an installed code update when there is one
@@ -1092,7 +1092,11 @@ class State:
                         "preset": r.get("preset", ""), "v": r.get("v") or {}, "encoder": r.get("encoder", ""),
                         "len": ln, "took": r.get("took"), "redo": isinstance(r.get("moment"), dict) and os.path.isfile(os.path.join(r.get("folder") or "", r["moment"].get("demo", ""))),
                         "gone": isinstance(r.get("moment"), dict) and not os.path.isfile(os.path.join(r.get("folder") or "", r["moment"].get("demo", ""))),
-                        "mid": r.get("mid", "")})
+                        "mid": r.get("mid", ""),
+                        # the game it came from, for the match summary (only demos in the demo folder are indexed)
+                        "match": (r["moment"].get("demo", "") if isinstance(r.get("moment"), dict) and os.path.normcase(r.get("folder") or "")
+                                  == os.path.normcase(self.settings["demo_dir"]) and os.path.isfile(os.path.join(self.settings["demo_dir"], r["moment"].get("demo", ""))) else ""),
+                        "finder": (r.get("moment") or {}).get("finder", "") if isinstance(r.get("moment"), dict) else ""})
         return out
 
     def delete_videos(self, names, with_demo):
