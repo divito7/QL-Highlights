@@ -1,0 +1,106 @@
+# Builds WolfcamQL-Fast (TenckHitomi/wolfcamql-fast, a GPL-2.0 fork of brugal/wolfcamql) for 64-bit Windows,
+# so QL Highlights can ship it without anyone compiling it themselves.
+#
+# The source is pinned to one reviewed commit. To move to a newer one: review the fork's changes since WCQF_COMMIT,
+# then update WCQF_COMMIT below.
+#
+# Output (workflow artifacts, kept 30 days):
+#   wolfcamql-fast-win64  - a complete WolfcamQL-Fast folder: wolfcamql.exe, renderers, game DLLs, SDL, OpenAL Soft
+#   wolfcamql-fast-src    - the exact source it was built from (GPL: ship this beside the binaries)
+name: Build WolfcamQL-Fast
+
+on:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+env:
+  WCQF_REPO: TenckHitomi/wolfcamql-fast
+  WCQF_COMMIT: 8d4e71ab85af4fc0e180b74dc397066f4e1f0338
+  OPENAL_VERSION: 1.24.3
+  OPENAL_SHA256: 03c8c0c0bcdba9d3fb54b0d3c2f9a565f81b3e2a19a538dd394f9b8cb6caaa22
+
+jobs:
+  build:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 45
+    steps:
+      - name: Check out WolfcamQL-Fast at the pinned commit
+        uses: actions/checkout@v4
+        with:
+          repository: ${{ env.WCQF_REPO }}
+          ref: ${{ env.WCQF_COMMIT }}
+          path: src
+          persist-credentials: false
+
+      - name: Install the MinGW-w64 cross compiler
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y --no-install-recommends mingw-w64 make
+
+      - name: Build for Windows x86_64
+        working-directory: src
+        run: |
+          PLATFORM=mingw32 ARCH=x86_64 make release -j"$(nproc)"
+          echo "Build output:"
+          find build/release-mingw32-x86_64 -maxdepth 2 \( -name '*.exe' -o -name '*.dll' \) -printf '%p %s\n'
+
+      - name: Fetch OpenAL Soft (needed for 48 kHz loopback audio)
+        run: |
+          curl -fsSL -o openal.zip "https://github.com/kcat/openal-soft/releases/download/${OPENAL_VERSION}/openal-soft-${OPENAL_VERSION}-bin.zip"
+          echo "${OPENAL_SHA256}  openal.zip" | sha256sum -c -
+          unzip -q openal.zip -d openal
+
+      - name: Assemble the WolfcamQL-Fast folder
+        run: |
+          set -eu
+          B=src/build/release-mingw32-x86_64
+          OUT=pkg/wolfcamql-fast
+          mkdir -p "$OUT"
+          cp -r src/package-files/. "$OUT/"
+          rm -f "$OUT"/wolfcam-ql/demos/*.dm_*            # upstream's sample demos aren't needed
+          for f in COPYING.txt COPYING-backtrace.txt CREDITS-wolfcam.txt CREDITS-openarena.txt \
+                   README-ioquake3.txt README-wolfcam.txt version.txt README.md; do
+            cp "src/$f" "$OUT/"
+          done
+          exe=$(ls "$B"/ioquake3*.exe | head -n1)
+          cp "$exe" "$OUT/wolfcamql.exe"
+          cp "$B"/renderer_opengl*.dll "$OUT/"
+          cp "$B"/baseq3/cgame*.dll "$B"/baseq3/qagame*.dll "$B"/baseq3/ui*.dll "$OUT/wolfcam-ql/"
+          mkdir -p "$OUT/wolfcam-ql/ui"
+          cp src/ui/wcmenudef.h "$OUT/wolfcam-ql/ui/"
+          cp src/code/thirdparty/libs/win64/SDL2.dll src/code/thirdparty/libs/win64/backtrace.dll "$OUT/"
+          cp "openal/openal-soft-${OPENAL_VERSION}-bin/bin/Win64/soft_oal.dll" "$OUT/OpenAL64.dll"
+          cp "openal/openal-soft-${OPENAL_VERSION}-bin/COPYING" "$OUT/COPYING-openal-soft.txt"
+          cat > "$OUT/SOURCE.txt" <<EOF
+          WolfcamQL-Fast, built by QL Highlights' GitHub Actions workflow.
+          Source: https://github.com/${WCQF_REPO}/tree/${WCQF_COMMIT}
+          (fork of https://github.com/brugal/wolfcamql, GPL-2.0; see COPYING.txt)
+          The same source is published as wolfcamql-fast-src.tar.gz beside this build.
+          OpenAL64.dll is OpenAL Soft ${OPENAL_VERSION} (LGPL-2.0, see COPYING-openal-soft.txt),
+          from https://github.com/kcat/openal-soft/releases/tag/${OPENAL_VERSION}
+          EOF
+          for f in wolfcamql.exe SDL2.dll OpenAL64.dll renderer_opengl1*.dll; do
+            ls "$OUT"/$f >/dev/null
+          done
+          ls "$OUT"/wolfcam-ql/cgame*.dll "$OUT"/wolfcam-ql/ui*.dll >/dev/null
+          (cd pkg && find wolfcamql-fast -type f | sort > ../manifest.txt)
+          echo "Files: $(wc -l < manifest.txt), size: $(du -sh pkg/wolfcamql-fast | cut -f1)"
+          (cd pkg && sha256sum wolfcamql-fast/*.exe wolfcamql-fast/*.dll wolfcamql-fast/wolfcam-ql/*.dll)
+
+      - name: Package the source it was built from
+        run: |
+          git -C src archive --format=tar.gz --prefix=wolfcamql-fast-src/ -o "$GITHUB_WORKSPACE/wolfcamql-fast-src.tar.gz" HEAD
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: wolfcamql-fast-win64
+          path: pkg/
+          retention-days: 30
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: wolfcamql-fast-src
+          path: wolfcamql-fast-src.tar.gz
+          retention-days: 30
