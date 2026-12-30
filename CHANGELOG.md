@@ -1,5 +1,17 @@
 # Changelog
 
+## 0.10.19
+
+- **Play from the render card.** Each finished clip in the render card has "▶ Play" beside "Show in folder" (was "Show video"): it opens the player under that video's row and scrolls it into view. A clip that stopped early gets "▶ Play short video".
+- **Tidier player panel:** Re-render… and Show in folder are smaller and sit at its top right, beside a ˄ chevron that collapses the row (was a Close button). The Re-render explanation moved into the button's tooltip.
+- **Fixed: Render counted a moment that wasn't in the list.** A moment picked in an earlier moments list stayed picked after opening another scan, so Render said "1 clip" with nothing ticked (and "2 clips" with one). Picks not in the current list are now dropped. Picks hidden by a filter or search still count, and the note beside Render says how many are hidden.
+- **The note beside Render** says renders run in the background with no window when WolfcamQL-Fast is used, instead of always warning about WolfcamQL windows.
+- **Fixed: changing a Clan Arena finder setting froze Duel and Freeze Tag at the old value** instead of them following it. Only options you change on the Duel or Freeze Tag tab are kept as theirs.
+- **Scan names show a mode's other differences**, e.g. "Duel: Flicks (speed 1200)", not only different minimums.
+- **Re-render keeps the video's own "From scan"** instead of the scan that happened to be open.
+- **Re-render is unavailable when the clip's demo is gone** from the demo folder, with the reason on hover, instead of failing partway through.
+- **Fixed: the player kept playing after leaving the Videos tab**, and reopened and played again on coming back. Leaving the tab now stops and closes it.
+
 ## 0.10.18
 
 - **Fixed: renders with the Cinematic look hung with WolfcamQL-Fast** and sat at 0% until the time limit. WolfcamQL takes only 31 "+" commands (and 1024 characters) from its command line and silently drops the rest; Cinematic's extra settings pushed `+demo` past the limit, so the demo never loaded. Render settings now go into the render folder's own autoexec.cfg (your autoexec.cfg lines are kept at its top; your own file is never changed), leaving 5 commands on the command line, for stock WolfcamQL too.

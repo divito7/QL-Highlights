@@ -468,6 +468,10 @@
   .vplayer video { width: min(640px, 58%); aspect-ratio: 16 / 9; background: #000; border-radius: 8px; }
   .vplayer .vinfo { flex: 1; min-width: 0; font-size: 13px; line-height: 1.6; }
   .vplayer .vinfo h4 { margin: 0 0 4px; font-size: 15px; }
+  .vplayer .vhead { display: flex; align-items: flex-start; gap: 10px; }
+  .vplayer .vhead .t { flex: 1; min-width: 0; }
+  .vplayer .vacts { display: flex; gap: 6px; align-items: center; flex-shrink: 0; }
+  .vplayer .vacts .icon-btn { width: 28px; height: 28px; }
   .vplayer .vinfo dl { display: grid; grid-template-columns: max-content 1fr; gap: 2px 12px; margin: 8px 0 12px; }
   .vplayer .vinfo dt { color: var(--dim); }
   .vplayer .vinfo dd { margin: 0; }
@@ -790,7 +794,7 @@ function tab(t) {
   document.querySelectorAll("nav button").forEach(b => b.classList.toggle("on", b.dataset.tab === t));
   document.querySelectorAll("section").forEach(s => s.classList.toggle("on", s.id === t));
   if (t === "moments") loadMoments();
-  if (t === "videos") loadVideos();
+  if (t === "videos") loadVideos(); else closePlayer();      // leaving the Videos tab stops and closes the player
   if (t === "scans") loadScans();
   if (t === "matches") loadMatches();
 }
@@ -2087,6 +2091,8 @@ async function poll() {
 // ---------------------------------------------------------------- moments
 async function loadMoments() {
   const r = await api("/api/moments"); M = r.list;
+  const ids = new Set(M.map(m => m.id));                 // a pick from an earlier list isn't in this one: drop it
+  [...selected].forEach(id => { if (!ids.has(id)) selected.delete(id); });
   $("openScan").style.display = r.name ? "" : "none";
   $("openName").textContent = r.name || ""; $("openWhen").textContent = r.updated ? `· scanned ${r.updated} · ${r.scanned} demos` : "";
   drawChips(); drawFilters(); drawMoments();
@@ -2178,7 +2184,11 @@ function updateSel() {
   const n = selected.size, busy = lastJob && lastJob.running;
   $("renderBtn").disabled = !n || busy;
   $("renderBtn").textContent = n ? `Render ${n} clip${n > 1 ? "s" : ""}` : "Render selected";
-  $("selInfo").textContent = n ? `about ${Math.max(1, Math.round(n * 50 / 60))} min · a WolfcamQL window opens for each clip; leave it alone` : "Click rows to pick moments.";
+  const fast = FAST.state === "ok" && S && S.fast_render !== false;
+  $("selInfo").textContent = !n ? "Click rows to pick moments." : `about ${Math.max(1, Math.round(n * (fast ? 35 : 50) / 60))} min · ` +
+    (fast && !(S && S.render_front) ? "renders in the background, no window opens" : "a WolfcamQL window opens for each clip; leave it alone");
+  if (n) { const vis = new Set(shown().map(m => m.id)), hid = [...selected].filter(id => !vis.has(id)).length;
+    if (hid) $("selInfo").textContent += ` · ${hid} of them hidden by the filters`; }
 }
 $("selAll").onchange = () => { shown().forEach(m => $("selAll").checked ? selected.add(m.id) : selected.delete(m.id)); drawMoments(); };
 $("search").oninput = () => drawMoments();
@@ -2240,7 +2250,7 @@ function drawRender() {
     <div class="evbox" style="max-height:min(36vh,360px)"><table><thead><tr><th>Moment</th><th>Map</th><th>Date</th><th class="num">Length</th><th>Settings</th></tr></thead><tbody>${
       list.map(m => { const pr = RW.per[m.id] || "", v = pr ? presetOf(pr) : a;
         return `<tr><td>${esc(m.title)}</td><td>${esc(m.map)}</td><td>${esc(m.date)}</td><td class="num">${len(m)}</td>
-        <td><select data-rwc="${m.id}" title="${esc(vSummary(v))}">${opts(pr, `<option value="" ${pr ? "" : "selected"}>Same as above</option><option disabled>──────────</option>`)}</select></td></tr>`; }).join("")}</tbody></table></div>
+        <td><select data-rwc="${esc(m.id)}" title="${esc(vSummary(v))}">${opts(pr, `<option value="" ${pr ? "" : "selected"}>Same as above</option><option disabled>──────────</option>`)}</select></td></tr>`; }).join("")}</tbody></table></div>
     <div class="row" style="margin-top:12px;gap:10px"><span class="lbl">Encoder</span><select id="rwEnc" style="width:auto">
       <option value="auto">Auto: GPU for Editing and Sharing, CPU for Discord</option>
       <option value="gpu">GPU${RW.gpu ? ` (${RW.gpu})` : ""}</option><option value="cpu">CPU (x264)</option></select>
@@ -2329,8 +2339,8 @@ function drawRQ(rq, j) {
   $("rqHide").hidden = rq.running;
   $("rqList").innerHTML = C.map((c, i) => {
     const took = c.started ? mmss((c.ended || rq.now) - c.started) : "";
-    const side = c.state === "done" ? `<span class="ok">✓</span> ${took} · ${esc(c.encoder)}<br><a class="link" data-open="${esc(c.file)}" title="${esc(c.file)}">Show video</a>`
-      : c.state === "failed" ? `<span class="bad">Failed</span> · ${took}` + (c.file ? `<br><a class="link" data-open="${esc(c.file)}" title="${esc(c.file)}">Show short video</a>` : "")
+    const side = c.state === "done" ? `<span class="ok">✓</span> ${took} · ${esc(c.encoder)}<br><a class="link" data-play="${esc(c.file)}" title="Watch ${esc(c.file)} here">▶ Play</a> · <a class="link" data-open="${esc(c.file)}" title="${esc(c.file)}">Show in folder</a>`
+      : c.state === "failed" ? `<span class="bad">Failed</span> · ${took}` + (c.file ? `<br><a class="link" data-play="${esc(c.file)}" title="Watch ${esc(c.file)} here">▶ Play short video</a> · <a class="link" data-open="${esc(c.file)}" title="${esc(c.file)}">Show in folder</a>` : "")
       : c.state === "stopped" ? "Stopped" : c.state === "skipped" ? "Not rendered" : c.state === "waiting" ? "Waiting"
       : `${took}${c.state === "recording" && c.pct != null ? ` · ${Math.round(100 * c.pct)}%` : ""}`;
     return `<div class="rq-row ${c.state}"><div class="n">${i + 1}</div>
@@ -2340,7 +2350,16 @@ function drawRQ(rq, j) {
   if (nDone !== rqDoneSeen) { if (rqDoneSeen >= 0 && $("videos").classList.contains("on")) loadVideos(); rqDoneSeen = nDone; }
   window.rqT0 = rq.t0;
 }
-$("rqList").addEventListener("click", e => { const a = e.target.closest("[data-open]"); if (a) api("/api/open", {file: a.dataset.open}); });
+$("rqList").addEventListener("click", async e => {
+  const a = e.target.closest("[data-open]"); if (a) api("/api/open", {file: a.dataset.open});
+  const pl = e.target.closest("[data-play]"); if (!pl) return;
+  const f = pl.dataset.play;                        // the player opens under the video's row, scrolled into view
+  if (!VIDS[f]) await loadVideos();
+  if (!VIDS[f]) return alert("That video isn't in the video folder any more.");
+  if (VPLAY !== f) playVideo(f);
+  const row = document.querySelector("#vBody tr.vplay");
+  if (row) row.previousElementSibling.scrollIntoView({behavior: "smooth", block: "start"});
+});
 $("rqStop").onclick = () => api("/api/cancel", {});
 $("rqHide").onclick = () => { rqHidden = window.rqT0; $("rqCard").hidden = true; };
 $("rqRetry").onclick = async () => { const r = await api("/api/render/retry", {}); if (r.error) alert(r.error); else if (!r.ok) alert("Something is already running."); else rqHidden = 0; };
@@ -2350,6 +2369,7 @@ $("jobText").addEventListener("click", () => { if (lastJob && lastJob.running &&
 const ICON = {
   edit: '<svg viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"><path d="M11.5 2.5l2 2L6 12H4v-2z"/><path d="M10 4l2 2"/></svg>',
   del: '<svg viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"><path d="M3 4.5h10M6.5 4.5V3h3v1.5M4.5 4.5l.6 8.5h5.8l.6-8.5"/></svg>',
+  up: '<svg viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M3.5 10l4.5-4.5 4.5 4.5"/></svg>',
   play: '<svg viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"><circle cx="8" cy="8" r="6.3"/><path d="M6.6 5.4l4 2.6-4 2.6z" fill="currentColor"/></svg>',
   folder: '<svg viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"><path d="M1.8 4.2c0-.6.4-1 1-1h3.3l1.4 1.6h5.7c.6 0 1 .4 1 1v6.4c0 .6-.4 1-1 1H2.8c-.6 0-1-.4-1-1z"/></svg>',
   video: '<svg viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"><rect x="1.8" y="3.5" width="9" height="9" rx="1.5"/><path d="M10.8 7l3.4-2v6l-3.4-2"/></svg>',
@@ -2434,6 +2454,11 @@ function vidSettings(v) {          // {name, sub, tip} for the Settings column
   const name = v.preset && v.preset !== "Custom" ? v.preset : s ? "Custom" : v.preset || "";
   return {name, sub: s ? [res, q].filter(Boolean).join(" ") : "", tip: [name, sum, v.encoder].filter(Boolean).join(" · ")};
 }
+function closePlayer() {
+  if (!VPLAY) return;
+  document.querySelectorAll("#vBody tr.vplay video").forEach(v => { v.pause(); v.removeAttribute("src"); v.load(); });
+  playVideo(VPLAY);                                  // same video again = close
+}
 function playVideo(name, keep) {
   document.querySelectorAll("#vBody tr.vplay").forEach(r => r.remove());
   document.querySelectorAll("#vBody tr.vopen").forEach(r => r.classList.remove("vopen"));
@@ -2446,14 +2471,14 @@ function playVideo(name, keep) {
   const dd = (k, x) => x ? `<dt>${k}</dt><dd>${esc(x)}</dd>` : "";
   row.insertAdjacentHTML("afterend", `<tr class="vplay"><td colspan="7"><div class="vplayer">
     <video controls autoplay preload="metadata" src="${src}"></video>
-    <div class="vinfo"><h4>${esc(v.title || name)}</h4><div class="dim">${esc([v.map, v.date].filter(Boolean).join(" · "))}</div>
+    <div class="vinfo"><div class="vhead"><div class="t"><h4>${esc(v.title || name)}</h4><div class="dim">${esc([v.map, v.date].filter(Boolean).join(" · "))}</div></div>
+      <div class="vacts">${v.redo ? `<button class="main btn sm" id="vRedo" title="Opens the render window with this clip and its settings, to change the preset, resolution, look or quality. The new video is saved beside this one.">Re-render…</button>`
+          : `<button class="btn sm" disabled title="${v.gone ? "Its demo isn't in the demo folder any more, so this clip can't be rendered again." : "This video was made before the app kept each video's moment, so it can only be rendered again from the Moments tab."}">Re-render…</button>`}
+        <button class="btn sm" id="vFolder">Show in folder</button>
+        <button class="icon-btn" id="vClose" title="Collapse">${ICON.up}</button></div></div>
       <dl>${dd("Settings", [vs.name, v.v && v.v.quality ? vSummary(v.v) : ""].filter(Boolean).join(" · "))}${dd("Encoder", v.encoder)}
         ${dd("Clip", v.len ? `${Math.round(v.len)} s` : "")}${dd("Size", `${v.mb} MB`)}${dd("Took", v.took ? `${mmss(v.took)} to render` : "")}
-        ${dd("Rendered", v.at)}${dd("File", name)}</dl>
-      <div class="row" style="gap:8px">${v.redo ? `<button class="main btn" id="vRedo">Re-render…</button>` : ""}
-        <button class="btn" id="vFolder">Show in folder</button><button class="btn" id="vClose">Close</button></div>
-      ${v.redo ? `<div class="dim" style="margin-top:8px">Re-render opens the render window with this clip and its settings, to change the preset, resolution, look or quality. The new video is saved beside this one.</div>`
-        : `<div class="dim" style="margin-top:8px">This video was made before the app kept each video's moment, so it can only be rendered again from the Moments tab.</div>`}</div></div></td></tr>`);
+        ${dd("Rendered", v.at)}${dd("File", name)}</dl></div></div></td></tr>`);
   $("vFolder").onclick = () => api("/api/open", {file: name});
   $("vClose").onclick = () => playVideo(name);
   if ($("vRedo")) $("vRedo").onclick = () => openRender([], {video: v});

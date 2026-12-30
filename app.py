@@ -8,7 +8,7 @@ HERE = os.path.dirname(os.path.abspath(__file__))
 sys.path.insert(0, HERE)
 import engine, render, demoindex, setup_tools, updates                 # noqa: E402
 
-VERSION = "0.10.18"
+VERSION = "0.10.19"
 FROZEN = getattr(sys, "frozen", False)                  # running as the packaged QL Highlights.exe
 RES = getattr(sys, "_MEIPASS", HERE)                    # read-only files that ship with the app (page, UDT.dll)
 CODE = os.environ.get("QLH_CODE") or RES                # the page comes from an installed code update when there is one
@@ -925,10 +925,12 @@ class State:
         """The moments behind these videos, from their records, for Re-render on the Videos tab: (moments, folder)."""
         with self.renders_lock:
             recs = [self.vids.get(f) or {} for f in files]
-        ms = [dict(r["moment"]) for r in recs if isinstance(r.get("moment"), dict)]
+        ms = [dict(r["moment"], _scan=r.get("scan", "")) for r in recs if isinstance(r.get("moment"), dict)]
         folders = {r.get("folder") for r in recs if isinstance(r.get("moment"), dict)}
         if not ms: return [], None
         if len(folders) != 1: raise RuntimeError("Those videos come from different demo folders; re-render them one folder at a time.")
+        gone = [m["demo"] for m in ms if not os.path.isfile(os.path.join(list(folders)[0] or "", m["demo"]))]
+        if gone: raise RuntimeError(f"The demo {gone[0]} isn't in {list(folders)[0]} any more, so this clip can't be rendered again.")
         return list({m["id"]: m for m in ms}.values()), folders.pop()
 
     def _render(self, ids, video=None, moments=None, folder=None):
@@ -977,11 +979,11 @@ class State:
                     self.renders[mid_] = {"file": file, "at": time.strftime("%Y-%m-%d %H:%M"), "title": m["title"], "map": m["map"],
                                           "preset": (video or {}).get(mid_, {}).get("preset", ""),
                                           "encoder": getattr(r, "encoder_used", ""),
-                                          "date": m["date"], "scan": self.moments.get("name", ""),
+                                          "date": m["date"], "scan": m.get("_scan") or self.moments.get("name", ""),
                                           "demo": f"demo-clips/{demo}" if os.path.isfile(os.path.join(self.settings["output_dir"], "demo-clips", demo)) else ""}
                     v = (video or {}).get(mid_) or {}          # the clip's settings; any not given came from Settings
                     self.vids[file] = dict(self.renders[mid_], mid=mid_, folder=folder, len=rq_by[mid_]["len"],
-                                           v={k: v.get(k, self.settings.get(k)) for k in VIDEO_KEYS}, moment={k: x for k, x in m.items() if k != "file"},
+                                           v={k: v.get(k, self.settings.get(k)) for k in VIDEO_KEYS}, moment={k: x for k, x in m.items() if k not in ("file", "_scan")},
                                            took=round(time.time() - rq_by[mid_]["started"]) if rq_by[mid_]["started"] else None)
                 self.save_renders(); self.save_videos()
             if state == "done" or state.startswith("failed"):
@@ -1088,7 +1090,9 @@ class State:
                         "map": r.get("map", ""), "date": r.get("date", ""), "scan": r.get("scan", ""), "at": r.get("at", ""),
                         "demo": demo if demo and os.path.isfile(os.path.join(d, demo)) else "",
                         "preset": r.get("preset", ""), "v": r.get("v") or {}, "encoder": r.get("encoder", ""),
-                        "len": ln, "took": r.get("took"), "redo": isinstance(r.get("moment"), dict), "mid": r.get("mid", "")})
+                        "len": ln, "took": r.get("took"), "redo": isinstance(r.get("moment"), dict) and os.path.isfile(os.path.join(r.get("folder") or "", r["moment"].get("demo", ""))),
+                        "gone": isinstance(r.get("moment"), dict) and not os.path.isfile(os.path.join(r.get("folder") or "", r["moment"].get("demo", ""))),
+                        "mid": r.get("mid", "")})
         return out
 
     def delete_videos(self, names, with_demo):
@@ -1230,7 +1234,10 @@ def auto_name(snap):
     ca = {k: f for k, f in snap["finders"].items() if f.get("on") and k in FINDER_NAMES and k not in CA_ONLY}
     for mode, fs in (snap.get("mode_finders") or {}).items():
         own = {k: f for k, f in fs.items() if f.get("on") and k in FINDER_NAMES and k not in CA_ONLY}
-        if own != ca: parts.append(f"{MODES.get(mode, mode)}: " + (", ".join(label_of(k, f) for k, f in own.items()) or "nothing"))
+        def lab(k, f):
+            extra = [f"{o} {x}" for o, x in f.items() if o not in ("on", MIN_KEY.get(k)) and (ca.get(k) or {}).get(o) != x]
+            return label_of(k, f) + (f" ({', '.join(extra)})" if extra else "")
+        if own != ca: parts.append(f"{MODES.get(mode, mode)}: " + (", ".join(lab(k, f) for k, f in own.items()) or "nothing"))
     return " · ".join([rng] + (parts or ["no finders"]))
 
 
@@ -1260,6 +1267,11 @@ def mode_diff(ca, fs):
         d = {o: x for o, x in v.items() if (ca.get(k) or {}).get(o) != x}
         if d: out[k] = d
     return out
+
+
+def mode_diff_keep(old_ca, fs):
+    """A tab's settings without the options that were simply showing Clan Arena's (old) value."""
+    return {k: {o: x for o, x in v.items() if (old_ca.get(k) or {}).get(o) != x} for k, v in fs.items()}
 
 
 def clean_finders(d):
@@ -1333,10 +1345,12 @@ def clean_settings(body, current):
         out["players"] = pl
     if "mode_finders" in body and isinstance(body["mode_finders"], dict):
         mf = {m: clean_finders(v) for m, v in body["mode_finders"].items() if m in MODES and m != "ca" and isinstance(v, dict)}
-        ca = merged(merged(DEFAULTS["finders"], current.get("finders") or {}), clean_finders(body.get("finders") or {}))
-        # the page sends each tab whole: keep only what differs from Clan Arena, so Duel and Freeze Tag follow
-        # Clan Arena wherever you never changed them
-        out["mode_finders"] = dict(current.get("mode_finders") or {}, **{m: mode_diff(ca, v) for m, v in mf.items()})
+        old_ca = merged(DEFAULTS["finders"], current.get("finders") or {})
+        ca = merged(old_ca, clean_finders(body.get("finders") or {}))
+        # the page sends each tab whole: an option is the tab's own only if it differs from Clan Arena's value both
+        # before and after this save, so Duel and Freeze Tag follow a Clan Arena change wherever you never changed them
+        out["mode_finders"] = dict(current.get("mode_finders") or {},
+                                   **{m: mode_diff(ca, mode_diff_keep(old_ca, v)) for m, v in mf.items()})
     if "finders" in body and isinstance(body["finders"], dict):
         fs = clean_finders(body["finders"])
         if fs: out["finders"] = fs
@@ -1388,6 +1402,7 @@ def handler(st, key, port):
             self.send_header("Content-Type", "video/mp4"); self.send_header("Accept-Ranges", "bytes")
             self.send_header("Content-Length", str(b - a + 1)); self.send_header("Cache-Control", "no-store")
             self.send_header("X-Content-Type-Options", "nosniff")
+            self.send_header("Referrer-Policy", "no-referrer"); self.send_header("X-Frame-Options", "DENY")
             if m: self.send_header("Content-Range", f"bytes {a}-{b}/{size}")
             self.end_headers()
             try:
