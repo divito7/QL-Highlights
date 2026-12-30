@@ -226,7 +226,7 @@ def records(path, cfg=None, want_records=True):
             rec["dmg"].append((e[2], e[1], e[3], e[4], e[5], e[6]))
         elif k == "K":
             _, t, gs, a, v, mod = e
-            if mod >= len(MODS): continue
+            if mod >= len(MODS) or MODS[mod] == "thaw": continue   # freeze tag: thawing a teammate is not a kill
             if a >= 64: a = -1                      # the world
             rec["obits"].append((gs, t, a, v, MODS[mod], names.get(a, "world") if a >= 0 else "world", names.get(v, "")))
     rec["pats"] = _merge_hits(hits["F"], PAT_FLICK) + _merge_hits(hits["M"], PAT_MIDAIR)   # UDT's order: flick search first

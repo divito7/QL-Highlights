@@ -17,9 +17,13 @@ Pillow - included (screenshot previews)
 PyInstaller bootloader - included (starts the app)
   GPL with a special exception that allows it in programs under any licence. https://pyinstaller.org/
 
-Downloaded only when you ask for them in setup (not included):
+Downloaded only when you ask for them (not included):
   WolfcamQL - GNU GPL. https://github.com/brugal/wolfcamql
   FFmpeg (BtbN Windows builds) - GNU GPL. https://github.com/BtbN/FFmpeg-Builds
+  WolfcamQL-Fast, by TenckHitomi, a fork of WolfcamQL - GNU GPL-2.0. https://github.com/TenckHitomi/wolfcamql-fast
+    Built by this project from a pinned commit and published on its releases with the exact source
+    (wolfcamql-fast-src.tar.gz). It includes OpenAL Soft (GNU LGPL-2.0, https://github.com/kcat/openal-soft)
+    and SDL2 (zlib License, https://www.libsdl.org/).
 
 Not included and not downloaded: Quake Live (id Software / Bethesda) and Wolf Whisperer (wolfwhisperer.net).
 Quake Live is a trademark of its owners; QL Highlights is a fan-made tool and is not affiliated with them.

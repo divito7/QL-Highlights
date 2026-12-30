@@ -225,7 +225,7 @@ def record(fname, j, me):
         obits = [o for o in j.get("obituaries", []) if o["gameStateNumber"] == gsn]
         first = {}
         for o in obits:
-            if o["causeOfDeath"] == "team switch": continue
+            if o["causeOfDeath"] in ("team switch", "thaw"): continue
             r = bisect.bisect_right(starts, o["serverTime"])
             if r and r not in first: first[r] = o
         fb = fd = 0
@@ -236,7 +236,7 @@ def record(fname, j, me):
             if s.get(o["targetClientNumber"], (None,))[0] == me: fd += 1
         rec.update(rounds=len(starts), fb=fb, fd=fd)
         t_start, t_end = m.get("startTime", 0), m.get("endTime", 1 << 40)
-        s, hi = {}, 0
+        s, hi, thaws, my_kills = {}, 0, 0, 0
         for o in obits:
             ot = o["serverTime"]
             if not (t_start <= ot <= t_end): continue
@@ -245,13 +245,26 @@ def record(fname, j, me):
             while hi < len(h) and h[hi][0] <= ot:
                 _, slot, sid, nm = h[hi]; s[slot] = (sid, nm); hi += 1
             asid, vsid = s.get(a, (None,))[0], s.get(v, (None,))[0]
+            if o["causeOfDeath"] == "thaw":     # freeze tag: a teammate thawed, its own stat rather than a kill
+                if asid == me: thaws += 1
+                continue
             w = weapon_of(o["causeOfDeath"])
+            if asid == me and vsid != me: my_kills += 1           # every kill, players without a SteamID too
             if asid == me and vsid and vsid != me:
                 killed[vsid] = killed.get(vsid, 0) + 1; names[vsid] = s[v][1] or o.get("targetCleanName")
                 frags_w[w] = frags_w.get(w, 0) + 1
             elif vsid == me and asid and asid != me:
                 killed_by[asid] = killed_by.get(asid, 0) + 1; names[asid] = s[a][1] or o.get("attackerCleanName")
                 deaths_w[w] = deaths_w.get(w, 0) + 1
+        if rec.get("type") == "FT":
+            rec["thaws"] = thaws
+            # Only when the game's own count is exactly kills + thaws is it counting thaws: then it's corrected, here
+            # and in the scoreboard table, so both agree. Otherwise the game's figure stands.
+            me_row = rec.get("me")
+            if thaws and isinstance(me_row, dict) and me_row.get("kills") == my_kills + thaws:
+                me_row["kills"] = my_kills
+                for p in rec.get("players") or []:
+                    if p.get("sid") == me and p.get("kills") == my_kills + thaws: p["kills"] = my_kills
         rec.update(killed=killed, killedBy=killed_by, names=names, fragsW=frags_w, deathsW=deaths_w,
                    window=[gsn, m.get("startTime", 0), m.get("endTime", 0)])
     return rec
@@ -342,7 +355,8 @@ def events(dll, path, me, tmp):
         kills.append({"t": t, "c": clock(t), "r": rnd(t), "a": "" if world else name(a, t, o.get("attackerCleanName")),
                       "at": "" if world else o.get("attackerTeam", ""), "v": name(v, t, o.get("targetCleanName")),
                       "vt": o.get("targetTeam", ""), "w": weapon_of(o["causeOfDeath"]), "how": o["causeOfDeath"],
-                      "me": "k" if asid == me and vsid != me else "d" if vsid == me else ""})
+                      "me": ("t" if asid == me else "") if o["causeOfDeath"] == "thaw"   # freeze tag thaw: not a kill or death
+                      else "k" if asid == me and vsid != me else "d" if vsid == me else ""})
     chat = [{"t": c["serverTime"], "c": clock(c["serverTime"]), "r": rnd(c["serverTime"]),
              "n": name(c["clientNumber"], c["serverTime"], c.get("cleanPlayerName")) if 0 <= c.get("clientNumber", -1) < 64 else c.get("cleanPlayerName", ""),
              "team": bool(c.get("teamChat")), "me": sid(c.get("clientNumber", -1), c["serverTime"]) == me, "msg": c.get("cleanMessage", "")}
@@ -350,7 +364,7 @@ def events(dll, path, me, tmp):
     rounds = []
     for i, s in enumerate(starts):
         e = starts[i + 1] if i + 1 < len(starts) else (t1 or s)
-        ks = [k for k in kills if s <= k["t"] < e]
+        ks = [k for k in kills if s <= k["t"] < e and k["how"] != "thaw"]
         rounds.append({"n": i + 1, "t": s, "te": e, "c": clock(s), "ce": clock(e), "kills": len(ks),
                        "mine": sum(k["me"] == "k" for k in ks), "died": any(k["me"] == "d" for k in ks)})
     if rounds:

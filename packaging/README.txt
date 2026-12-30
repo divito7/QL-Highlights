@@ -19,6 +19,9 @@ WHAT IT NEEDS
            Otherwise setup can download WolfcamQL from its official page (github.com/brugal/wolfcamql) for you.
   FFmpeg, which turns the recording into an MP4. Setup can download the official Windows build
            (github.com/BtbN/FFmpeg-Builds), checked against its published checksum.
+  WolfcamQL-Fast (optional), which renders about twice as fast without opening a window. The app offers it once it's
+           set up: a 27 MB download from this app's own GitHub releases, checked against a fixed checksum. Your own
+           WolfcamQL is still needed for its game files and is never changed.
   Downloads go into the app's own folder (see below); nothing is installed into Windows.
 
 USING IT

@@ -8,7 +8,7 @@ HERE = os.path.dirname(os.path.abspath(__file__))
 sys.path.insert(0, HERE)
 import engine, render, demoindex, setup_tools, updates                 # noqa: E402
 
-VERSION = "0.10.15"
+VERSION = "0.10.16"
 FROZEN = getattr(sys, "frozen", False)                  # running as the packaged QL Highlights.exe
 RES = getattr(sys, "_MEIPASS", HERE)                    # read-only files that ship with the app (page, UDT.dll)
 CODE = os.environ.get("QLH_CODE") or RES                # the page comes from an installed code update when there is one
@@ -60,6 +60,8 @@ DEFAULTS = {
     "last_preset": "",          # what the render window picked last time
     "encoder": "auto",          # video encoder: auto (GPU for Editing/Sharing, x264 for Discord), gpu or cpu
     "render_front": False,      # bring WolfcamQL's window to the front while it records (else it may stay behind)
+    "fast_render": True,        # render with WolfcamQL-Fast (tools/wolfcamql-fast) when it's there: no window, ~2x faster
+    "fast_declined": False,     # "Don't ask again" on the startup offer to download WolfcamQL-Fast (Settings still offers it)
     "cpu_use": "balanced",
     "look": "mine", "render_res": "1080", "quality": "sharing", "blur": 0, "aa": 4, "discord_mb": 20,
 }
@@ -105,6 +107,16 @@ def clean_video(v):
     except (TypeError, ValueError): pass
     if isinstance(v.get("preset"), str): out["preset"] = v["preset"][:60]
     return out
+
+
+def rq_frac(c):
+    """Roughly how much of a clip's work is done (0..1), from its step and WolfcamQL-Fast's progress: startup and
+    rendering take most of it, then an encode (x264's two passes for Discord) or just moving the video into place."""
+    s = c["state"]
+    if s in ("done", "failed"): return 1.0
+    if s == "cutting": return 0.02
+    if s == "recording": return 0.05 + 0.6 * (c["pct"] if c["pct"] is not None else 0.3)
+    return {"encoding": 0.75, "saving": 0.97}.get(s, 0.0)
 
 
 def merged(base, over):
@@ -176,6 +188,39 @@ class State:
             try: self.matches()
             except Exception: pass
         threading.Thread(target=warm, daemon=True).start()
+        self.fast = {"state": "", "text": ""}
+        self.fast_lock = threading.Lock()
+        self.render_lock = threading.Lock()      # held through a render: WolfcamQL-Fast isn't replaced under it
+        self.rq = {"clips": [], "moments": [], "running": False, "t0": 0, "t1": 0, "stopped": False, "video": {}}   # the render queue
+        self.ensure_fast()
+
+    def fast_status(self):
+        """WolfcamQL-Fast for Settings and the render window: ok, missing (offer the download), busy or error."""
+        if self.fast["state"] in ("busy", "error"): return self.fast
+        have = setup_tools.wolfcam_fast_build(TOOLS)
+        if have == setup_tools.WCQF_TAG or (not have and render.fast_wolfcam(dict(self.settings, fast_render=True))):
+            return {"state": "ok", "text": ""}           # (a copy put there by hand counts too)
+        return {"state": "missing", "text": f"{setup_tools.WCQF_SIZE / 1e6:.0f} MB from this app's GitHub releases"}
+
+    def ensure_fast(self, force=False):
+        """Downloads WolfcamQL-Fast only when asked (force: the Download / Try again buttons), or by itself to replace
+        an installed build when an update pins a newer one: like the other tools, never unasked. Returns whether a
+        download started. A running render keeps the old build until it ends (render_lock)."""
+        have = setup_tools.wolfcam_fast_build(TOOLS)
+        if have == setup_tools.WCQF_TAG: return False
+        if not force and not have: return False
+        with self.fast_lock:
+            if self.fast["state"] == "busy": return False
+            self.fast = {"state": "busy", "text": "Downloading WolfcamQL-Fast…"}
+        def run():
+            def progress(text, got, size): self.fast["text"] = text
+            try:
+                setup_tools.install_wolfcam_fast(TOOLS, progress, guard=self.render_lock)
+                self.fast = {"state": "ok", "text": ""}; self.log("Installed WolfcamQL-Fast: renders are now about twice as fast.")
+            except Exception as e:
+                self.fast = {"state": "error", "text": f"Couldn't download WolfcamQL-Fast: {e}"}; self.log(self.fast["text"])
+        threading.Thread(target=run, daemon=True).start()
+        return True
 
     def save(self):
         _write_json(SETTINGS, self.settings, indent=1)
@@ -193,6 +238,20 @@ class State:
     def save_renders(self):
         with self.renders_lock:
             _write_json(RENDERS, self.renders, indent=0)
+
+    def rq_snapshot(self):
+        """The render queue for the page: each clip's step, progress and timing, and an estimate of the time left
+        (from the seconds of clip rendered so far, which predicts better than a count of clips)."""
+        with self.job_lock:
+            clips = [dict(c) for c in self.rq["clips"]]
+            out = {k: v for k, v in self.rq.items() if k not in ("clips", "video", "moments")}
+        now = time.time()
+        for c in clips: c["frac"] = rq_frac(c)
+        work = sum(c["len"] * c["frac"] for c in clips)               # seconds of clip "done", counting part-done steps
+        left_s = sum(c["len"] * (1 - c["frac"]) for c in clips if c["state"] not in ("failed", "stopped", "skipped"))
+        took = (min(now, out["t1"] or now)) - out["t0"] if out["t0"] else 0
+        rate = took / work if work > 1 and took > 5 else 0
+        return dict(out, clips=clips, now=now, elapsed=took, left=rate * left_s if out["running"] and rate else 0)
 
     def job_snapshot(self):
         with self.job_lock:
@@ -398,7 +457,8 @@ class State:
         s = self.settings; folder = s["demo_dir"]; idx = self.dindex()["demos"]
         stats = self.demo_stats()
         files = sorted(stats)
-        stale = lambda f: (r := idx.get(stats[f][2])) is None or r.get("nv", 1) < demoindex.NAMES_V
+        stale = lambda f: ((r := idx.get(stats[f][2])) is None or r.get("nv", 1) < demoindex.NAMES_V
+                           or (r.get("type") == "FT" and "thaws" not in r))      # freeze tag games read before thaws were split out
         todo = sorted((f for f in files if stale(f)),            # newest first, so recent ranges fill in right away
                       key=lambda f: demoindex.stamp(f) or demoindex.dt.datetime.min, reverse=True)
         self.job.update(total=len(files), done=len(files) - len(todo), text=f"Indexing {len(todo)} demos, newest first ({len(files) - len(todo)} already indexed)")
@@ -488,7 +548,7 @@ class State:
             if m.get("gs") != ev.get("gs"): continue
             r = next((r for r in ev.get("rounds", []) if r["t"] <= m["t0"] <= r.get("end", r["te"]) + 500), None)
             x = {"f": m["finder"], "title": m["title"], "t0": m["t0"], "t1": m["t1"], "detail": m.get("detail", ""),
-                 "weapon": m.get("weapon", ""), "opp": m.get("opponents", ""), "r": r["n"] if r else None}
+                 "weapon": m.get("weapon", ""), "opp": m.get("opponents", ""), "score": m.get("score"), "r": r["n"] if r else None}
             ev["found"].append(x)
             if r is not None: r.setdefault("found", []).append(x)
 
@@ -564,15 +624,19 @@ class State:
         exact start and end, to render like any moment. Returns its id."""
         s = self.settings; p = self.demo_path(b.get("f")); f = os.path.basename(p)
         t0, t1, gs = int(b["t0"]), int(b["t1"]), int(b.get("gs", 0))
-        if t1 - t0 < 1000: raise RuntimeError("The end has to be at least a second after the start.")
+        # a highlight picked in a round keeps its finder (colour, filters) and gets the usual lead-in and lead-out
+        hl = b.get("finder") if b.get("finder") in engine.FINDERS and b.get("finder") not in ("kills", "deaths") else ""
+        if hl and t1 < t0: raise RuntimeError("That highlight has no time.")
+        if not hl and t1 - t0 < 1000: raise RuntimeError("The end has to be at least a second after the start.")
         if t1 - t0 > 10 * 60 * 1000: raise RuntimeError("That's over 10 minutes; pick a shorter part to render.")
         folder = os.path.dirname(p)
         if self.moments.get("folder") and os.path.normcase(self.moments["folder"]) != os.path.normcase(folder):
             self.moments = {"folder": folder, "list": [], "scanned": 0}   # the open list is from another demo folder
         title = str(b.get("title") or "Your clip")[:80]
-        m = dict(id=engine.mid(f, "custom", gs, t0, t1), finder="custom", demo=f, date=engine.demo_date(f),
-                 map=engine.demo_map(f), gs=gs, t0=t0, t1=t1, round=b.get("round") or "", title=title, who="clip",
-                 detail=str(b.get("detail") or "")[:120], score=round((t1 - t0) / 1000), weapon="", opponents="", exact=True)
+        m = dict(id=engine.mid(f, hl or "custom", gs, t0, t1), finder=hl or "custom", demo=f, date=engine.demo_date(f),
+                 map=engine.demo_map(f), gs=gs, t0=t0, t1=t1, round=b.get("round") or "", title=title, who="hl" if hl else "clip",
+                 detail=str(b.get("detail") or "")[:120], score=b["score"] if hl and isinstance(b.get("score"), int) and not isinstance(b.get("score"), bool) else round((t1 - t0) / 1000),
+                 weapon=str(b.get("weapon") or "")[:40] if hl else "", opponents=str(b.get("opp") or "")[:200] if hl else "", exact=not hl)
         self.moments.setdefault("folder", folder); L = self.moments.setdefault("list", [])
         if not any(x["id"] == m["id"] for x in L): L.insert(0, m)
         self.save_moments()
@@ -654,10 +718,10 @@ class State:
         for f in all_files:
             dk = stats[f][2]; r = idx.get(dk)
             if r is None: missing += 1; continue
-            if r.get("nv", 1) < demoindex.NAMES_V or ("wacc" in r and r.get("av", 1) < weaponstats_v()): stale += 1
+            if r.get("nv", 1) < demoindex.NAMES_V or (r.get("type") == "FT" and "thaws" not in r) or ("wacc" in r and r.get("av", 1) < weaponstats_v()): stale += 1
             if not r.get("played"): continue                     # only your games are shown; the rest stay indexed
             row = {k: r[k] for k in ("file", "when", "date", "map", "type", "dur", "result", "played", "me", "fb", "fd", "rounds",
-                                     "fragsW", "deathsW", "wacc", "killed", "killedBy", "forfeit") if k in r}
+                                     "fragsW", "deathsW", "wacc", "killed", "killedBy", "forfeit", "thaws") if k in r}
             row["shot"] = demoindex.shot_for(f, shots)
             found = hl.get(dk)       # this game's highlights: [finder, weapon, title]; absent = not looked for
             if found is not None:
@@ -779,16 +843,44 @@ class State:
         self.job["text"] = f"Found {len(allm)} moments in {self.moments['scanned']} demos."
         self.log(self.job["text"])
 
-    def render(self, ids, video=None):
-        want = [m for m in self.moments["list"] if m["id"] in set(ids)]
+    def render(self, ids, video=None, moments=None):
+        with self.render_lock:
+            self._render(ids, video, moments)
+
+    def _render(self, ids, video=None, moments=None):
+        want = [m for m in (moments if moments is not None else self.moments["list"]) if m["id"] in set(ids)]
         want.sort(key=lambda m: (m["date"], m["demo"], m["t0"]))
         self.job.update(total=len(want), done=0, status={m["id"]: "waiting" for m in want},
                         text=f"Rendering {len(want)} clips")
         r = render.Renderer(self.settings, self.log)
         t0 = time.time()
+        def clip_len(m):
+            a, b = render.clip_window(m, self.settings); return round((b - a) / 1000, 1)
+        with self.job_lock:
+            self.rq = {"running": True, "t0": t0, "t1": 0, "stopped": False, "video": video or {}, "moments": [dict(m) for m in want],
+                       "clips": [{"id": m["id"], "title": m["title"], "map": m["map"], "date": m["date"], "who": m.get("who", ""),
+                                  "len": clip_len(m), "state": "waiting", "pct": None, "started": 0, "step_at": 0, "ended": 0,
+                                  "encoder": "", "file": "", "msg": "",
+                                  "preset": (video or {}).get(m["id"], {}).get("preset", "")} for m in want]}
+        rq_by = {c["id"]: c for c in self.rq["clips"]}
+        cur = {"id": None}
+        def on_pct(p):                       # WolfcamQL-Fast's progress through the clip (its audio so far); None: none
+            c = rq_by.get(cur["id"])
+            if c: c["pct"] = None if p is None else max(0.0, min(1.0, p))
+        r.on_pct = on_pct
         def progress(i, mid_, state, file):
+            now = time.time()
             with self.job_lock:
                 self.job["status"][mid_] = state
+                c = rq_by[mid_]; cur["id"] = mid_
+                if not c["started"]: c["started"] = now
+                if state != c["state"]: c["step_at"], c["pct"] = now, None
+                if state == "saving": c["save_only"] = True        # WolfcamQL-Fast's video kept as it is: no encode
+                if state.startswith("failed"): c["fail_at"] = c["state"]       # the step it failed in
+                c["state"] = "failed" if state.startswith("failed") else state
+                if state.startswith("failed"): c["msg"] = state.split(":", 1)[1].strip() if ":" in state else state
+                if state == "done" or state.startswith("failed"):
+                    c["ended"] = now; c["encoder"] = getattr(r, "encoder_used", ""); c["file"] = file or ""
             if file:
                 m = next(x for x in want if x["id"] == mid_)
                 demo = os.path.splitext(file)[0] + ".dm_91"   # render.py cuts to .dm_91
@@ -806,7 +898,14 @@ class State:
             with self.job_lock:
                 left = (time.time() - t0) / max(1, self.job["done"]) * (len(want) - self.job["done"]) if self.job["done"] else 0
                 self.job["text"] = f"Clip {i + 1} of {len(want)}: {state}" + (f" · about {left / 60:.0f} min left" if left else "")
-        n = r.run(want, self.moments["folder"], progress, lambda: self.cancel, video or {})
+        try:
+            n = r.run(want, self.moments["folder"], progress, lambda: self.cancel, video or {})
+        finally:
+            with self.job_lock:
+                self.rq.update(running=False, t1=time.time(), stopped=bool(self.cancel))
+                for c in self.rq["clips"]:
+                    if c["state"] not in ("done", "failed"):
+                        c["fail_at"] = c["state"]; c["state"] = "stopped" if c["started"] or self.cancel else "skipped"
         self.job["text"] = f"Rendered {n} of {len(want)} clips." + (" Stopped." if self.cancel else "")
         self.log(self.job["text"])
 
@@ -996,7 +1095,7 @@ _BAD_CTRL = re.compile(r"[\x00-\x1f\x7f]")
 _EXE_RE = {"wolfcam_exe": re.compile(r"^wolfcam[\w.-]*\.exe$", re.I),
            "ffmpeg_exe": re.compile(r"^ffmpeg[\w.-]*\.exe$", re.I)}
 _SETTING_STR = ("demo_dir", "date_from", "date_to", "me", "output_dir", "last_preset")
-_SETTING_BOOL = ("setup_done", "skip_clips", "keep_demo_clips", "watch_ww", "render_front")
+_SETTING_BOOL = ("setup_done", "skip_clips", "keep_demo_clips", "watch_ww", "render_front", "fast_render", "fast_declined")
 _SETTING_NUM = {"lead": (0, 120), "tail": (0, 120), "handle": (0, 60), "fps": (24, 240),
                 "crf": (0, 51), "aa": (0, 16), "discord_mb": (5, 1000)}
 _SETTING_ENUM = {"range": set(RANGES), "demo_mode": {"range", "pick"}, "encoder": {"auto", "gpu", "cpu"},
@@ -1144,7 +1243,7 @@ def handler(st, key, port):
             if u.path == "/api/update": return self._send(200, st.update_info(parse_qs(u.query).get("force") == ["1"]))
             if u.path == "/api/state":
                 ww = bool(render.wolf_whisperer(st.settings.get("wolfcam_exe")))     # the Watch-in-Wolf-Whisperer option
-                return self._send(200, {"settings": dict(st.settings, has_ww=ww), "job": st.job_snapshot(), "problems": st.check(),
+                return self._send(200, {"settings": dict(st.settings, has_ww=ww, has_fast=bool(render.fast_wolfcam(dict(st.settings, fast_render=True)))), "job": st.job_snapshot(), "fast": st.fast_status(), "rq": st.rq_snapshot(), "problems": st.check(),
                                         "counts": {"moments": len(st.moments["list"]), "scanned": st.moments.get("scanned", 0)}})
             if u.path == "/api/moments": return self._send(200, st.with_files())
             if u.path == "/api/scans": return self._send(200, {"list": st.scan_index(), "open": st.moments.get("scan", "")})
@@ -1199,6 +1298,8 @@ def handler(st, key, port):
                 clean = clean_settings(body, st.settings)
                 st.settings = merged(DEFAULTS, merged(st.settings, clean)); st.save()
                 return self._send(200, {"ok": True})
+            if p == "/api/fast/install":     # Download / Try again (Settings, render window)
+                return self._send(200, {"ok": st.ensure_fast(force=True), "fast": st.fast_status()})
             st.seen = time.time()
             if p == "/api/setup/install":
                 what = body.get("what")
@@ -1248,6 +1349,13 @@ def handler(st, key, port):
                 if isinstance(body.get("last_preset"), str): st.settings["last_preset"] = body["last_preset"][:60]
                 st.save()
                 return self._send(200, {"ok": st.start("render", st.render, ids, video)})
+            if p == "/api/render/retry":     # the render panel's "Retry failed": same clips, same video settings
+                with st.job_lock:
+                    ids = [c["id"] for c in st.rq["clips"] if c["state"] in ("failed", "stopped", "skipped")]
+                    video = {i: v for i, v in st.rq.get("video", {}).items() if i in ids}
+                    moments = [m for m in st.rq.get("moments", []) if m["id"] in ids]
+                if not ids: return self._send(400, {"error": "Nothing to retry."})
+                return self._send(200, {"ok": st.start("render", st.render, ids, video, moments)})
             if p == "/api/gpu":
                 exe = st.settings.get("ffmpeg_exe", "")
                 enc = render.gpu_encoder(exe) if exe and os.path.isfile(exe) else None

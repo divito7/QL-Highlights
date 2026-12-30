@@ -148,6 +148,37 @@
   .card-head h2 { margin: 0; }
   .card-head .summary { margin-left: auto; color: var(--dim); font-size: 13px; }
   .card-head .summary b { color: var(--text); font-weight: 600; }
+  /* render queue (Videos tab) */
+  #rqCard .bar { height: 8px; margin: 0 0 14px; }
+  #rqCard.fin .bar i { background: var(--ok); }
+  #rqCard.fin.hasbad .bar i { background: var(--accent); }
+  .rq-row { display: grid; grid-template-columns: 26px minmax(0, 1fr) 250px 230px; gap: 14px; align-items: center; padding: 8px 4px; border-top: 1px solid var(--line); }
+  .rq-row:first-child { border-top: 0; }
+  .rq-row .n { color: var(--dim); font-size: 12px; text-align: right; font-variant-numeric: tabular-nums; }
+  .rq-row .what { min-width: 0; }
+  .rq-row .what b { font-weight: 600; display: block; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+  .rq-row .what span { color: var(--dim); font-size: 12px; }
+  .rq-row .what .msg { color: var(--bad); font-size: 12px; display: block; }
+  .rq-row.waiting .what b, .rq-row.skipped .what b { color: var(--dim); font-weight: 400; }
+  .rq-steps { display: flex; gap: 4px; }
+  .rq-step { flex: 1; min-width: 0; }
+  .rq-step .lab { font-size: 11px; color: var(--dim); margin-bottom: 3px; white-space: nowrap; }
+  .rq-step .trk { height: 5px; border-radius: 3px; background: var(--panel2); overflow: hidden; position: relative; }
+  .rq-step .trk i { position: absolute; inset: 0 auto 0 0; width: 0; background: var(--accent); border-radius: 3px; transition: width .6s linear; }
+  .rq-step.done .trk i { width: 100%; background: var(--ok); }
+  .rq-step.done .lab { color: var(--text); }
+  .rq-step.now .lab { color: var(--accent2); }
+  .rq-step.now.indet .trk i { width: 35%; animation: rqslide 1.3s ease-in-out infinite; }
+  .rq-step.bad .trk i { width: 100%; background: var(--bad); }
+  .rq-step.bad .lab { color: var(--bad); }
+  .rq-step.off { opacity: .35; }
+  @keyframes rqslide { 0% { left: -35%; } 100% { left: 100%; } }
+  .rq-row .side { text-align: right; font-size: 12px; color: var(--dim); font-variant-numeric: tabular-nums; }
+  .rq-row .side .ok { color: var(--ok); }
+  .rq-row .side a { cursor: pointer; }
+  #rqList { max-height: 420px; overflow: auto; }
+  .job #jobText.link { cursor: pointer; }
+  .job #jobText.link:hover { text-decoration: underline; }
   .seg { display: inline-flex; background: var(--bg); border: 1px solid var(--line); border-radius: 8px; padding: 2px; }
   .seg button { background: none; border: 0; color: var(--dim); font: inherit; font-size: 13px; padding: 4px 12px; border-radius: 6px; cursor: pointer; }
   .seg button.on { background: var(--panel2); color: var(--text); box-shadow: 0 0 0 1px var(--line); }
@@ -329,6 +360,7 @@
   .evbox table { width: 100%; } .evbox thead th { position: sticky; top: 0; background: var(--panel); z-index: 1; }
   .evbox tr[data-t], .evbox tr[data-r] { cursor: pointer; } .evbox tr.sel td { background: #24303f; }
   .evbox tr.died td { background: #2a1717; }
+  .evbox tr.thaw td { background: #152a2a; }
   .evbox tr.rsep td { background: var(--panel2); color: var(--dim); font-size: 12px; padding-top: 5px; padding-bottom: 5px; cursor: default; }
   .hl { display: inline-block; font-size: 11.5px; border: 1px solid var(--line); border-radius: 5px; padding: 0 6px; margin: 1px 3px 1px 0;
         white-space: nowrap; color: var(--text); text-decoration: none; } a.hl:hover { border-color: var(--accent); }
@@ -337,6 +369,16 @@
   .tm.red { color: #ff7b72; } .tm.blue { color: #79b8ff; }
   .clipacts { flex-basis: 100%; display: flex; justify-content: flex-end; align-items: center; gap: 8px; padding-top: 10px; border-top: 1px solid var(--line); }
   .clipacts .btn { padding: 6px 13px; }
+  .dd { position: relative; display: inline-flex; }
+  .ddm { position: absolute; right: 0; bottom: calc(100% + 6px); z-index: 30; min-width: 220px; max-height: 320px; overflow: auto; padding: 5px;
+    background: var(--panel2); border: 1px solid var(--line); border-radius: 10px; box-shadow: 0 12px 30px rgba(0, 0, 0, .45); display: none; }
+  .ddm.on { display: block; }
+  .ddm > button.it { display: block; width: 100%; text-align: left; background: none; border: 0; color: var(--text); padding: 7px 10px; border-radius: 6px; cursor: pointer; font: inherit; }
+  .ddm > button.it:hover { background: rgba(255, 255, 255, .06); }
+  .ddm .hlit { display: flex; align-items: center; gap: 10px; padding: 6px 8px; border-radius: 6px; }
+  .ddm .hlit:hover { background: rgba(255, 255, 255, .04); }
+  .ddm .hlit .t { flex: 1; min-width: 0; } .ddm .hlit .t small { display: block; color: var(--dim); font-size: 12px; }
+  .ddm .hlit .btn { padding: 4px 10px; font-size: 12.5px; }
   .clipbar { display: flex; align-items: center; gap: 10px; flex-wrap: wrap; margin-top: 12px; padding: 10px 12px; background: var(--panel2); border: 1px solid var(--line); border-radius: 8px; }
   .clipbar .field { flex-direction: row; align-items: center; gap: 6px; margin: 0; }
   .mstrip { display: flex; gap: 8px; margin: 0 0 12px; }
@@ -597,6 +639,7 @@
       </div>
     </div>
   </section>
+  <div class="modal" id="fastModal"><div class="box" id="fastBox" style="width:min(600px,100%)"></div></div>
   <div class="modal" id="updModal"><div class="box" id="updBox" style="width:min(640px,100%)"></div></div>
   <div class="modal" id="wizard"><div class="box">
     <div class="wz-head"><h2>QL <span>Highlights</span> setup</h2><div class="wz-steps" id="wzSteps"></div>
@@ -611,6 +654,13 @@
 
   <!-- ============================================================ VIDEOS -->
   <section id="videos">
+    <div class="card" id="rqCard" hidden>
+      <div class="card-head"><h2 id="rqHead">Rendering</h2><span class="summary" id="rqSum"></span>
+        <button class="btn" id="rqStop">Stop</button><button class="btn" id="rqRetry" hidden>Retry failed</button>
+        <button class="btn" id="rqHide" hidden title="Hide this until the next render">Dismiss</button></div>
+      <div class="bar"><i id="rqBar"></i></div>
+      <div id="rqList"></div>
+    </div>
     <div class="card">
       <div class="card-head"><h2>Rendered clips</h2><span class="summary" id="vDir"></span>
         <span id="vSelBar" style="display:none"><span class="dim" id="vSelN"></span>
@@ -670,6 +720,8 @@
       <div class="field-row"><span class="lbl">UDT.dll</span><input type="text" class="wide" id="udt_dll"><button class="btn" data-browse="udt_dll" data-filter="UDT.dll|UDT.dll|DLL files|*.dll">Browse…</button></div>
       <div class="field-row"><span class="lbl">WolfcamQL</span><input type="text" class="wide" id="wolfcam_exe"><button class="btn" data-browse="wolfcam_exe" data-filter="wolfcamql.exe|wolfcamql.exe|Programs|*.exe">Browse…</button></div>
       <div class="field-row" id="watchWWRow" hidden><span class="lbl"></span><label class="dim" title="Watch opens the demo through Wolf Whisperer, so its controls window comes up too. Previews and renders still use WolfcamQL on its own."><input type="checkbox" id="watch_ww"> Watch demos in Wolf Whisperer (with its controls)</label></div>
+      <div class="field-row" id="fastRow" hidden><span class="lbl"></span><label class="dim" title="WolfcamQL-Fast renders clips without opening a window and sends each frame straight to FFmpeg: about twice as fast, with no multi-GB temporary files. Your own WolfcamQL is only read for its game files and your look. If WolfcamQL-Fast fails on a clip, that clip is rendered with your WolfcamQL instead."><span id="fastOn"><input type="checkbox" id="fast_render"> Render with WolfcamQL-Fast (no window, about 2× faster)</span></label>
+        <span class="dim" id="fastMsg" style="margin-left:10px"></span> <button class="btn" id="fastRetry" hidden>Download</button></div>
       <div class="field-row"><span class="lbl">FFmpeg</span><input type="text" class="wide" id="ffmpeg_exe"><button class="btn" data-browse="ffmpeg_exe" data-filter="ffmpeg.exe|ffmpeg.exe|Programs|*.exe">Browse…</button></div>
       <div class="help">With Wolf Whisperer, its WolfcamQL and its look are used; your WolfcamQL settings are put back after every render.</div>
     </div>
@@ -731,6 +783,7 @@ function fill() {
   $("skip_clips").checked = !!S.skip_clips;
   $("keep_demo_clips").checked = S.keep_demo_clips !== false;
   $("watch_ww").checked = !!S.watch_ww; $("watchWWRow").hidden = !S.has_ww;
+  $("fast_render").checked = S.fast_render !== false;
   $("cpu_use").value = S.cpu_use || "balanced";
   $("finders").innerHTML = Object.entries(FINDERS).map(([k, f]) => {
     const c = S.finders[k] || {};
@@ -848,7 +901,7 @@ function form() {
   o.blur = Number($("blur").value);
   o.discord_mb = Number($("discord_mb").value) || 20;
   o.keep_demo_clips = $("keep_demo_clips").checked;
-  o.watch_ww = $("watch_ww").checked;
+  o.watch_ww = $("watch_ww").checked; o.fast_render = $("fast_render").checked;
   o.cpu_use = $("cpu_use").value;
   o.finders = {};
   document.querySelectorAll("[data-f]").forEach(el => {
@@ -887,6 +940,29 @@ function drawRange() {
 }
 document.querySelectorAll("#modeSeg button").forEach(b => b.onclick = () => { MODE = b.dataset.mode; drawRange(); save(); });
 $("watch_ww").addEventListener("change", save);
+$("fast_render").addEventListener("change", save);
+$("fastRetry").onclick = () => api("/api/fast/install", {});
+// ---------------------------------------------------------------- WolfcamQL-Fast offer (once per start, like updates)
+let FAST = {}, fastAsked = false, fastShown = "";
+function fastDialog(refresh) {
+  const k = FAST.state + "|" + FAST.text;
+  if (refresh && k === fastShown) return;            // redraw only when the download's state changes
+  fastShown = k;
+  const close = '<button class="btn" id="fastClose">Close</button>';
+  $("fastBox").innerHTML = `<div class="card-head"><h2>Faster renders</h2><span class="summary">WolfcamQL-Fast</span></div>` + (
+    FAST.state === "missing" ? `<p style="margin:0 0 10px">QL Highlights can now render clips <b>about twice as fast</b>, without opening a WolfcamQL window and without the multi-GB temporary files, using <b>WolfcamQL-Fast</b>: a GPL fork of WolfcamQL by TenckHitomi.</p>
+      <p class="dim" style="margin:0 0 14px">It's a ${esc(FAST.text)}, checked before it's installed, and kept in the app's own tools folder. Your own WolfcamQL isn't changed: renders only read its game files and your look. If WolfcamQL-Fast ever fails on a clip, that clip is rendered with your WolfcamQL instead. You can turn it off in Settings.</p>
+      <div class="row" style="justify-content:flex-end;gap:8px"><button class="btn" id="fastNever" title="Settings still offers the download">Don't ask again</button><button class="btn" id="fastLater">Not now</button><button class="btn main" id="fastGo">Download</button></div>`
+    : FAST.state === "busy" ? `<p class="dim">${esc(FAST.text)}</p><div class="bar"><i style="width:${(() => { const m = /(\d+) of (\d+) MB/.exec(FAST.text); return m && +m[2] ? 100 * m[1] / m[2] : 15; })()}%"></i></div><div class="row" style="justify-content:flex-end;margin-top:14px">${close}</div>`
+    : FAST.state === "ok" ? `<p>WolfcamQL-Fast is installed: your next renders use it.</p><div class="row" style="justify-content:flex-end">${close}</div>`
+    : `<p class="bad">${esc(FAST.text)}</p><div class="row" style="justify-content:flex-end;gap:8px">${close}<button class="btn main" id="fastGo">Try again</button></div>`);
+  $("fastModal").classList.add("on");
+  const shut = () => $("fastModal").classList.remove("on");
+  if ($("fastClose")) $("fastClose").onclick = shut;
+  if ($("fastLater")) $("fastLater").onclick = shut;
+  if ($("fastNever")) $("fastNever").onclick = async () => { shut(); const r = await api("/api/settings", {fast_declined: true}); if (!r.error) S.fast_declined = true; };
+  if ($("fastGo")) $("fastGo").onclick = async () => { const r = await api("/api/fast/install", {}); FAST = r.fast || FAST; fastDialog(); };
+}
 ["demo_dir", "date_from", "date_to", "skip_clips"].forEach(id => $(id).addEventListener("change", () => { DEMOS = null; save(); }));
 const fmtDay = d => d ? new Date(d + "T12:00").toLocaleDateString(undefined, {month: "short", day: "numeric", year: "numeric"}) : "";
 async function countDemos() {
@@ -1389,6 +1465,43 @@ function setClip(t0, t1) {
   CLIP = {t0: Math.max(EV.first - 3000, Math.round(t0)), t1: Math.round(t1)};
   $("clFrom").value = clk(Math.round((CLIP.t0 - EV.start) / 1000)); $("clTo").value = clk(Math.round((CLIP.t1 - EV.start) / 1000));
   $("clR0").value = $("clR1").value = "";
+  if ($("clHLW")) setTimeout(drawClipHL);      // after a round click fills in its numbers
+}
+// the highlights inside the clip's part of the game: best burst, Last standing and what the finders found
+function clipHLs() {
+  const c = clipFromInputs(); if (!c || !EV) return [];
+  const rnd = t => (EV.rounds.find(r => r.t - 2000 <= t && t <= (r.end || r.te) + 1000) || {}).n || "";
+  const out = [];
+  EV.rounds.forEach(r => {
+    if (r.burst) out.push({finder: "fragrun", t0: r.burst.t0, t1: r.burst.t1, score: r.burst.n, round: r.n,
+      title: `${r.burst.n} kills in ${((r.burst.t1 - r.burst.t0) / 1000).toFixed(1)} s`, label: "Best burst"});
+    if (r.last) out.push({finder: "clutch", t0: r.last.t, t1: r.end || r.te, score: r.last.n, round: r.n,
+      title: `Last standing · won 1v${r.last.n}${r.last.timed ? " on time" : ""}`, label: "Last standing"});
+  });
+  (EV.found || []).filter(m => showHL(m) && m.f !== "clutch" && !out.some(o => o.t0 === m.t0 && o.finder === m.f))
+    .forEach(m => out.push({finder: m.f, t0: m.t0, t1: m.t1, title: m.title, label: hlName(m.f), detail: m.detail, weapon: m.weapon, opp: m.opp, round: m.r || rnd(m.t0)}));
+  return out.filter(h => h.t1 >= c.t0 && h.t0 <= c.t1).sort((a, b) => a.t0 - b.t0);
+}
+function drawClipHL() {
+  const L = clipHLs(), w = $("clHLW"); if (!w) return;
+  w.style.display = L.length ? "" : "none";
+  $("clHL").textContent = L.length === 1 ? "Render highlight" : `Render highlight (${L.length}) ▾`;
+  $("clHLM").innerHTML = L.map((h, i) => `<div class="hlit"><span class="t"><span class="k-${esc(h.finder)}">${esc(h.title)}</span>
+      <small>${esc(h.label)}${h.round ? ` · round ${h.round}` : ""} · ${clk(Math.round((h.t0 - EV.start) / 1000))}${h.opp ? ` · ${esc(h.opp)}` : ""}</small></span>
+      <button class="btn" data-hla="${i}" title="Add it to the Moments list">Add</button><button class="btn main" data-hlr="${i}" title="Pick the video settings and render it">Render</button></div>`).join("");
+  const add = async (h, render) => {
+    $("clHLM").classList.remove("on");
+    const r = await api("/api/addclip", {f: EV.file, gs: EV.gs, t0: h.t0, t1: h.t1, title: h.title, detail: h.detail || "", round: h.round || "",
+                                         finder: h.finder, score: h.score, weapon: h.weapon || "", opp: h.opp || ""});
+    if (r.error) return alert(r.error);
+    await loadMoments();
+    if (render) openRender([r.id]);
+    else { $("mdMsg").textContent = `Added to Moments: ${h.title}.`; setTimeout(() => $("mdMsg").textContent = "", 4000); }
+  };
+  $("clHLM").querySelectorAll("[data-hla]").forEach(b => b.onclick = () => add(L[+b.dataset.hla], false));
+  $("clHLM").querySelectorAll("[data-hlr]").forEach(b => b.onclick = () => add(L[+b.dataset.hlr], true));
+  $("clHL").onclick = ev => { ev.stopPropagation(); if (L.length === 1) return add(L[0], true);
+    $("clMore").classList.remove("on"); $("clHLM").classList.toggle("on"); };
 }
 function clipFromInputs() {
   const r0 = +$("clR0").value, r1 = +$("clR1").value || r0;
@@ -1406,7 +1519,7 @@ function drawLog() {
   const who = (n, team) => `<span class="tm ${esc(team || "")}">${esc(n || "")}</span>`;
   const rows = {
     kills: `<table><thead><tr><th class="num">Time</th>${R ? '<th class="num">Rnd</th>' : ""}<th>Killer</th><th>Weapon</th><th>Victim</th><th></th></tr></thead><tbody>${
-      kills.map((k, i) => (R && k.r && (i === 0 || kills[i - 1].r !== k.r) ? roundSep(e.rounds[k.r - 1]) : "") + `<tr class="${k.me === "k" ? "me" : k.me === "d" ? "died" : ""}" data-t="${k.t}" title="Click to make this the clip">
+      kills.map((k, i) => (R && k.r && (i === 0 || kills[i - 1].r !== k.r) ? roundSep(e.rounds[k.r - 1]) : "") + `<tr class="${k.me === "k" ? "me" : k.me === "d" ? "died" : k.me === "t" ? "thaw" : ""}" data-t="${k.t}" title="Click to make this the clip">
         <td class="num">${clk(k.c)}</td>${R ? `<td class="num">${k.r || ""}</td>` : ""}<td>${k.a ? who(k.a, k.at) : '<span class="dim">world</span>'}</td>
         <td><span class="legend"><span>${WCOL[k.w] ? `<i class="sw" style="background:${WCOL[k.w]}"></i>` : ""}${esc(k.w === "Other" ? k.how : k.w)}</span></span></td>
         <td>${who(k.v, k.vt)}</td><td class="num"><a href="#" data-watch="${k.t}" title="Watch from 5 s before to 5 s after">watch</a></td></tr>`).join("")
@@ -1437,11 +1550,13 @@ function drawLog() {
       ${R ? `<span class="dim">or rounds</span><input id="clR0" type="number" min="1" max="${R}" style="width:62px"><span class="dim">to</span><input id="clR1" type="number" min="1" max="${R}" style="width:62px">` : '<input id="clR0" type="hidden"><input id="clR1" type="hidden">'}
       <div class="clipacts">
       <button class="btn" id="clWatch" title="Open just this part in WolfcamQL">Watch part</button>
-      <button class="btn" id="clSave" title="Save this part as its own demo in the demo-clips folder, ready for Wolf Whisperer">Save demo clip</button>
-      <button class="btn" id="clSaveOpen">Save &amp; open</button>
+      <span class="dd"><button class="btn" id="clMoreB" title="Save this part as a demo" aria-label="More">⋯</button>
+        <div class="ddm" id="clMore"><button class="it" id="clSave" title="Save this part as its own demo in the demo-clips folder, ready for Wolf Whisperer">Save demo clip</button>
+        <button class="it" id="clSaveOpen" title="Save it, then open it in WolfcamQL">Save demo clip &amp; open</button></div></span>
       <span class="vsep"></span>
       <button class="btn" id="clAdd" title="Add this part to the Moments list, with these exact times, to preview or render later with other clips">Add to Moments</button>
-      <button class="main btn" id="clRender" title="Make a video of this part: pick the video settings, then it renders">Render video</button></div></div>`;
+      <span class="dd" id="clHLW" style="display:none"><button class="btn" id="clHL" title="Render one of the highlights in this part, with your usual lead-in and lead-out">Render highlight</button><div class="ddm" id="clHLM" style="min-width:360px"></div></span>
+      <button class="main btn" id="clRender" title="Make a video of this part: pick the video settings, then it renders">Render ${R ? "part" : "clip"}</button></div></div>`;
   $("mdLog").querySelectorAll("[data-tab]").forEach(b => b.onclick = () => { evTab = b.dataset.tab; drawLog(); });
   $("evQ").value = evQ; $("evQ").oninput = () => { evQ = $("evQ").value; evFilter(); }; evFilter();
   if ($("evMine")) $("evMine").onchange = ev => { evMine = ev.target.checked; drawLog(); };
@@ -1464,8 +1579,15 @@ function drawLog() {
   const go = (url, extra, msg) => { const c = clipFromInputs(); if (!c) return alert("Enter a From and To time (like 4:30), or pick rounds.");
     demoAct(url, Object.assign({f: EV.file, gs: EV.gs, t0: c.t0, t1: c.t1}, extra), msg); };
   $("clWatch").onclick = () => go("/api/watch", {}, "Cutting and opening WolfcamQL…");
-  $("clSave").onclick = () => go("/api/democlip", {}, "Saving…");
-  $("clSaveOpen").onclick = () => go("/api/democlip", {open: true}, "Saving and opening WolfcamQL…");
+  $("clSave").onclick = () => { $("clMore").classList.remove("on"); go("/api/democlip", {}, "Saving…"); };
+  $("clSaveOpen").onclick = () => { $("clMore").classList.remove("on"); go("/api/democlip", {open: true}, "Saving and opening WolfcamQL…"); };
+  $("clMoreB").onclick = ev => { ev.stopPropagation(); $("clHLM").classList.remove("on"); $("clMore").classList.toggle("on"); };
+  $("mdLog").onclick = ev => { if (!ev.target.closest(".dd")) document.querySelectorAll("#mdLog .ddm.on").forEach(m => m.classList.remove("on")); };
+  const relabel = () => { const r0 = +$("clR0").value, r1 = +$("clR1").value || r0;
+    $("clRender").textContent = r0 ? (r1 === r0 ? "Render round" : "Render rounds") : "Render clip"; drawClipHL(); };
+  ["clFrom", "clTo", "clR0", "clR1"].forEach(id => $(id).addEventListener("input", relabel));
+  $("mdLog").querySelectorAll("tr[data-r], tr[data-t]").forEach(tr => tr.addEventListener("click", relabel));
+  relabel();
   const addClip = async render => {       // this part as a moment of its own: same Moments list and render window
     const c = clipFromInputs(); if (!c) return alert("Enter a From and To time (like 4:30), or pick rounds.");
     const r0 = +$("clR0").value, r1 = +$("clR1").value || r0, rr = r0 ? EV.rounds.find(r => r.n === r0) : null;
@@ -1577,7 +1699,7 @@ async function openMatch(file, go) {
       <span class="summary">${r.dur ? `${Math.floor(r.dur / 60)}:${String(r.dur % 60).padStart(2, "0")}` : ""}${r.first ? ` · ${r.first.join(" – ")}` : ""}</span>
       <button class="btn" id="mdClose">Close</button></div>
     <div class="mstrip">${[[me.score, "score"], [`${me.kills} <small>/ ${me.deaths}</small>`, "kills / deaths"], [`${me.acc}%`, "accuracy"], [fmtN(me.dmg), "damage"],
-      [me.imp, "impressives"], [me.exc, "excellents"], ...(r.type === "CA" ? [[`${r.fb} <small>/ ${r.fd}</small>`, "first blood / death"]] : [])]
+      [me.imp, "impressives"], [me.exc, "excellents"], ...(r.type === "CA" ? [[`${r.fb} <small>/ ${r.fd}</small>`, "first blood / death"]] : []), ...(r.thaws != null ? [[r.thaws, "thaws"]] : [])]
       .map(([b, s]) => `<div><b>${b}</b><span>${s}</span></div>`).join("")}</div>
     <div id="mdMain"><div id="mdHL"></div><div class="mtop" style="${m.shot ? "" : "grid-template-columns:1fr"}">
       ${m.shot ? `<img class="shot" src="${shotUrl(m.shot, "pop")}" data-shot="${esc(m.shot)}" alt="End-of-match scoreboard" title="Click for the full screenshot" style="cursor:zoom-in">` : ""}
@@ -1878,6 +2000,15 @@ async function poll() {
               if (!S.setup_done) wizard(); }
     const j = st.job;
     $("jobText").textContent = j.text; $("jobText").title = j.text; $("job").classList.toggle("busy", j.running);
+    FAST = st.fast || {};           // WolfcamQL-Fast: ok, missing, busy (downloading) or error
+    $("fastRow").hidden = !FAST.state;
+    $("fastOn").hidden = FAST.state !== "ok";
+    $("fastMsg").textContent = FAST.state === "missing" ? `WolfcamQL-Fast renders about twice as fast, without a window (${FAST.text}).` : FAST.state === "ok" ? "" : FAST.text;
+    $("fastMsg").className = FAST.state === "error" ? "bad" : "dim";
+    $("fastRetry").hidden = !(FAST.state === "missing" || FAST.state === "error");
+    $("fastRetry").textContent = FAST.state === "error" ? "Try again" : "Download";
+    if (FAST.state === "missing" && !fastAsked && S.setup_done && !S.fast_declined && !document.querySelector(".modal.on")) { fastAsked = true; fastDialog(); }
+    if ($("fastModal").classList.contains("on")) fastDialog(true);
     $("jobBar").style.width = j.total ? (100 * j.done / j.total) + "%" : (j.running ? "5%" : "0");
     $("stopBtn").style.display = j.running ? "" : "none";
     $("scanBtn").disabled = j.running; updateSel();
@@ -1888,6 +2019,8 @@ async function poll() {
     $("problems").innerHTML = st.problems.map(esc).join("<br>");
     if (lastJob && lastJob.running && !j.running) { if (j.kind === "index" || j.kind === "highlights") loadMatches(); else { loadMoments(); if (j.kind === "scan" || j.kind === "games") { tab("moments"); if (j.kind === "games") loadMatches(); } } }
     if (j.running && j.kind === "render") drawMoments(j.status);
+    drawRQ(st.rq, j);
+    $("jobText").classList.toggle("link", !!(j.running && j.kind === "render"));
     if (j.running && (j.kind === "index" || j.kind === "highlights") && $("matches").classList.contains("on") && Date.now() - (window.mtLoaded || 0) > 12000) { window.mtLoaded = Date.now(); loadMatches(); }
     if (wzBusy) {           // a download/install from the setup wizard
       $("wzProg").style.display = ""; $("wzProgT").textContent = j.text; $("wzProgB").style.width = j.total ? (100 * j.done / j.total) + "%" : "30%";
@@ -2056,6 +2189,7 @@ function drawRender() {
       <option value="gpu">GPU${RW.gpu ? ` (${RW.gpu})` : ""}</option><option value="cpu">CPU (x264)</option></select>
       <span class="dim" id="rwEncNote">${RW.gpu === "" ? "No GPU encoder found on this PC: every clip uses the CPU." : RW.gpu ? `${RW.gpu} GPU: about 5x faster to encode, files about 40% larger at the same quality. Under a Discord size limit the CPU looks clearly better.` : "Checking for a GPU encoder…"}</span></div>
     <div class="row" style="margin-top:8px"><label title="WolfcamQL records the same either way. Shown, you can watch the clip being made; it takes the front of your screen for each clip. Left alone, Windows may keep it minimized or behind other windows."><input type="checkbox" id="rwFront" ${RW.front ? "checked" : ""}> Show WolfcamQL while it records <span class="dim">(brings its window to the front for each clip; off, it may stay minimized or behind)</span></label></div>
+    ${FAST.state === "missing" ? `<div class="row" style="margin-top:8px"><span class="dim">Renders can be about twice as fast with WolfcamQL-Fast (${esc(FAST.text)}).</span><button class="btn sm" id="rwFast">Download it</button></div>` : ""}
     <div class="row" style="margin-top:10px;gap:8px"><span class="dim" style="font-size:13px">Clips set to "Same as above" use the settings at the top. Your choices are remembered for next time.</span>
       <button class="btn" id="rwClose" style="margin-left:auto">Cancel</button><button class="main btn" id="rwGo">Render ${list.length} clip${list.length === 1 ? "" : "s"}</button></div>`;
   VKEYS.forEach(k => { const el = $("rw_" + k); el.value = a[k];
@@ -2065,6 +2199,7 @@ function drawRender() {
   document.querySelectorAll("[data-rwc]").forEach(s => s.onchange = () => { RW.per[s.dataset.rwc] = s.value; drawRender(); });
   $("rwClose").onclick = () => $("rendModal").classList.remove("on");
   $("rwFront").onchange = ev => { RW.front = ev.target.checked; };
+  if ($("rwFast")) $("rwFast").onclick = async ev => { const r = await api("/api/fast/install", {}); FAST = r.fast || FAST; ev.target.parentNode.innerHTML = '<span class="dim">Downloading WolfcamQL-Fast: the next renders use it once it\'s installed (progress in Settings).</span>'; };
   $("rwEnc").value = RW.enc; $("rwEnc").onchange = ev => { RW.enc = ev.target.value; };
   $("rwSave").onclick = async () => {
     const name = (prompt("Name for this preset:", presetOf(a.preset) && presetOf(a.preset).own ? a.preset : "") || "").trim().slice(0, 60);
@@ -2090,8 +2225,67 @@ function drawRender() {
     $("rendModal").classList.remove("on");
     S.render_front = RW.front; S.encoder = RW.enc;
     const r = await api("/api/render", Object.assign({ids: RW.ids, video, front: RW.front, encoder: RW.enc}, custom ? {} : {last_preset: a.preset}));
-    if (r.error) alert(r.error); else if (!r.ok) alert("Something is already running."); };
+    if (r.error) alert(r.error); else if (!r.ok) alert("Something is already running."); else { rqHidden = 0; tab("videos"); } };
 }
+
+// ---------------------------------------------------------------- render queue (Videos tab)
+let rqHidden = 0, rqDoneSeen = -1;
+const RQ_IDX = {waiting: -1, cutting: 0, recording: 1, encoding: 2, saving: 2, done: 4};
+function mmss(s) {
+  s = Math.max(0, Math.round(s || 0)); const h = Math.floor(s / 3600), m = Math.floor(s % 3600 / 60), x = String(s % 60).padStart(2, "0");
+  return h ? `${h}:${String(m).padStart(2, "0")}:${x}` : `${m}:${x}`;
+}
+function rqSteps(c) {
+  const saveOnly = c.state === "saving" || !!c.save_only;
+  const labs = ["Cut", "Render", saveOnly ? "Save" : "Encode", "Done"];
+  const bad = c.state === "failed" || c.state === "stopped" || c.state === "skipped";
+  const idx = bad ? (RQ_IDX[c.fail_at] ?? -1) : (RQ_IDX[c.state] ?? -1);
+  return labs.map((lab, k) => {
+    let cls = "", w = "";
+    if (c.state === "done" || k < idx) cls = "done";
+    else if (bad) cls = k === idx && c.state === "failed" ? "bad" : "off";
+    else if (k === idx) { cls = "now"; if (k === 1 && c.pct != null) w = `style="width:${(100 * c.pct).toFixed(1)}%"`; else cls += " indet"; }
+    return `<div class="rq-step ${cls}"><div class="lab">${lab}</div><div class="trk"><i ${w}></i></div></div>`;
+  }).join("");
+}
+function drawRQ(rq, j) {
+  const card = $("rqCard");
+  if (!rq || !rq.clips || !rq.clips.length || rqHidden === rq.t0) { card.hidden = true; return; }
+  card.hidden = false;
+  const C = rq.clips, n = C.length, tot = C.reduce((a, c) => a + c.len, 0) || 1;
+  const nDone = C.filter(c => c.state === "done").length, nBad = C.filter(c => c.state === "failed").length;
+  const nFin = C.filter(c => c.state === "done" || c.state === "failed").length;
+  const work = C.reduce((a, c) => a + c.len * (c.frac || 0), 0);      // the app weighs each clip's steps
+  $("rqBar").style.width = (rq.running ? Math.min(99, 100 * work / tot) : 100) + "%";
+  card.classList.toggle("fin", !rq.running); card.classList.toggle("hasbad", nBad > 0 || rq.stopped);
+  if (rq.running) {
+    $("rqHead").textContent = `Rendering ${n} clip${n === 1 ? "" : "s"}`;
+    $("rqSum").innerHTML = `Clip <b>${Math.min(n, nFin + 1)}</b> of ${n} · ${mmss(rq.elapsed)} elapsed` + (rq.left > 1 ? ` · about <b>${mmss(rq.left)}</b> left` : "");
+  } else {
+    $("rqHead").textContent = rq.stopped ? "Render stopped" : "Render finished";
+    $("rqSum").innerHTML = `<b>${nDone}</b> of ${n} rendered in ${mmss(rq.elapsed)}` + (nBad ? ` · <span class="bad">${nBad} failed</span>` : "");
+  }
+  $("rqStop").hidden = !rq.running;
+  $("rqRetry").hidden = rq.running || !C.some(c => ["failed", "stopped", "skipped"].includes(c.state)) || (j && j.running);
+  $("rqHide").hidden = rq.running;
+  $("rqList").innerHTML = C.map((c, i) => {
+    const took = c.started ? mmss((c.ended || rq.now) - c.started) : "";
+    const side = c.state === "done" ? `<span class="ok">✓</span> ${took} · ${esc(c.encoder)}<br><a class="link" data-open="${esc(c.file)}" title="${esc(c.file)}">Show video</a>`
+      : c.state === "failed" ? `<span class="bad">Failed</span> · ${took}` + (c.file ? `<br><a class="link" data-open="${esc(c.file)}" title="${esc(c.file)}">Show short video</a>` : "")
+      : c.state === "stopped" ? "Stopped" : c.state === "skipped" ? "Not rendered" : c.state === "waiting" ? "Waiting"
+      : `${took}${c.state === "recording" && c.pct != null ? ` · ${Math.round(100 * c.pct)}%` : ""}`;
+    return `<div class="rq-row ${c.state}"><div class="n">${i + 1}</div>
+      <div class="what"><b title="${esc(c.title)}">${esc(c.title)}</b><span>${esc(c.map)} · ${esc(c.date)} · ${Math.round(c.len)} s clip${c.preset ? " · " + esc(c.preset) : ""}</span>${c.msg ? `<span class="msg">${esc(c.msg)}</span>` : ""}</div>
+      <div class="rq-steps">${rqSteps(c)}</div><div class="side">${side}</div></div>`;
+  }).join("");
+  if (nDone !== rqDoneSeen) { if (rqDoneSeen >= 0 && $("videos").classList.contains("on")) loadVideos(); rqDoneSeen = nDone; }
+  window.rqT0 = rq.t0;
+}
+$("rqList").addEventListener("click", e => { const a = e.target.closest("[data-open]"); if (a) api("/api/open", {file: a.dataset.open}); });
+$("rqStop").onclick = () => api("/api/cancel", {});
+$("rqHide").onclick = () => { rqHidden = window.rqT0; $("rqCard").hidden = true; };
+$("rqRetry").onclick = async () => { const r = await api("/api/render/retry", {}); if (r.error) alert(r.error); else if (!r.ok) alert("Something is already running."); else rqHidden = 0; };
+$("jobText").addEventListener("click", () => { if (lastJob && lastJob.running && lastJob.kind === "render") tab("videos"); });
 
 // ---------------------------------------------------------------- scans
 const ICON = {

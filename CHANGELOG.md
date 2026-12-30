@@ -1,5 +1,13 @@
 # Changelog
 
+## 0.10.16
+
+- **Render progress on the Videos tab.** Starting a render opens a panel with every clip in the job: its steps (Cut, Render, Encode or Save, Done) as they happen, a live percentage while WolfcamQL-Fast renders, how long each clip took and which encoder made it, and why any clip failed. Above them, an overall bar with the time elapsed and an estimate of the time left. When it finishes it sums up the job, with **Retry failed** (same clips, same video settings) and a link to each video. Clicking the progress text at the top also opens it.
+- **Faster renders with WolfcamQL-Fast** (a fork of WolfcamQL by TenckHitomi). The app offers it in a pop-up, like updates (a 27 MB download from this project's GitHub releases, checked against a fixed checksum; also in Settings and the render window). Once it's installed, clips render without a window and each frame goes straight to FFmpeg: about twice as fast, with no multi-GB capture files. Discord quality still gets x264's two passes, from a near-lossless first video. Your own WolfcamQL is only read, for the game files and your look; its older game DLLs are kept out. If WolfcamQL-Fast fails on a clip, that clip is rendered with your WolfcamQL instead, and the log says why. A checkbox under the WolfcamQL path in Settings turns it off.
+- Freeze tag: thawing a teammate no longer counts as a kill in any finder (frag runs, kills per round, multikills and so on), the kill lists, round totals or per-player kill counts. Thaws are their own stat: a "thaws" figure in the match summary, and your thaws are shaded separately in the event log. Freeze tag games are re-read once to split them out.
+- **Render a round's highlights from the match window.** When the part picked in the event log has highlights (best burst, Last standing, LG kills, frag runs and anything else the finders found), a **Render highlight** button appears beside Render round. With several, it opens a list of them, each with **Add** (to Moments) and **Render**. A highlight keeps its own kind, colour and details in Moments and gets your usual lead-in and lead-out, like a scanned moment.
+- **Tidier clip bar.** Save demo clip and Save demo clip & open moved into a "⋯" menu beside Watch part. The main button says what it renders: Render round, Render rounds or Render clip.
+
 ## 0.10.15
 
 - **New finder: Kills per round.** Rounds where you got at least a set number of kills (default 4, off by default), clipped from your first kill of the round to your last. Titles read like "5 kills in round 13 · 52 s", with the weapons and who you killed. It also shows as a Highlights badge on the Matches tab.

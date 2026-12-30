@@ -145,14 +145,27 @@ def render_home():
     return os.path.join(os.path.dirname(WORK), "wolfcam-home")
 
 
+def fast_home():
+    """WolfcamQL-Fast's own render home: kept apart from render_home(), which holds links to the user's older
+    WolfcamQL files that would override WolfcamQL-Fast's own."""
+    return render_home() + "-fast"
+
+
+def fast_wolfcam(s):
+    """WolfcamQL-Fast's exe when renders should use it, else "". It renders without a window and pipes frames straight
+    into FFmpeg: no multi-GB capture file and no separate encode. It lives in the app's tools folder."""
+    if s.get("fast_render") is False: return ""
+    p = s.get("fast_wolfcam_exe") or os.path.join(os.path.dirname(WORK), "tools", "wolfcamql-fast", "wolfcamql.exe")
+    return p if os.path.isfile(p) else ""
+
+
+FAST_AUDIO_KBPS = 256       # WolfcamQL-Fast's AAC audio rate (it muxes the audio itself)
 _NO_LINK = (".log", ".pid", ".tmp")
 
 
-def sync_home(user_home, install):
-    """Fresh copies of the user's configs in the render home before every launch (a render's settings never carry
-    over to the next clip). If their home isn't the install folder WolfcamQL reads anyway, their other files there
-    (custom paks, HUDs, sounds) are hard-linked in: read-only for WolfcamQL, nothing is written to them."""
-    home = render_home(); wqd = os.path.join(home, "wolfcam-ql"); user_wqd = os.path.join(user_home, "wolfcam-ql")
+def _fresh_configs(user_home, home):
+    """Fresh copies of the user's configs (top of wolfcam-ql) in a render home; returns its wolfcam-ql folder."""
+    wqd = os.path.join(home, "wolfcam-ql"); user_wqd = os.path.join(user_home, "wolfcam-ql")
     for d in ("demos", "videos"): os.makedirs(os.path.join(wqd, d), exist_ok=True)
     for f in os.listdir(wqd):
         if f.lower().endswith(".cfg"): os.remove(os.path.join(wqd, f))
@@ -160,15 +173,45 @@ def sync_home(user_home, install):
         for f in os.listdir(user_wqd):
             p = os.path.join(user_wqd, f)
             if f.lower().endswith(".cfg") and os.path.isfile(p) and ".before-highlights" not in f: shutil.copy2(p, os.path.join(wqd, f))
+    return wqd
+
+
+def sync_home(user_home, install):
+    """Fresh copies of the user's configs in the render home before every launch (a render's settings never carry
+    over to the next clip). If their home isn't the install folder WolfcamQL reads anyway, their other files there
+    (custom paks, HUDs, sounds) are hard-linked in: read-only for WolfcamQL, nothing is written to them."""
+    home = render_home(); wqd = _fresh_configs(user_home, home)
     if os.path.normcase(os.path.abspath(user_home)) == os.path.normcase(os.path.abspath(install)): return home, wqd
+    _link_files(user_home, home)
+    return home, wqd
+
+
+def sync_fast_home(user_home, install, fast_dir):
+    """The WolfcamQL-Fast render home: the user's configs, then their WolfcamQL files (Quake Live's paks in baseq3,
+    custom paks, HUDs, sounds) hard-linked in from their home and install folder. Files WolfcamQL-Fast ships itself
+    and the old version's game DLLs are left out: mixed with its own they'd break it. The user's files are only read."""
+    home = fast_home(); wqd = _fresh_configs(user_home, home)
+    def skip(sub, rel):
+        return rel.lower().endswith((".dll", ".so", ".dylib")) or os.path.exists(os.path.join(fast_dir, sub, rel))
+    seen = set()
+    for src in (user_home, install):
+        key = os.path.normcase(os.path.abspath(src))
+        if key not in seen: seen.add(key); _link_files(src, home, skip)
+    return home, wqd
+
+
+def _link_files(src_home, home, skip=None):
+    """Hard-links src_home's wolfcam-ql and baseq3 files into home (configs are copied), apart from demos, videos,
+    screenshots, its top-level configs (_fresh_configs copies those) and any skip(sub, relative path) refuses."""
     for sub in ("wolfcam-ql", "baseq3"):
-        src = os.path.join(user_home, sub)
+        src = os.path.join(src_home, sub)
         for root, dirs, files in os.walk(src):
             rel = os.path.relpath(root, src)
             if rel == ".": dirs[:] = [d for d in dirs if d.lower() not in ("demos", "videos", "screenshots")]
             for f in files:
                 low = f.lower()
                 if (rel == "." and sub == "wolfcam-ql" and low.endswith(".cfg")) or low.endswith(_NO_LINK) or ".before-highlights" in low: continue
+                if skip and skip(sub, os.path.normpath(os.path.join(rel, f))): continue
                 s, d = os.path.join(root, f), os.path.join(home, sub, rel, f)
                 try:
                     if os.path.exists(d):
@@ -181,7 +224,6 @@ def sync_home(user_home, install):
                         except OSError:
                             if os.path.getsize(s) < 64_000_000: shutil.copy2(s, d)
                 except OSError: pass
-    return home, wqd
 
 
 def user_hook(wqd):
@@ -361,6 +403,7 @@ class Renderer:
         self.user_wqd = os.path.join(self.user_home, "wolfcam-ql")
         self.home = render_home()                                           # renders' own: configs, demos, videos
         self.wqd = os.path.join(self.home, "wolfcam-ql")
+        self.on_pct = None                  # called with 0..1 as WolfcamQL-Fast gets through a clip
 
     def cut(self, m, folder, out_path):
         start, end = clip_window(m, self.s)
@@ -391,10 +434,11 @@ class Renderer:
         return subprocess.Popen(args, cwd=self.wq, creationflags=BELOW_NORMAL)
 
     def cleanup_wolfcam(self, clip=None):
-        p = os.path.join(self.wqd, "wolfcamql.pid")
-        if os.path.exists(p): os.remove(p)
+        fwqd = os.path.join(fast_home(), "wolfcam-ql")
+        for p in (os.path.join(self.wqd, "wolfcamql.pid"), os.path.join(fwqd, "wolfcamql.pid")):
+            if os.path.exists(p): os.remove(p)
         if clip:
-            for p in (clip, os.path.join(self.wqd, "demos", os.path.basename(clip))):
+            for p in (clip, os.path.join(self.wqd, "demos", os.path.basename(clip)), os.path.join(fwqd, "demos", os.path.basename(clip))):
                 if os.path.exists(p): os.remove(p)
 
     def record(self, demo_name, clip_end_ms, clip_s, cancel):
@@ -445,6 +489,114 @@ class Renderer:
         if os.path.exists(pid): os.remove(pid)
         avis = sorted(f for f in os.listdir(vdir) if f.startswith("hl_tmp") and f.endswith(".avi"))
         return [os.path.join(vdir, a) for a in avis]
+
+    def record_fast(self, exe, demo_name, clip_end_ms, clip_s, cancel):
+        """Renders the clip with WolfcamQL-Fast: no window (unless "Show WolfcamQL while it records"), frames piped into
+        FFmpeg as they're drawn, 48 kHz audio muxed in at the end. Returns (finished mp4 or None, why it failed)."""
+        fdir = os.path.dirname(exe)
+        home, wqd = sync_fast_home(self.user_home, self.wq, fdir)
+        shutil.copy2(os.path.join(self.wqd, "demos", demo_name + ".dm_91"), os.path.join(wqd, "demos", demo_name + ".dm_91"))
+        vdir = os.path.join(wqd, "videos")
+        for f in os.listdir(vdir):
+            if f.startswith("hl_tmp"): os.remove(os.path.join(vdir, f))
+        own = user_hook(self.user_wqd)
+        with open(os.path.join(wqd, "cgamepostinit.cfg"), "w") as fh:
+            fh.write((own + "\n" if own else "") + "\n".join(
+                ["unbindall", "video pipe name hl_tmp", f"at {clip_end_ms - 120} stopvideo", f"at {clip_end_ms - 60} quit"]) + "\n")
+        pid = os.path.join(wqd, "wolfcamql.pid")
+        if os.path.exists(pid): os.remove(pid)
+        (w, h), out = capture_sizes(self.s)
+        blur = int(self.s.get("blur", 0) or 0)
+        kbps, qp = 0, crf(self.s)
+        if self.two_pass():
+            # Discord with x264: a near-lossless video first (GPU when there is one), then x264's two passes from it
+            # in finish_fast. Single-pass straight from the game looked worse (SSIM 0.904 vs 0.915 at 8 MB).
+            enc, qp = gpu_encoder(self.s["ffmpeg_exe"]), QUALITY_CRF["editing"]
+        else:
+            enc = gpu_encoder(self.s["ffmpeg_exe"]) if use_gpu(self.s) else None
+            if use_gpu(self.s) and not enc and self.s.get("encoder") == "gpu":
+                self.log("No GPU encoder works on this PC; encoding with x264 instead.")
+            if self.s.get("quality") == "discord":      # GPU chosen for Discord: a bitrate under the cap (95% of it)
+                cap_bits = float(self.s.get("discord_mb", 20)) * 1e6 * 8 * 0.95
+                kbps = max(500, min(40000, int(cap_bits / clip_s / 1000 - FAST_AUDIO_KBPS)))
+        front = bool(self.s.get("render_front"))
+        # nextdemo quit: finishing the video takes a moment, long enough for the demo's last frames to run out, so
+        # "at ... quit" can be skipped; the demo ending quits instead of leaving WolfcamQL in its (hidden) menu.
+        args = [exe, "+set", "fs_basepath", fdir, "+set", "fs_homepath", home, "+set", "logfile", "1",
+                *own_configs(self.user_wqd), "+set", "nextdemo", "quit",
+                "+set", "r_mode", "-1", "+set", "r_customwidth", str(w), "+set", "r_customheight", str(h),
+                "+set", "r_fullscreen", "0", "+set", "cg_drawFPS", "0", "+set", "cg_drawSpeed", "0",
+                *LOOKS.get(self.s.get("look", "mine"), ()),
+                "+set", "r_headless", "0" if front else "1", "+set", "cl_demoFastLoad", "1",
+                "+set", "r_visibleWindowWidth", "1280", "+set", "r_visibleWindowHeight", "720",
+                "+set", "s_useOpenAL", "1", "+set", "s_alDriver", "OpenAL64.dll",
+                "+set", "s_alLoopback", "1", "+set", "s_alLoopbackRate", "48000",
+                "+set", "cl_aviFrameRate", str(self.s["fps"]), "+set", "r_useFbo", "1",
+                "+set", "r_fboAntiAlias", str(self.s.get("aa", 4)),
+                "+set", "cl_ffmpegPath", self.s["ffmpeg_exe"], "+set", "cl_pipeEncoder", enc or "libx264",
+                "+set", "cl_pipeQp", str(qp + (GPU_QP_OFFSET if enc else 0)), "+set", "cl_pipeBitrateKbps", str(kbps),
+                "+set", "cl_pipeScale", f"{out[0]}x{out[1]}" if out != (w, h) else "",
+                "+set", "mme_blurFrames", str(blur), "+set", "mme_blurOverlap", "0", "+demo", demo_name]
+        p = subprocess.Popen(args, cwd=fdir, creationflags=BELOW_NORMAL)
+        if front: threading.Thread(target=bring_to_front, args=(p,), daemon=True).start()
+        # Only a hang is caught here: the files it writes (video so far, audio so far) stop growing, the audio runs
+        # past the clip, or it runs far longer than it should.
+        limit = 120 + clip_s * 6 * max(1, blur) * (2 if w > 1920 else 1)
+        stall, last, still, t0, why = 30 + 4 * blur, -1, 0, time.time(), ""
+        wav = os.path.join(vdir, "hl_tmp.audio.wav")
+        while p.poll() is None:
+            time.sleep(1)
+            try: size = sum(os.path.getsize(os.path.join(vdir, f)) for f in os.listdir(vdir) if f.startswith("hl_tmp"))
+            except OSError: continue
+            still = still + 1 if size and size == last else 0
+            last = size
+            try: audio_s = os.path.getsize(wav) / (48000 * 4)
+            except OSError: audio_s = 0          # not written yet, or renamed as it finishes
+            if self.on_pct and clip_s: self.on_pct(audio_s / clip_s)
+            why = ("cancelled" if cancel() else f"its output stopped growing for {still} s" if still >= stall
+                   else "it ran past the clip's end" if audio_s > clip_s + 5
+                   else f"it ran over {limit:.0f} s" if time.time() - t0 > limit else "")
+            if why:
+                p.kill(); p.wait(); break
+        try: os.remove(pid)
+        except OSError: pass
+        final = os.path.join(vdir, "hl_tmp.mp4")
+        if not why and os.path.isfile(final) and os.path.getsize(final) > 0: return final, ""
+        if not why:
+            why = f"it exited with code {p.returncode} and no video"
+            flog = os.path.join(vdir, "hl_tmp.ffmpeg.log")
+            try:
+                with open(flog, encoding="utf-8", errors="replace") as fh: tail = fh.read().strip()[-200:]
+                if tail: why += "; FFmpeg: " + tail
+            except OSError: pass
+        return None, why
+
+    def two_pass(self):
+        """Discord quality encoded with x264 (the encoder setting's auto or CPU): two passes to the size cap."""
+        return self.s.get("quality") == "discord" and not use_gpu(self.s)
+
+    def finish_fast(self, mp4, clip_s, out_path, mid_, cancel):
+        """Moves WolfcamQL-Fast's video into place. For Discord with x264, and for a GPU Discord video that came out
+        over the size cap, x264's two passes make the final video from it."""
+        cap = float(self.s.get("discord_mb", 20)) * 1e6
+        over = self.s.get("quality") == "discord" and os.path.getsize(mp4) > cap
+        if self.two_pass() or over:
+            if over and not self.two_pass():
+                self.log(f"{os.path.basename(out_path)} came out at {os.path.getsize(mp4) / 1e6:.1f} MB, over the "
+                         f"{cap / 1e6:.0f} MB cap: encoding it again with x264 to fit.")
+            s0 = self.s
+            try:     # x264's two passes (encoder "cpu"), at the video's own size: it is already scaled
+                self.s = dict(s0, encoder="cpu", render_res="1080" if s0.get("render_res") == "1440to1080" else s0.get("render_res"))
+                ok = self.encode([mp4], clip_s, out_path, mid_, cancel=cancel)
+            finally:
+                self.s = s0
+            os.remove(mp4)
+            self.encoder_used = "x264, WolfcamQL-Fast"
+            return ok
+        e = gpu_encoder(self.s["ffmpeg_exe"]) if use_gpu(self.s) else None
+        self.encoder_used = (f"{GPU_ENCODERS[e]} GPU" if e else "x264") + ", WolfcamQL-Fast"
+        shutil.move(mp4, out_path)
+        return True
 
     def preview(self, m, folder):
         """Cuts the clip and plays it in a 1280x720 WolfcamQL window (no recording); it closes at the clip's end.
@@ -558,14 +710,35 @@ class Renderer:
                     progress(i, m["id"], "failed: could not cut the demo", ""); continue
                 shutil.copy2(clip, os.path.join(self.wqd, "demos", os.path.basename(clip)))
                 progress(i, m["id"], "recording", "")
-                avis = self.record(os.path.basename(clip)[:-6], end, clip_s, cancel)
-                if not avis:
-                    progress(i, m["id"], "failed: WolfcamQL made no video", ""); continue
-                progress(i, m["id"], "encoding", "")
                 name = file_name(m, out_dir, taken)
-                ok = self.encode(avis, clip_s, os.path.join(out_dir, name), m["id"], cancel=cancel)
-                for a in os.listdir(os.path.join(self.wqd, "videos")):
-                    if a.startswith("hl_tmp"): os.remove(os.path.join(self.wqd, "videos", a))
+                ok, fast = None, fast_wolfcam(self.s)
+                if fast:
+                    mp4, why = self.record_fast(fast, os.path.basename(clip)[:-6], end, clip_s, cancel)
+                    if mp4:
+                        progress(i, m["id"], "encoding" if self.two_pass() else "saving", "")
+                        ok = self.finish_fast(mp4, clip_s, os.path.join(out_dir, name), m["id"], cancel)
+                    elif why == "cancelled":
+                        self.cleanup_wolfcam(clip); break
+                    else:
+                        self.log(f"WolfcamQL-Fast couldn't render {name} ({why}); rendering it with WolfcamQL instead.")
+                        if self.on_pct: self.on_pct(None)        # the fallback has no progress to show
+                if ok is None:
+                    avis = self.record(os.path.basename(clip)[:-6], end, clip_s, cancel)
+                    if not avis:
+                        self.cleanup_wolfcam(clip)
+                        progress(i, m["id"], "failed: WolfcamQL made no video", ""); continue
+                    progress(i, m["id"], "encoding", "")
+                    ok = self.encode(avis, clip_s, os.path.join(out_dir, name), m["id"], cancel=cancel)
+                if not ok and cancel():          # stopped mid-encode: the clip is stopped, not failed
+                    for vd in (os.path.join(self.wqd, "videos"), os.path.join(fast_home(), "wolfcam-ql", "videos")):
+                        for a in (os.listdir(vd) if os.path.isdir(vd) else ()):
+                            if a.startswith("hl_tmp"):
+                                try: os.remove(os.path.join(vd, a))
+                                except OSError: pass
+                    self.cleanup_wolfcam(clip); break
+                for vd in (os.path.join(self.wqd, "videos"), os.path.join(fast_home(), "wolfcam-ql", "videos")):
+                    for a in (os.listdir(vd) if os.path.isdir(vd) else ()):
+                        if a.startswith("hl_tmp"): os.remove(os.path.join(vd, a))
                 if ok and self.s.get("keep_demo_clips", True):   # the short demo, next to its video
                     dd = os.path.join(out_dir, "demo-clips"); os.makedirs(dd, exist_ok=True)
                     shutil.copy2(clip, os.path.join(dd, os.path.splitext(name)[0] + os.path.splitext(clip)[1]))

@@ -3,7 +3,7 @@
 Nothing here runs by itself; the setup wizard (and Settings) call these. Downloads come only from the projects' own
 GitHub release pages and are checked (SHA-256 where the project publishes one, size otherwise) before use.
 """
-import glob, hashlib, json, os, re, shutil, string, subprocess, urllib.request, zipfile
+import contextlib, glob, hashlib, json, os, re, shutil, string, subprocess, urllib.request, zipfile
 
 try:
     import winreg
@@ -14,6 +14,12 @@ UA = {"User-Agent": "QL-Highlights-setup"}
 WOLFCAM_API = "https://api.github.com/repos/brugal/wolfcamql/releases?per_page=10"
 FFMPEG_API = "https://api.github.com/repos/BtbN/FFmpeg-Builds/releases/latest"
 SID = re.compile(r"^7656119\d{10}$")
+# WolfcamQL-Fast (github.com/TenckHitomi/wolfcamql-fast, GPL-2.0), built by this project's GitHub Actions workflow from a
+# reviewed commit and published on this project's releases with its source. Pinned: a new build means a new tag and checksum.
+WCQF_TAG = "wolfcamql-fast-8d4e71a"
+WCQF_URL = f"https://github.com/divito7/QL-Highlights/releases/download/{WCQF_TAG}/wolfcamql-fast-win64.zip"
+WCQF_SIZE = 26890518
+WCQF_SHA256 = "54dd6c973f581d7d2754d0e64c84b639a18f391b2de3f74cdab7e23a073246c6"
 NO_WINDOW = 0x08000000
 MAX_EXTRACT_BYTES = 1_000_000_000     # 1 GB uncompressed cap per downloaded archive
 _ALLOWED_HOSTS = ("github.com", "api.github.com", "objects.githubusercontent.com", "release-assets.githubusercontent.com")
@@ -279,6 +285,37 @@ def install_wolfcam(tools_dir, progress):
         if not found: raise RuntimeError("The WolfcamQL download has no wolfcamql.exe.")
         exe = found[0]
     return os.path.normpath(exe), a["name"]
+
+
+def wolfcam_fast_build(tools_dir):
+    """The build tag of the WolfcamQL-Fast in the tools folder, or "" when it isn't there (or wasn't installed by us)."""
+    d = os.path.join(tools_dir, "wolfcamql-fast")
+    try:
+        with open(os.path.join(d, ".qlh-build"), encoding="utf-8") as fh: tag = fh.read().strip()
+    except OSError: return ""
+    return tag if os.path.isfile(os.path.join(d, "wolfcamql.exe")) else ""
+
+
+def install_wolfcam_fast(tools_dir, progress, guard=None):
+    """Downloads the pinned WolfcamQL-Fast build from this project's releases, checks its SHA-256 and puts it in
+    the tools folder's wolfcamql-fast (replacing an older build). Returns the exe. guard: a lock held while the old
+    build is swapped out (the app's render lock, so a render running meanwhile keeps its files)."""
+    os.makedirs(tools_dir, exist_ok=True)
+    zpath = os.path.join(tools_dir, "wolfcamql-fast-download.zip")
+    digest = _download(WCQF_URL, zpath, WCQF_SIZE, progress, "Downloading WolfcamQL-Fast")
+    if digest != WCQF_SHA256:
+        os.remove(zpath); raise RuntimeError("The WolfcamQL-Fast download did not match its checksum; not installing it.")
+    new, dest = os.path.join(tools_dir, "wolfcamql-fast.new"), os.path.join(tools_dir, "wolfcamql-fast")
+    shutil.rmtree(new, ignore_errors=True)
+    progress("Unpacking WolfcamQL-Fast", 0, 0)
+    try: _extract(zpath, new)
+    finally: os.remove(zpath)
+    if not os.path.isfile(os.path.join(new, "wolfcamql.exe")): raise RuntimeError("The WolfcamQL-Fast download has no wolfcamql.exe.")
+    with open(os.path.join(new, ".qlh-build"), "w", encoding="utf-8") as fh: fh.write(WCQF_TAG)
+    with guard or contextlib.nullcontext():
+        if os.path.isdir(dest): shutil.rmtree(dest)
+        os.replace(new, dest)
+    return os.path.join(dest, "wolfcamql.exe")
 
 
 def install_ffmpeg(tools_dir, progress):

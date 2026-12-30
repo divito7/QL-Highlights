@@ -19,7 +19,7 @@ import impressives as _imp                                           # noqa: E40
 
 CS_PLAYERS, CS_ROUND = 529, 661
 DEMO_EXT = (".dm_91", ".dm_90", ".dm_73")
-ENGINE_VERSION = 5   # 2: weapon + opponents on every moment; 3: whole opponent names (0.10.8), Last standing; 4: Last standing roster fix; 5: rail kills start at the first hit
+ENGINE_VERSION = 6   # 6: freeze tag thaws no longer count as kills; 2: weapon + opponents on every moment; 3: whole opponent names (0.10.8), Last standing; 4: Last standing roster fix; 5: rail kills start at the first hit
 FINDERS = ("kills", "deaths", "fragrun", "roundkills", "impressive", "clutch", "flick", "midair", "multirail", "railstreak", "lgkills", "railkills")
 WEAPON_FINDERS = ("lgkills", "railkills")   # need weaponstats (snapshot entities, ~4 s per demo)
 
@@ -80,6 +80,7 @@ def _parse(u, paths):
             r = ob.Ranges[di]
             for k in range(r.FirstIndex, r.FirstIndex + r.Count):
                 o = ob.Obits[k]
+                if txt(osb, o.ModName, o.ModNameLength).strip().lower() == "thaw": continue   # freeze tag thaws aren't kills
                 rec["obits"].append((o.GameStateIndex, o.ServerTimeMs, o.AttackerIdx, o.TargetIdx,
                                      txt(osb, o.ModName, o.ModNameLength), txt(osb, o.AttackerName, o.AttackerNameLength),
                                      txt(osb, o.TargetName, o.TargetNameLength)))

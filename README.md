@@ -16,6 +16,7 @@ Finds your best moments in **Quake Live** demos and turns them into video clips 
 1. Download `QL_Highlights_<version>.zip` from [Releases](../../releases/latest) and unzip it somewhere permanent.
 2. Run **QL Highlights.exe** (Windows may warn about an unknown publisher: *More info → Run anyway*).
 3. The setup wizard finds your Quake Live demos and SteamID, and checks the tools for making videos. It can download WolfcamQL and FFmpeg from their official GitHub releases. If you use [Wolf Whisperer](http://www.wolfwhisperer.net), its WolfcamQL and your look are used.
+4. The app then offers **WolfcamQL-Fast** ([TenckHitomi/wolfcamql-fast](https://github.com/TenckHitomi/wolfcamql-fast), GPL-2.0), which renders clips about twice as fast without a window. It's built from a reviewed commit by this repository's GitHub Actions and downloaded from this repository's releases, with its source beside it.
 
 Updates are offered inside the app.
 
