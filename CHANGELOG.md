@@ -1,5 +1,16 @@
 # Changelog
 
+## 0.10.24
+
+- **New finder: Pixel rails.** Rail kills on a player who was mostly behind a wall. The app checks how much of them was in sight from your eye against the map's walls (7 × 9 points on their body), allowing for the server's lag compensation. At most 25% by default; you can change it on the Scan page and in Scan defaults. It works in every game mode and appears in the Matches tab's highlights.
+  - Maps come from Quake Live's own pak00.pk3 and your Steam Workshop map packs. A demo on a map that isn't on this PC, or whose version doesn't match, finds no pixel rails.
+  - About 0.25 s per demo with rail kills. In testing it found 10 in 150 demos, and two rendered clips showed the enemy all but hidden behind a pillar or a ledge.
+  - Glass, grates and other see-through surfaces don't count as walls, nor do doors or curved surfaces. When unsure, a point counts as in sight.
+- **New finder: Direct rockets.** Rounds where your rockets hit players directly at least this many times (2 by default): a direct does 100 damage, splash never more than 84. In modes without rounds it counts per life. The clip runs from the first direct to the last, and directs that killed name their victim. Across 60 test demos it found 38 rounds with 2 or more.
+- **Rendering from a game's summary closes it.** Once the render starts, the summary closes and the Videos tab opens at its progress card, instead of the summary staying on top with no sign of the render.
+- **Moments link to their game.** A moment's map opens that game's summary with the moment's highlight marked, as on the Videos tab.
+- The demo reader (version 4) now also gives the position and size of the player each rail hit. Its notes now say correctly that a damage number's player is the attacker: a demo holds everyone's.
+
 ## 0.10.23
 
 - **Faster batches.** When a clip needs encoding after it's rendered (Discord quality with x264's two passes), it's encoded while the next clip renders, instead of the next clip waiting for it.

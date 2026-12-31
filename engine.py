@@ -20,8 +20,14 @@ import impressives as _imp                                           # noqa: E40
 CS_PLAYERS, CS_ROUND = 529, 661
 DEMO_EXT = (".dm_91", ".dm_90", ".dm_73")
 ENGINE_VERSION = 6   # 6: freeze tag thaws no longer count as kills; 2: weapon + opponents on every moment; 3: whole opponent names (0.10.8), Last standing; 4: Last standing roster fix; 5: rail kills start at the first hit
-FINDERS = ("kills", "deaths", "fragrun", "roundkills", "impressive", "clutch", "flick", "midair", "multirail", "railstreak", "lgkills", "railkills")
-WEAPON_FINDERS = ("lgkills", "railkills")   # need weaponstats (snapshot entities, ~4 s per demo)
+FINDERS = ("kills", "deaths", "fragrun", "roundkills", "impressive", "clutch", "flick", "midair", "multirail", "railstreak", "lgkills", "railkills", "pixelrail", "directs")
+WEAPON_FINDERS = ("lgkills", "railkills", "pixelrail")   # need weaponstats (snapshot entities, ~4 s per demo)
+NEW_FINDERS = ("pixelrail", "directs")   # left out of cache signatures while off, so adding them didn't make every scan start over
+
+
+def sig_cfg(cfg):
+    """Finder settings as cache signatures see them: finders added later count only once switched on."""
+    return {k: v for k, v in cfg.items() if not (k in NEW_FINDERS and not (v or {}).get("on"))}
 
 class MultiRailArg(C.Structure):
     _pack_ = 1
@@ -139,8 +145,8 @@ def _patterns(u, paths, cfg):
 
 
 # ------------------------------------------------------------------------------------------------ finders
-def _timeline(rec):
-    """Kills with SteamIDs and round: [(gs, t, att_sid, vic_sid, mod, round, att_name, vic_name)]."""
+def _cs_events(rec):
+    """{gamestate: [(time, configstring index, value)]}: the configstrings at the start (time -1) and every change."""
     ev, pend = {}, {}
     for idx, gs, s in rec["cs"]:
         ev.setdefault(gs, []).append((-1, idx, s))
@@ -153,6 +159,48 @@ def _timeline(rec):
             pend[idx] = pend.get(idx, "") + val if kind == "bcs1" else val; continue
         if kind == "bcs2": val = pend.pop(idx, "") + val
         ev.setdefault(gs, []).append((t, idx, val))
+    return ev
+
+
+_PNAME = re.compile(r"(?:^|\\)n\\([^\\]*)")
+
+
+def direct_rockets(rec, me):
+    """Your direct rocket hits (100 damage: splash never does more than 84), grouped by round, or by life in modes
+    without rounds: [(gs, round, [(t, victim sid or None, victim name, killed)])]. A demo holds everyone's damage
+    numbers (gs, t, player shown, attacker, damage, weapon) but not who was hit: a direct that killed names its victim."""
+    hits = sorted(x for x in rec.get("dmg", []) if x[5] == 5 and x[4] >= 100 and x[2] == x[3])
+    if not hits: return []
+    ev = _cs_events(rec)
+    kills = {(o[0], o[1], o[2]): (o[3], o[6]) for o in rec["obits"] if o[4] == "rocket"}      # (gs, t, attacker) -> victim
+    deaths = sorted((o[0], o[1], o[3]) for o in rec["obits"])        # (gs, t, target slot)
+    groups = []
+    for gs in sorted({h[0] for h in hits}):
+        es = sorted(ev.get(gs, []), key=lambda e: e[0]); slots, names, rnd, j, cur, key = {}, {}, 0, 0, None, None
+        life = 0; dj = [d for d in deaths if d[0] == gs]; di = 0
+        for _, t, viewed, _a, dmg, w in (h for h in hits if h[0] == gs):
+            while j < len(es) and es[j][0] <= t:
+                _, idx, val = es[j]; j += 1
+                if CS_PLAYERS <= idx < CS_PLAYERS + 64:
+                    slots[idx - CS_PLAYERS] = steam(val)
+                    m = _PNAME.search(val); names[idx - CS_PLAYERS] = re.sub(r"\^.", "", m.group(1)) if m else ""
+                elif idx == CS_ROUND:
+                    m = re.search(r"\\round\\(\d+)", val)
+                    if m: rnd = int(m.group(1))
+            if slots.get(viewed) != me: continue                      # the demo is showing someone else
+            while di < len(dj) and dj[di][1] < t:                     # your deaths so far: lives, where there are no rounds
+                if dj[di][2] == viewed: life += 1
+                di += 1
+            k = (gs, rnd) if rnd else (gs, "life", life)
+            if k != key: cur = (gs, rnd, []); groups.append(cur); key = k
+            kv = kills.get((gs, t, viewed))
+            cur[2].append((t, slots.get(kv[0]) if kv else None, (kv[1] or names.get(kv[0], "")) if kv else "", bool(kv)))
+    return groups
+
+
+def _timeline(rec):
+    """Kills with SteamIDs and round: [(gs, t, att_sid, vic_sid, mod, round, att_name, vic_name)]."""
+    ev = _cs_events(rec)
     out, obits = [], sorted(rec["obits"])
     for gs in sorted({o[0] for o in obits}):
         es = sorted(ev.get(gs, []), key=lambda e: e[0]); slots, rnd, j = {}, 0, 0
@@ -333,12 +381,38 @@ def life_starts(rec):
     return rs, deaths
 
 
-def weapon_moments(demo, rec, tl, ws, cfg, moments):
-    """LG kills / rail kills with their stats, and the same stats on Kills-on-players moments."""
+_MAPNAME = re.compile(r"\\mapname\\([^\\]+)", re.I)
+
+def map_names(rec, demo):
+    """{gamestate: map name} from the server info, else the demo's file name."""
+    out = {}
+    for idx, gs, text in (rec or {}).get("cs", []):
+        if idx == 0:
+            m = _MAPNAME.search(text)
+            if m: out[gs] = m.group(1).strip().lower()
+    return out, demo_map(demo).lower()
+
+
+def pixel_share(g, vslot, t, maps, gs, folder):
+    """How much of the player was in sight (0..1) when your rail killed them, or None when not known."""
+    import mapsight
+    names, fallback = maps
+    shot = [x for x in g.get("railgeo", []) if t - 100 <= x[0] <= t + 50 and any(h[0] == vslot for h in x[3])]
+    if not shot: return None
+    st, a, b, hs = min(shot, key=lambda x: abs(x[0] - t))
+    v, hit, org, sol = next(h for h in hs if h[0] == vslot)
+    if org is None: return None
+    try: return mapsight.sight(names.get(gs, fallback), folder, a, b, hit, org, sol)
+    except Exception: return None
+
+
+def weapon_moments(demo, rec, tl, ws, cfg, moments, folder=None):
+    """LG kills / rail kills / pixel rails with their stats, and the same stats on Kills-on-players moments."""
     import weaponstats
     me = cfg["me"].strip()
     players = {p["steamid"].strip(): p["label"].strip() for p in cfg["players"] if p.get("steamid", "").strip()}
     rs, deaths = life_starts(rec)
+    maps = map_names(rec, demo)
     out = []
     for gs, t, a, v, mod, rnd, an, vn, aslot, vslot in tl:
         if a != me or gs >= len(ws) or mod not in ("lightning", "railgun"): continue
@@ -368,6 +442,15 @@ def weapon_moments(demo, rec, tl, ws, cfg, moments):
             out.append(dict(id=mid(demo, finder, gs, t, who), finder=finder, demo=demo, date=demo_date(demo), map=demo_map(demo),
                             gs=gs, t0=t0, t1=t, round=rnd, title=title, who=who, detail="", score=val,
                             weapon=weapon_name(mod), opponents=opp, kills=1, stat=stat, statval=val))
+        px = cfg.get("pixelrail") or {}
+        if mod == "railgun" and px.get("on") and folder:
+            r = pixel_share(g, vslot, t, maps, gs, folder)
+            if r is not None and r * 100 <= px.get("max", 25):
+                pct = max(1, round(r * 100))
+                out.append(dict(id=mid(demo, "pixelrail", gs, t, f"px{pct}"), finder="pixelrail", demo=demo, date=demo_date(demo),
+                                map=demo_map(demo), gs=gs, t0=t, t1=t, round=rnd, title=f"Pixel rail · {pct}% in sight",
+                                who=f"px{pct}", detail="", score=100 - pct, weapon=weapon_name(mod), opponents=opp, kills=1,
+                                stat=f"{pct}% of them in sight", statval=pct))
     return out
 
 
@@ -422,6 +505,15 @@ def find(demo, rec, pats, cfg, tl=None):
                 if r["impressives"] >= cfg["impressive"]["min"]:
                     add("impressive", r["gameState"], r["startMs"], r["endMs"], f"{r['impressives']} Impressives",
                         f"impressive{r['impressives']}", f"{r['kills']} kills · {r['damage']} damage", r["rounds"], r["impressives"])
+    if rec and cfg.get("directs", {}).get("on"):
+        for gs, rnd, hs in direct_rockets(rec, me):
+            if len(hs) < cfg["directs"]["min"]: continue
+            n, k = len(hs), sum(1 for h in hs if h[3])
+            span = (hs[-1][0] - hs[0][0]) / 1000
+            where = f" in round {rnd}" if rnd else ""
+            add("directs", gs, hs[0][0], hs[-1][0], f"{n} direct rocket{'s' if n != 1 else ''}{where}" + (f" · {span:.0f} s" if span >= 1 else ""),
+                f"directs{n}", f"{k} kill{'s' if k != 1 else ''}" if k else "", rnd or "", n, "Rocket",
+                _counted(player_name(h[1], h[2], players) for h in hs if h[3]))
     if rec and cfg.get("clutch", {}).get("on"):
         for gs, rnd, t0, t1, n, k, timed in clutches(rec, me):
             if n >= cfg["clutch"]["min"]:
@@ -557,9 +649,9 @@ def _scan_part(dll, folder, files, cfg):
     recs, pats = _udt_part(dll, paths, cfg, needs_parse)
     tls = {i: _timeline(r) for i, r in recs.items()}
     me = cfg["me"].strip()
-    want_ws = any(cfg[k]["on"] for k in WEAPON_FINDERS)
+    want_ws = any(cfg.get(k, {}).get("on") for k in WEAPON_FINDERS)
     want_rs = cfg["railstreak"]["on"]
-    need_ents = cfg["railkills"]["on"] or cfg["kills"]["on"]
+    need_ents = cfg["railkills"]["on"] or cfg["kills"]["on"] or cfg.get("pixelrail", {}).get("on")
     min_streak = cfg["railstreak"]["min"] if want_rs else 0
     split_streaks = cfg["railstreak"].get("split", True)
     if want_ws:
@@ -575,7 +667,7 @@ def _scan_part(dll, folder, files, cfg):
                 st_ms = _streak_moments(f, st)
             else:
                 ws_i = weaponstats.analyse(paths[i], entities=need_ents)
-            ms += weapon_moments(f, recs[i], tl, ws_i, cfg, ms)
+            ms += weapon_moments(f, recs[i], tl, ws_i, cfg, ms, folder=folder)
         if want_rs and st_ms is None:
             st_ms = _safe_streaks(paths[i], cfg)
         if st_ms:

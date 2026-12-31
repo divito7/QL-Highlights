@@ -9,7 +9,8 @@
 //!                                                         a snapshot; entities = rail trails (eType 63) and rail
 //!                                                         hits (eType 60) sent new or changed in this snapshot, each
 //!                                                         [num, eType, clientNum, weapon, otherEntityNum,
-//!                                                          origin2 x3, pos.trBase x3] (null = never set)
+//!                                                          origin2 x3, pos.trBase x3] (null = never set); a rail hit
+//!                                                         adds the player hit's pos.trBase x3 and solid (null = unknown)
 //!
 //! With flag 2 (records), also what UDT's analysis gives the scan, for each game state:
 //!   ["G", gs, clientNum, [[index, configstring], ...]]   a gamestate with all its configstrings
@@ -17,7 +18,7 @@
 //!                                                         i32::MIN before the first one, as UDT stamps them)
 //!   ["K", time, gs, attacker, target, cause]              a kill, by UDT's rules (new event, valid cause of death;
 //!                                                         attacker -1 = the world)
-//!   ["D", time, gs, viewed, target, damage, weapon]       a damage number shown to the player the demo is showing
+//!   ["D", time, gs, viewed, attacker, damage, weapon]     a damage number (the demo holds everyone's; attacker = its clientNum)
 //!                                                         (viewed = its clientNum; the server sends these to the attacker)
 //! and with flags 8 / 16 (qlh_read_ex), UDT 1.3.1's mid-air and flick-rail searches for the demo taker (pat.rs):
 //!   ["M", gs, time] / ["F", gs, time]                     one per qualifying kill
@@ -46,7 +47,7 @@ const SVC_BASELINE: i64 = 4;
 const SVC_SERVERCOMMAND: i64 = 5;
 const SVC_SNAPSHOT: i64 = 7;
 const SVC_EOF: i64 = 8;
-pub(crate) const N_KEEP: usize = 27;
+pub(crate) const N_KEEP: usize = 28;
 pub(crate) const N_PKEEP: usize = 12;
 const N_OUT: usize = 10;          // fields sent with rail events (the first ten kept)
 // flags for qlh_read
@@ -364,6 +365,13 @@ fn read(data: &[u8], flags: i32, args: pat::Args, out: &mut Vec<u8>) -> Result<(
                         if j > 0 { out.push(b','); }
                         let _ = write!(out, "[{}", num);
                         for k in 0..N_OUT { out.push(b','); opt(out, if e.set & (1 << k) != 0 { Some(e.i(k)) } else { None }); }
+                        if e.i(E_TYPE) == 60 {          // a rail hit: also where the player hit stands, and their box
+                            let tn = e.i(E_OTHER);
+                            let te = ents.iter().find(|(n, _)| *n as i64 == tn && tn < 64).map(|(_, x)| x);
+                            for k in [E_BASE, E_BASE + 1, E_BASE + 2, E_SOLID] {
+                                out.push(b','); opt(out, te.filter(|x| x.set & (1 << k) != 0).map(|x| x.i(k)));
+                            }
+                        }
                         out.push(b']');
                     }
                     out.extend_from_slice(b"]],\n");
@@ -424,4 +432,4 @@ pub extern "C" fn qlh_free(p: *mut u8, len: usize) {
 }
 
 #[no_mangle]
-pub extern "C" fn qlh_version() -> i32 { 3 }   // 3: damage lines ("D")
+pub extern "C" fn qlh_version() -> i32 { 4 }   // 3: damage lines ("D"); 4: rail hits carry the target's origin + solid

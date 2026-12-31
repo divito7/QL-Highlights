@@ -16,7 +16,7 @@ BUILD = os.path.join(HERE, "build"); SRC = os.path.join(BUILD, "src"); DIST = os
 VENV = os.path.join(HERE, ".venv"); PY = os.path.join(VENV, "Scripts", "python.exe")
 APP = "QL Highlights"
 
-STUDIO_MODULES = ["app.py", "engine.py", "render.py", "demoindex.py", "weaponstats.py", "setup_tools.py", "updates.py", "ed25519.py"]
+STUDIO_MODULES = ["app.py", "engine.py", "render.py", "demoindex.py", "weaponstats.py", "mapsight.py", "setup_tools.py", "updates.py", "ed25519.py"]
 HELPER_MODULES = ["udt_patterns.py", "udt_rawcmds.py", "kills_vs.py", "impressives.py", "railstreak.py",
                   "cut_clips.py", "qldemo.py", "huff_table.py", "plat.py"]
 # strings that must never ship: local paths, SteamIDs, and the words in a private list on the build PC
@@ -108,7 +108,7 @@ def pyinstaller(version, ico):
     run(PY, "-m", "PyInstaller", "--noconfirm", "--clean", "--windowed", "--name", APP, "--icon", ico,
         "--distpath", stage, "--workpath", os.path.join(BUILD, "pyi"), "--specpath", BUILD,
         "--paths", SRC, "--add-data", f"{os.path.join(SRC, 'ui.html')};.", "--add-data", f"{udt};udt", "--add-data", f"{reader};.", "--add-data", f"{os.path.join(STUDIO, 'icon.ico')};.",
-        "--hidden-import", "weaponstats", "--hidden-import", "railstreak", "--hidden-import", "setup_tools", "--hidden-import", "updates", "--hidden-import", "bundled_version",
+        "--hidden-import", "weaponstats", "--hidden-import", "mapsight", "--hidden-import", "railstreak", "--hidden-import", "setup_tools", "--hidden-import", "updates", "--hidden-import", "bundled_version",
         "--exclude-module", "tkinter", "--exclude-module", "unittest", "--exclude-module", "pydoc",
         os.path.join(SRC, "launch.py"), cwd=SRC)      # cwd: only the cleaned copies can be found
     out = os.path.join(stage, APP)
@@ -141,7 +141,7 @@ def verify(out):
             "        elif hasattr(k, 'co_consts'): yield from strings(k)\n"
             "pyz = c.open_embedded_archive('PYZ.pyz')\n"
             "for name in pyz.toc:\n"
-            "    if name.split('.')[0] in ('app','engine','render','demoindex','weaponstats','setup_tools','updates','ed25519','udt_patterns','udt_rawcmds','kills_vs','impressives','railstreak','cut_clips','qldemo','huff_table','plat'):\n"
+            "    if name.split('.')[0] in ('app','engine','render','demoindex','weaponstats','mapsight','setup_tools','updates','ed25519','udt_patterns','udt_rawcmds','kills_vs','impressives','railstreak','cut_clips','qldemo','huff_table','plat'):\n"
             "        for s in strings(pyz.extract(name)):\n"
             "            bad += [f'{name}: {p.pattern}' for p in pats if p.search(s)]\n"
             "print('\\n'.join(bad) or 'clean')\n")

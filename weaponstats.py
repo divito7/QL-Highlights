@@ -34,8 +34,19 @@ def seg_dist(p, a, b):
     return math.dist(p, [a[i] + u * ab[i] for i in range(3)])
 
 
+def target(e, ents):
+    """(origin, solid) of the player a rail hit landed on: from the Rust reader's extra fields, or (Python reader, every
+    entity known) the player's own entity; (None, 0) when not known."""
+    if "t_pos0" in e: return vec(e, "t_pos"), e.get("t_solid", 0) or 0
+    v = ents.get(e.get("otherEntityNum", -1))
+    if v and "pos.trBase0" in v: return vec(v, "pos.trBase"), v.get("solid", 0) or 0
+    return None, 0
+
+
 def analyse(path, entities=True, min_streak=0, split_streaks=True):
-    """[{"me": clientNum, "lg": [(t, shots, hits)], "rail": [(t, [victim slots])], "rail_shots": [t]}] per gamestate.
+    """[{"me": clientNum, "lg": [(t, shots, hits)], "rail": [(t, [victim slots])], "rail_shots": [t],
+    "railgeo": [(t, start, end, [(victim, hit point, victim origin or None, victim solid or 0)])]}] per gamestate
+    (railgeo only with entities: where each of your hitting rails went, for pixel rails).
     When min_streak > 0, returns (gamestates, rail_streaks) from the same pass (railstreak.Streaks' rules)."""
     out, cur, prev = [], None, None
     streaks = None
@@ -46,7 +57,7 @@ def analyse(path, entities=True, min_streak=0, split_streaks=True):
         kind = ev[0]
         if kind == "gamestate":
             if streaks: streaks.gamestate(ev[1]["cs"].get(661, ""))
-            cur = {"me": ev[1]["clientNum"], "lg": [], "rail": [], "rail_shots": []}; out.append(cur); prev = None
+            cur = {"me": ev[1]["clientNum"], "lg": [], "rail": [], "rail_shots": [], "railgeo": []}; out.append(cur); prev = None
             continue
         if kind == "cmd":
             if streaks: streaks.command(ev[2])
@@ -73,6 +84,9 @@ def analyse(path, entities=True, min_streak=0, split_streaks=True):
                         hits.sort(key=lambda e: seg_dist(vec(e, "pos.trBase"), a, b))
                         hits = hits[:nh]
                     cur["rail"].append((t, [e.get("otherEntityNum", 0) for e in hits]))
+                    if trail:
+                        cur["railgeo"].append((t, vec(trail, "origin2_"), vec(trail, "pos.trBase"),
+                                               [(e.get("otherEntityNum", 0), vec(e, "pos.trBase")) + target(e, ents) for e in hits]))
         prev = (ps, ents)
     if streaks:
         return out, streaks.finish()

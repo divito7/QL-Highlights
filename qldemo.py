@@ -222,7 +222,7 @@ def records(path, cfg=None, want_records=True):
             if m and 529 <= int(m.group(1)) < 593: names[int(m.group(1)) - 529] = name_of(text[m.end():])
         elif k == "M" or k == "F":
             hits[k].append((e[1], e[2]))
-        elif k == "D":            # a damage number: (gs, t, clientNum the demo shows, target, damage, weapon)
+        elif k == "D":            # a damage number: (gs, t, clientNum the demo shows, attacker, damage, weapon); everyone's are in the demo
             rec["dmg"].append((e[2], e[1], e[3], e[4], e[5], e[6]))
         elif k == "K":
             _, t, gs, a, v, mod = e
@@ -234,7 +234,8 @@ def records(path, cfg=None, want_records=True):
 
 
 _EKEYS = ("eType", "clientNum", "weapon", "otherEntityNum", "origin2_0", "origin2_1", "origin2_2",
-          "pos.trBase0", "pos.trBase1", "pos.trBase2")
+          "pos.trBase0", "pos.trBase1", "pos.trBase2",
+          "t_pos0", "t_pos1", "t_pos2", "t_solid")     # rail hits (reader 4+): the player hit's origin and box
 
 def _read_rust(lib, path, entities):
     import ctypes, json

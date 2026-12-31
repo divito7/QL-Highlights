@@ -104,7 +104,7 @@
   .chips button { background: var(--panel2); border: 1px solid var(--line); color: var(--dim); border-radius: 14px; padding: 4px 11px; cursor: pointer; font: inherit; font-size: 12.5px; }
   .chips button.on { color: #1b1408; background: var(--accent); border-color: var(--accent); }
   .k-custom { color: #7dd3c0; } .k-kills { color: var(--accent2); } .k-deaths { color: var(--bad); } .k-fragrun { color: #c69cf0; } .k-impressive { color: var(--info); } .k-clutch { color: #f0b35c; } .k-roundkills { color: #ef8f7a; }
-  .k-flick, .k-midair, .k-multirail, .k-railstreak, .k-railkills { color: var(--ok); } .k-lgkills { color: var(--info); }
+  .k-flick, .k-midair, .k-multirail, .k-railstreak, .k-railkills, .k-pixelrail { color: var(--ok); } .k-directs { color: var(--warn, #e0a040); } .k-lgkills { color: var(--info); }
   .dim { color: var(--dim); } .ok { color: var(--ok); } .bad { color: var(--bad); }
   .sticky { position: sticky; bottom: 0; background: var(--panel); border-top: 1px solid var(--line); padding: 12px 0 0; margin-top: 10px; display: flex; gap: 12px; align-items: center; }
   .ptable { width: 100%; margin-bottom: 12px; }
@@ -797,6 +797,8 @@ const FINDERS = {
     opts: [["min", "Min hits", ""], ["split", "One life", "check", "End a streak when you die or respawn, or a new round starts, so it never runs across lives or rounds. Untick to let only a miss end it."]]},
   lgkills:    {name: "LG kills", desc: "Lightning gun kills with the accuracy of the burst that got the kill.", slow: "About 4 s per demo with LG kills, several demos at a time. Also adds accuracy to Kills on players.", opts: [["min", "Min accuracy", "%"], ["shots", "Min burst", "shots"]]},
   railkills:  {name: "Rail kills", desc: "Rail kills with how many of your rails hit that player before they died.", slow: "About 4 s per demo with rail kills, several demos at a time. Also adds the count to Kills on players.", opts: [["min", "Min rails on them", ""]]},
+  directs:    {name: "Direct rockets", desc: "Rounds where your rockets hit players directly (100 damage, not splash) at least this many times. In modes without rounds, counted per life.", opts: [["min", "Min directs", ""]]},
+  pixelrail:  {name: "Pixel rails", desc: "Rail kills on a player who was mostly behind a wall: at most this much of them was in sight, checked against the map's walls.", slow: "About 4 s per demo with rail kills, several demos at a time. Needs the map on this PC: Quake Live's own maps and the Workshop maps you have.", opts: [["max", "Max in sight", "%"]]},
 };
 let S = null, M = [], sortKey = "date", sortDir = -1, kindFilter = new Set(), selected = new Set(), lastJob = null;
 
@@ -1193,7 +1195,7 @@ $("mtHLMin").oninput = () => { mtPage = 1; mtFilter(); };
 // ---- highlights per game: what the Highlights chips, Weapon and At least filters count
 const mtHLK = new Set();
 const HL1 = {fragrun: "Frag run", roundkills: "Kills in a round", impressive: "Impressive round", clutch: "Last standing", midair: "Mid-air", multirail: "Multi-kill rail",
-  flick: "Flick rail", railstreak: "Rail streak", lgkills: "LG kill", railkills: "Rail kill"};       // one of each, for badges
+  flick: "Flick rail", railstreak: "Rail streak", lgkills: "LG kill", railkills: "Rail kill", pixelrail: "Pixel rail", directs: "Direct rockets"};       // one of each, for badges
 const hlName = f => (FINDERS[f] || {name: f}).name;
 const hlKeep = h => showHL({f: h[0]});                       // Rail kills only once their minimum is 2+
 function hlOf(m) {          // this game's highlights that pass the chosen kinds and weapon
@@ -2248,16 +2250,22 @@ function drawMoments(status) {
                : m.missing ? `<span class="bad" title="${esc(m.missing)} was rendered but is no longer in the video folder (moved, renamed or deleted). Put it back, or render again.">✗ Missing</span>` : "";
     return `<tr data-id="${m.id}" class="${selected.has(m.id) ? "sel" : ""}"><td><input type="checkbox" ${selected.has(m.id) ? "checked" : ""}></td>
       <td><button class="btn play" data-pv="${m.id}" title="Preview in WolfcamQL">▶</button></td>
-      <td>${esc(m.date)}</td><td>${esc(m.map)}</td><td class="k-${m.finder}">${esc(m.title)}</td>
+      <td>${esc(m.date)}</td><td>${m.match ? `<a class="link" data-match="${m.id}" title="Open this game's summary">${esc(m.map)}</a>` : esc(m.map)}</td><td class="k-${m.finder}">${esc(m.title)}</td>
       <td>${esc(m.weapon)}</td><td class="opp" title="${esc(m.opponents)}">${esc(m.opponents)}</td><td class="c-stat">${esc(m.stat)}</td>
       <td class="dim det c-det">${esc(m.detail)}</td><td class="num">${esc(m.round)}</td><td>${clip}</td></tr>`;
   }).join("");
   document.querySelectorAll("#mBody tr").forEach(tr => tr.onclick = e => {
     if (e.target.dataset.open) { openPath({file: e.target.dataset.open}); return; }
     if (e.target.dataset.pv) { preview(e.target.dataset.pv); return; }
+    if (e.target.dataset.match) { openMomentMatch(e.target.dataset.match); return; }
     const id = tr.dataset.id; selected.has(id) ? selected.delete(id) : selected.add(id); drawMoments();
   });
   updateSel();
+}
+async function openMomentMatch(id) {       // the game a moment is from: its summary, with the moment's highlight marked
+  const m = M.find(x => x.id === id); if (!m || !m.match) return;
+  if (!MT) await loadMatches();             // weapon accuracy comes with the Matches tab's list
+  openMatch(m.demo, m.finder && !["kills", "deaths", "custom"].includes(m.finder) ? {kind: m.finder} : undefined);
 }
 async function preview(id) {
   if (lastJob && lastJob.running) { alert("Wait for the current job to finish (or press Stop)."); return; }
@@ -2378,7 +2386,8 @@ function drawRender() {
     const rv = RW.video;
     const body = rv ? {ids: [], videos: [rv.name], video: {[rv.mid || ""]: video[rv.name]}} : {ids: RW.ids, video};
     const r = await api("/api/render", Object.assign(body, {front: RW.front, encoder: RW.enc}, custom ? {} : {last_preset: a.preset}));
-    if (r.error) alert(r.error); else if (!r.ok) alert("Something is already running."); else { rqHidden = 0; tab("videos"); } };
+    if (r.error) alert(r.error); else if (!r.ok) alert("Something is already running.");
+    else { rqHidden = 0; $("mtModal").classList.remove("on"); tab("videos"); window.scrollTo(0, 0); } };   // the progress card is at the top of Videos
 }
 
 // ---------------------------------------------------------------- render queue (Videos tab)

@@ -8,7 +8,7 @@ HERE = os.path.dirname(os.path.abspath(__file__))
 sys.path.insert(0, HERE)
 import engine, render, demoindex, setup_tools, updates, plat           # noqa: E402
 
-VERSION = "0.10.23"
+VERSION = "0.10.24"
 FROZEN = getattr(sys, "frozen", False)                  # running as the packaged QL Highlights.exe
 LAUNCHER = os.environ.get("QLH_LAUNCHER", "")           # the Linux download's launcher (ql-highlights.py), when started by it
 PACKAGED = FROZEN or bool(LAUNCHER)                     # a download (updates, restart, quits once its window is gone)
@@ -36,8 +36,9 @@ SCAN_ID = re.compile(r"^\d{8}-\d{6}$")
 VIDEO_ID = re.compile(r"-([0-9a-f]{6})(?:-\d+)?\.mp4$")   # moment id at the end of video names (0.5+)
 FINDER_NAMES = {"kills": "Kills on", "deaths": "Deaths from", "fragrun": "Frag runs", "roundkills": "Kills per round", "impressive": "Impressives", "clutch": "Last standing",
                 "midair": "Mid-airs", "multirail": "Multi-rails", "flick": "Flicks", "railstreak": "Rail streaks",
-                "lgkills": "LG kills", "railkills": "Rail kills"}
-MIN_KEY = {"fragrun": "min", "roundkills": "min", "impressive": "min", "clutch": "min", "multirail": "min", "railstreak": "min", "lgkills": "min", "railkills": "min"}
+                "lgkills": "LG kills", "railkills": "Rail kills", "pixelrail": "Pixel rails", "directs": "Direct rockets"}
+MIN_KEY = {"fragrun": "min", "roundkills": "min", "impressive": "min", "clutch": "min", "multirail": "min", "railstreak": "min", "lgkills": "min", "railkills": "min", "directs": "min"}
+MAX_KEY = {"pixelrail": "max"}   # finders whose limit is a most, shown as "≤ n%"
 PORT = 8766
 # Game modes with their own finder settings (the Scan page's tabs). Clan Arena's are settings["finders"]; every mode not
 # listed here (TDM, CTF, FFA, demos of unknown mode) uses them too. Round finders read Clan Arena's rounds and scoreboard,
@@ -58,7 +59,8 @@ DEFAULTS = {
                 "impressive": {"on": True, "min": 4}, "clutch": {"on": False, "min": 1}, "flick": {"on": False, "speed": 800, "angle": 40},
                 "midair": {"on": True, "distance": 300, "airms": 300}, "multirail": {"on": True, "min": 2},
                 "railstreak": {"on": False, "min": 5, "split": True},
-                "lgkills": {"on": False, "min": 50, "shots": 10}, "railkills": {"on": False, "min": 1}},
+                "lgkills": {"on": False, "min": 50, "shots": 10}, "railkills": {"on": False, "min": 1},
+                "pixelrail": {"on": False, "max": 25}, "directs": {"on": False, "min": 2}},
     "mode_finders": {},         # "duel" / "ft" -> only what you changed from your Clan Arena finders
     # Your scan defaults (Settings → Scan defaults), shaped like finders / mode_finders. Their thresholds are what Scan
     # this game, Scan these games, the Matches tab's highlights and the Rounds view use; their on/off is where the
@@ -453,9 +455,15 @@ class State:
 
     def with_files(self):
         out = []
+        d = self.settings["demo_dir"]
+        here = bool(d) and os.path.normcase(self.moments.get("folder") or d) == os.path.normcase(d)
+        found = {}       # demo -> still in the demo folder (only those are indexed, so only they have a summary)
         for m in self.moments["list"]:
             f = self.rendered(m["id"]); r = self.renders.get(m["id"])
-            out.append(dict(m, file=f, missing="" if f or not r else r["file"]))   # recorded, but the file is gone
+            dm = m.get("demo", "")
+            if here and dm not in found: found[dm] = bool(dm) and os.path.isfile(os.path.join(d, dm))
+            out.append(dict(m, file=f, missing="" if f or not r else r["file"],   # recorded, but the file is gone
+                            match=here and found.get(dm, False)))
         return dict(self.moments, list=out)
 
     def reconcile_videos(self):
@@ -960,7 +968,7 @@ class State:
             cfg = dict(self.finders_for(m), me=s["me"], **self.scan_players(m))
             fs = self.only_with_players([f for f in in_range if mode[f] == m], cfg)
             if not fs: continue
-            sig = hashlib.sha1(json.dumps([engine.ENGINE_VERSION, cfg], sort_keys=True).encode()).hexdigest()[:16]
+            sig = hashlib.sha1(json.dumps([engine.ENGINE_VERSION, engine.sig_cfg(cfg)], sort_keys=True).encode()).hexdigest()[:16]
             cpath = os.path.join(CACHE, sig + ".json")
             if cpath not in caches: caches[cpath] = _read_json(cpath, {})
             groups.append((m, cfg, cpath, caches[cpath], fs))
@@ -974,7 +982,7 @@ class State:
         for g in groups:
             m, cfg, cpath, cache, fs = g
             mine = [f for gg, f in todo if gg is g]
-            slow = any(cfg[k]["on"] for k in ("railstreak", "lgkills", "railkills"))
+            slow = any(cfg[k]["on"] for k in ("railstreak", "lgkills", "railkills", "pixelrail"))
             B = 60 if slow else 25            # bigger batches keep the worker processes busy
             for i in range(0, len(mine), B):
                 if self.cancel: break
@@ -1312,14 +1320,16 @@ def auto_name(snap):
         if not f.get("on"): continue
         if k in ("kills", "deaths"): parts.append(f"{label} {who if k == 'kills' else dwho}")
         elif k in MIN_KEY: parts.append(f"{label} {f.get(MIN_KEY[k])}+")
+        elif k in MAX_KEY: parts.append(f"{label} ≤{f.get(MAX_KEY[k])}%")
         else: parts.append(label)
     def label_of(k, f):
+        if k in MAX_KEY: return f"{FINDER_NAMES[k]} ≤{f.get(MAX_KEY[k])}%"
         return f"{FINDER_NAMES[k]} {f.get(MIN_KEY[k])}+" if k in MIN_KEY else FINDER_NAMES[k] + (" players" if k in ("kills", "deaths") else "")
     ca = {k: f for k, f in snap["finders"].items() if f.get("on") and k in FINDER_NAMES and k not in CA_ONLY}
     for mode, fs in (snap.get("mode_finders") or {}).items():
         own = {k: f for k, f in fs.items() if f.get("on") and k in FINDER_NAMES and k not in CA_ONLY}
         def lab(k, f):
-            extra = [f"{o} {x}" for o, x in f.items() if o not in ("on", MIN_KEY.get(k)) and (ca.get(k) or {}).get(o) != x]
+            extra = [f"{o} {x}" for o, x in f.items() if o not in ("on", MIN_KEY.get(k), MAX_KEY.get(k)) and (ca.get(k) or {}).get(o) != x]
             return label_of(k, f) + (f" ({', '.join(extra)})" if extra else "")
         if own != ca: parts.append(f"{MODES.get(mode, mode)}: " + (", ".join(lab(k, f) for k, f in own.items()) or "nothing"))
     return " · ".join([rng] + (parts or ["no finders"]))
