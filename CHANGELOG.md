@@ -1,5 +1,47 @@
 # Changelog
 
+## Unreleased
+
+- **Linux.** QL Highlights now runs on Linux too, with the same results as on Windows. On Linux: scanning, Moments, Matches, the event log and demo clips. Rendering, Watch and Preview still need WolfcamQL on Windows; their buttons are hidden on Linux, with a note.
+  - **Linux download:** `QL_Highlights_<v>_linux.tar.gz` (0.6 MB): unpack, run `./ql-highlights.sh`, and optionally `--install-menu` for an application menu entry. It needs Python 3.10+ and, for its window, Chrome, Chromium, Edge or Brave (else the default browser).
+  - **Updates in the app, as on Windows:** each release also carries `app-<v>-linux-r<runtime>.zip`, signed with the same release key, with the Linux demo reader. Install and restart works, and a broken update is set aside at the next start.
+  - **One module for the differences:** `plat.py` holds:
+    - the data folder (`~/.local/share/QL Highlights` on Linux);
+    - native library names;
+    - lower priority while scanning;
+    - Show in folder;
+    - deleting to the trash;
+    - the app window;
+    - finding Steam (native and Flatpak) and Quake Live under Proton.
+  - **Folder pickers:** zenity or kdialog. The Settings and setup tools show only what Linux uses, and say "trash" instead of "Recycle Bin".
+  - **Building it:**
+    - `packaging/linux/build_libs.sh` (or the manual "Linux libraries" workflow) builds UDT from its source and our Rust reader on Ubuntu 22.04, so they run on older Linux versions too.
+    - `packaging/build_linux.py` makes the download.
+    - `release.py` adds the Linux files to a release when the libraries are present. It refuses a reader older than its source.
+  - **Tested on Ubuntu 22.04 and 24.04**, as a normal user: install and menu entry, indexing, delete to trash, signed update and restart, a wrongly signed update refused, a broken update set aside. Highlights, event logs and reader output on 7 demos are identical to Windows.
+- **Rendering, Watch and Preview on Linux.** With WolfcamQL-Fast for Linux (an 8 MB download the app offers, built from the same reviewed source as the Windows one), Linux renders like Windows: no window, frames piped into FFmpeg.
+  - **Quake Live's game files** are linked straight from its Steam folder (Linux has no WolfcamQL install to borrow them from), as are the demo's Workshop items Steam has. WolfcamQL never tries to download Workshop items there: its Linux download path crashes.
+  - **GPU encoding:** NVIDIA through NVENC, AMD and Intel through VAAPI; x264 otherwise. WolfcamQL-Fast's pipe doesn't know VAAPI, so a small wrapper runs its FFmpeg command with the VAAPI encoder. VAAPI's quality setting was measured against x264 on near-lossless renders: +4 matches (Sharing: SSIM 0.977 at 41.7 MB vs x264's 0.976 at 34.6 MB).
+  - **What's needed:** SDL2, FreeType, OpenAL and FFmpeg from the package manager. Settings → Tools says what's missing, with the install commands for Debian/Ubuntu, Fedora and Arch; the system's FFmpeg is found by itself. Watch and Preview run in their own WolfcamQL-Fast home, so they can't disturb a render.
+  - **Also fixed for Linux:**
+    - x264's first pass wrote to a file named `NUL` (Windows' null device);
+    - FFmpeg's encodes now run at lower priority, as on Windows;
+    - a link to a Quake Live file that has since gone is replaced instead of skipped.
+  - **Tested on Ubuntu 22.04** in a container with an Intel UHD 630 (software OpenGL, the GPU for encoding): WolfcamQL-Fast installed through the app's installer (checksum checked), then a 14 s clip rendered with the GPU, with x264, and at Discord's 8 MB cap, each at the right length with 48 kHz sound. Preview closed at the clip's end, and Watch played the whole game. Windows renders are unchanged: the same command line, settings and files as before.
+- **Fixed: a second copy of the app could share the first one's port on Windows**, so requests reached the wrong copy (seen as "forbidden" errors). It now takes a free port.
+- **Fixed: a copy that quit could delete the session file of a newer copy** that had just started.
+- **Screenshot previews work without Pillow** (the full screenshot is shown).
+- **Scanning's worker processes are started fresh ("spawn") on Linux too**, as on Windows, instead of copying the running app with its threads and locks.
+- **Linux details:**
+  - folder pickers say when zenity/kdialog are missing;
+  - choosing your own `libUDT.so` is accepted;
+  - a set-aside update can't linger through a restart;
+  - the menu entry escapes unusual folder names;
+  - Snap's Steam is found;
+  - the window icon shows;
+  - no WolfcamQL/FFmpeg searching on Linux.
+- **Show in folder** says where the file is when there's no file manager to open.
+
 ## 0.10.20
 
 - **Open a video's game from the Videos tab.** The map and date under a video's title in the player, and in the table's Moment column, open that game's summary (scoreboard, weapons, the end-of-match screenshot, Event log). Videos whose moment the app knows and whose demo is in your demo folder get the link (13 of 20 here).

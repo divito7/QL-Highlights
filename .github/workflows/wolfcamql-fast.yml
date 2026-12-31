@@ -7,6 +7,7 @@
 # Output (workflow artifacts, kept 30 days):
 #   wolfcamql-fast-win64  - a complete WolfcamQL-Fast folder: wolfcamql.exe, renderers, game DLLs, SDL, OpenAL Soft
 #   wolfcamql-fast-src    - the exact source it was built from (GPL: ship this beside the binaries)
+#   wolfcamql-fast-linux-x86_64 - the Linux build (Ubuntu 22.04, glibc 2.35; uses the system's SDL2, FreeType, OpenAL)
 name: Build WolfcamQL-Fast
 
 on:
@@ -103,4 +104,58 @@ jobs:
         with:
           name: wolfcamql-fast-src
           path: wolfcamql-fast-src.tar.gz
+          retention-days: 30
+
+  build-linux:
+    runs-on: ubuntu-22.04          # glibc 2.35: runs on Ubuntu 22.04, Debian 12, Fedora 36 and newer
+    timeout-minutes: 45
+    steps:
+      - name: Check out WolfcamQL-Fast at the pinned commit
+        uses: actions/checkout@v4
+        with:
+          repository: ${{ env.WCQF_REPO }}
+          ref: ${{ env.WCQF_COMMIT }}
+          path: src
+          persist-credentials: false
+
+      - name: Install the build tools
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y --no-install-recommends build-essential pkg-config libsdl2-dev libfreetype-dev
+
+      - name: Build for Linux x86_64
+        working-directory: src
+        run: make release USE_FREETYPE=1 -j"$(nproc)"
+
+      - name: Assemble the WolfcamQL-Fast folder
+        run: |
+          set -eu
+          B=src/build/release-linux-x86_64
+          OUT=pkg/wolfcamql-fast
+          mkdir -p "$OUT"
+          cp -r src/package-files/. "$OUT/"
+          rm -f "$OUT"/wolfcam-ql/demos/*.dm_* "$OUT"/*.exe "$OUT"/*.dll "$OUT"/wolfcam-ql/*.dll
+          for f in COPYING.txt CREDITS-wolfcam.txt CREDITS-openarena.txt README-ioquake3.txt README-wolfcam.txt version.txt README.md; do
+            cp "src/$f" "$OUT/"
+          done
+          cp "$(ls "$B"/ioquake3* | head -n1)" "$OUT/wolfcamql.bin"
+          cp "$B"/renderer_opengl*.so "$OUT/"
+          cp "$B"/baseq3/cgame*.so "$B"/baseq3/qagame*.so "$B"/baseq3/ui*.so "$OUT/wolfcam-ql/"
+          mkdir -p "$OUT/wolfcam-ql/ui"
+          cp src/ui/wcmenudef.h "$OUT/wolfcam-ql/ui/"
+          strip --strip-unneeded "$OUT/wolfcamql.bin" "$OUT"/*.so "$OUT"/wolfcam-ql/*.so
+          cat > "$OUT/SOURCE.txt" <<EOF
+          WolfcamQL-Fast for Linux x86_64, built by QL Highlights' GitHub Actions workflow on Ubuntu 22.04 (glibc 2.35).
+          Source: https://github.com/${WCQF_REPO}/tree/${WCQF_COMMIT}
+          (fork of https://github.com/brugal/wolfcamql, GPL-2.0; see COPYING.txt)
+          The same source is published as wolfcamql-fast-src.tar.gz beside this build.
+          Needs from the system: SDL2 (libSDL2-2.0.so.0), FreeType (libfreetype.so.6), OpenAL Soft (libopenal.so.1).
+          EOF
+          echo "Files: $(find "$OUT" -type f | wc -l), size: $(du -sh "$OUT" | cut -f1)"
+          (cd pkg && sha256sum wolfcamql-fast/wolfcamql.bin wolfcamql-fast/*.so wolfcamql-fast/wolfcam-ql/*.so)
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: wolfcamql-fast-linux-x86_64
+          path: pkg/
           retention-days: 30

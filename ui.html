@@ -48,6 +48,8 @@
   input[type=checkbox]:checked { background: var(--accent); border-color: var(--accent); }
   /* the tick is always there, transparent until checked: it only appearing when checked moved the box down */
   input[type=checkbox]::after { content: ""; width: 8px; height: 4px; border: 2px solid transparent; border-top: 0; border-right: 0; transform: translateY(-1px) rotate(-45deg); }
+  body.norender #renderBtn, body.norender #clRender, body.norender #vRedo, body.norender #rwOpen, body.norender [data-hlrender],
+  body.linux .winonly, body.norender #clHLW, body.norender #mdWatch, body.norender #clWatch, body.norender button[data-pv] { display: none !important; }
   input[type=checkbox]:checked::after { border-color: #1b1408; border-top: 0; border-right: 0; }
   input[type=checkbox]:focus-visible, input:focus, select:focus { outline: none; border-color: var(--accent); }
   label:has(> input[type=checkbox]) { display: inline-flex; align-items: center; gap: 8px; cursor: pointer; }
@@ -747,13 +749,14 @@
     </div>
     <div class="card">
       <h2>Tools</h2>
-      <div class="field-row"><span class="lbl">UDT.dll</span><input type="text" class="wide" id="udt_dll"><button class="btn" data-browse="udt_dll" data-filter="UDT.dll|UDT.dll|DLL files|*.dll">Browse…</button></div>
-      <div class="field-row"><span class="lbl">WolfcamQL</span><input type="text" class="wide" id="wolfcam_exe"><button class="btn" data-browse="wolfcam_exe" data-filter="wolfcamql.exe|wolfcamql.exe|Programs|*.exe">Browse…</button></div>
-      <div class="field-row" id="watchWWRow" hidden><span class="lbl"></span><label class="dim" title="Watch opens the demo through Wolf Whisperer, so its controls window comes up too. Previews and renders still use WolfcamQL on its own."><input type="checkbox" id="watch_ww"> Watch demos in Wolf Whisperer (with its controls)</label></div>
+      <div class="field-row"><span class="lbl" id="udtLbl">UDT.dll</span><input type="text" class="wide" id="udt_dll"><button class="btn" data-browse="udt_dll" data-filter="UDT.dll|UDT.dll|DLL files|*.dll">Browse…</button></div>
+      <div class="field-row winonly"><span class="lbl">WolfcamQL</span><input type="text" class="wide" id="wolfcam_exe"><button class="btn" data-browse="wolfcam_exe" data-filter="wolfcamql.exe|wolfcamql.exe|Programs|*.exe">Browse…</button></div>
+      <div class="field-row winonly" id="watchWWRow" hidden><span class="lbl"></span><label class="dim" title="Watch opens the demo through Wolf Whisperer, so its controls window comes up too. Previews and renders still use WolfcamQL on its own."><input type="checkbox" id="watch_ww"> Watch demos in Wolf Whisperer (with its controls)</label></div>
       <div class="field-row" id="fastRow" hidden><span class="lbl"></span><label class="dim" title="WolfcamQL-Fast renders clips without opening a window and sends each frame straight to FFmpeg: about twice as fast, with no multi-GB temporary files. Your own WolfcamQL is only read for its game files and your look. If WolfcamQL-Fast fails on a clip, that clip is rendered with your WolfcamQL instead."><span id="fastOn"><input type="checkbox" id="fast_render"> Render with WolfcamQL-Fast (no window, about 2× faster)</span></label>
         <span class="dim" id="fastMsg" style="margin-left:10px"></span> <button class="btn" id="fastRetry" hidden>Download</button></div>
       <div class="field-row"><span class="lbl">FFmpeg</span><input type="text" class="wide" id="ffmpeg_exe"><button class="btn" data-browse="ffmpeg_exe" data-filter="ffmpeg.exe|ffmpeg.exe|Programs|*.exe">Browse…</button></div>
-      <div class="help">With Wolf Whisperer, its WolfcamQL and its look are used; your WolfcamQL settings are put back after every render.</div>
+      <div class="help winonly">With Wolf Whisperer, its WolfcamQL and its look are used; your WolfcamQL settings are put back after every render.</div>
+      <div class="help" id="linuxTools" hidden></div>
     </div>
     <div class="row setfoot"><button class="main btn" id="saveBtn">Save settings</button> <span id="saved" class="ok"></span>
       <span class="dim" id="updMsg" style="font-size:13px;margin-left:auto"></span>
@@ -999,18 +1002,24 @@ $("watch_ww").addEventListener("change", save);
 $("fast_render").addEventListener("change", save);
 $("fastRetry").onclick = () => api("/api/fast/install", {});
 // ---------------------------------------------------------------- WolfcamQL-Fast offer (once per start, like updates)
-let FAST = {}, fastAsked = false, fastShown = "";
+let FAST = {}, fastAsked = false, fastShown = "", NO_RENDER = "", PLATFORM = "Windows";
+const LINUX = () => PLATFORM !== "Windows";
+const BIN = () => PLATFORM === "Windows" ? "Recycle Bin" : "trash";
+const openPath = body => api("/api/open", body).then(r => { if (r && r.error) alert(r.error); return r; });   // Show in folder
 function fastDialog(refresh) {
   const k = FAST.state + "|" + FAST.text;
   if (refresh && k === fastShown) return;            // redraw only when the download's state changes
   fastShown = k;
   const close = '<button class="btn" id="fastClose">Close</button>';
-  $("fastBox").innerHTML = `<div class="card-head"><h2>Faster renders</h2><span class="summary">WolfcamQL-Fast</span></div>` + (
-    FAST.state === "missing" ? `<p style="margin:0 0 10px">QL Highlights can now render clips <b>about twice as fast</b>, without opening a WolfcamQL window and without the multi-GB temporary files, using <b>WolfcamQL-Fast</b>: a GPL fork of WolfcamQL by TenckHitomi.</p>
+  $("fastBox").innerHTML = `<div class="card-head"><h2>${LINUX() ? "Rendering on Linux" : "Faster renders"}</h2><span class="summary">WolfcamQL-Fast</span></div>` + (
+    FAST.state === "missing" && LINUX() ? `<p style="margin:0 0 10px">QL Highlights renders clips on Linux with <b>WolfcamQL-Fast</b>, a GPL fork of WolfcamQL by TenckHitomi: without a window, straight into FFmpeg. Watch and Preview use it too.</p>
+      <p class="dim" style="margin:0 0 14px">It's a ${esc(FAST.text)}, checked before it's installed, and kept in the app's own tools folder. It plays demos with Quake Live's own game files from Steam, and needs SDL2, FreeType, OpenAL and FFmpeg from your package manager.</p>
+      <div class="row" style="justify-content:flex-end;gap:8px"><button class="btn" id="fastNever" title="Settings still offers the download">Don't ask again</button><button class="btn" id="fastLater">Not now</button><button class="btn main" id="fastGo">Download</button></div>`
+    : FAST.state === "missing" ? `<p style="margin:0 0 10px">QL Highlights can now render clips <b>about twice as fast</b>, without opening a WolfcamQL window and without the multi-GB temporary files, using <b>WolfcamQL-Fast</b>: a GPL fork of WolfcamQL by TenckHitomi.</p>
       <p class="dim" style="margin:0 0 14px">It's a ${esc(FAST.text)}, checked before it's installed, and kept in the app's own tools folder. Your own WolfcamQL isn't changed: renders only read its game files and your look. If WolfcamQL-Fast ever fails on a clip, that clip is rendered with your WolfcamQL instead. You can turn it off in Settings.</p>
       <div class="row" style="justify-content:flex-end;gap:8px"><button class="btn" id="fastNever" title="Settings still offers the download">Don't ask again</button><button class="btn" id="fastLater">Not now</button><button class="btn main" id="fastGo">Download</button></div>`
     : FAST.state === "busy" ? `<p class="dim">${esc(FAST.text)}</p><div class="bar"><i style="width:${(() => { const m = /(\d+) of (\d+) MB/.exec(FAST.text); return m && +m[2] ? 100 * m[1] / m[2] : 15; })()}%"></i></div><div class="row" style="justify-content:flex-end;margin-top:14px">${close}</div>`
-    : FAST.state === "ok" ? `<p>WolfcamQL-Fast is installed: your next renders use it.</p><div class="row" style="justify-content:flex-end">${close}</div>`
+    : FAST.state === "ok" ? `<p>WolfcamQL-Fast is installed: your next renders use it.${LINUX() && NO_RENDER ? " " + esc(NO_RENDER) : ""}</p><div class="row" style="justify-content:flex-end">${close}</div>`
     : `<p class="bad">${esc(FAST.text)}</p><div class="row" style="justify-content:flex-end;gap:8px">${close}<button class="btn main" id="fastGo">Try again</button></div>`);
   $("fastModal").classList.add("on");
   const shut = () => $("fastModal").classList.remove("on");
@@ -1503,7 +1512,7 @@ async function demoAct(url, body, msg) {
   const r = await api(url, body).catch(e => ({error: String(e)}));
   if (r.error) { $("mdMsg").textContent = ""; return alert(r.error); }
   $("mdMsg").innerHTML = r.file ? `Saved <b>${esc(r.file.split("/").pop())}</b> · <a href="#" id="mdShow">show in folder</a>` : "Opened in WolfcamQL.";
-  if (r.file) $("mdShow").onclick = ev => { ev.preventDefault(); api("/api/open", {file: r.file}); };
+  if (r.file) $("mdShow").onclick = ev => { ev.preventDefault(); openPath({file: r.file}); };
 }
 async function toggleLog(file) {
   const show = $("mdLog").style.display === "none";
@@ -1840,7 +1849,8 @@ async function wzRefresh() {
   if (!wzInfo.ffmpeg.some(f => f.exe === WZ.ffmpeg_exe && f.ok)) WZ.ffmpeg_exe = (wzInfo.ffmpeg.find(f => f.ok) || {}).exe || "";
   wzDraw();
 }
-const pickPath = (kind, title, start, filter) => api("/api/pick", {kind, title, start: start || "", filter: filter || ""}).then(r => r.path || "");
+const pickPath = (kind, title, start, filter) => api("/api/pick", {kind, title, start: start || "", filter: filter || ""})
+  .then(r => { if (r.error) alert(r.error); return r.path || ""; });
 function wzDraw() {
   $("wzSteps").innerHTML = WZ_STEPS.map((s, i) => `<span class="${i === wzStep ? "on" : i < wzStep ? "done" : ""}">${i < wzStep ? "✓ " : `${i + 1} `}${s}</span>`).join("");
   $("wzClose").style.display = S.setup_done ? "" : "none";
@@ -1879,9 +1889,12 @@ function wzTools() {
   const I = wzInfo, wsel = I.wolfcam.find(w => w.exe === WZ.wolfcam_exe), fsel = I.ffmpeg.find(f => f.exe === WZ.ffmpeg_exe);
   const ic = (ok, opt) => `<div class="ic ${ok ? "ok" : opt ? "opt2" : "no"}">${ok ? "✓" : opt ? "!" : "✕"}</div>`;
   const busy = wzBusy ? "disabled" : "";
+  const udtRow = `<div class="tool">${ic(I.udt.ok)}<div><div class="what">Demo reader (UDT)<em>${I.udt.bundled ? "included with QL Highlights" : esc(I.udt.path)}</em></div>
+      ${I.udt.ok ? "" : `<div class="bad">UDT is missing: ${esc(I.udt.path)}</div>`}</div></div>`;
+  if (LINUX()) { $("wzBody").innerHTML = `<h3>Tools</h3><p>Finding moments and match stats only needs your demos.</p>${udtRow}
+    <div class="help" style="margin-top:12px">${NO_RENDER ? esc(NO_RENDER) : "Rendering is ready: WolfcamQL-Fast, Quake Live's game files and FFmpeg were found."}</div>`; return; }
   $("wzBody").innerHTML = `<h3>Tools</h3><p>Finding moments and match stats only needs your demos. Making videos needs Quake Live, WolfcamQL and FFmpeg.</p>
-    <div class="tool">${ic(I.udt.ok)}<div><div class="what">Demo reader (UDT)<em>${I.udt.bundled ? "included with QL Highlights" : esc(I.udt.path)}</em></div>
-      ${I.udt.ok ? "" : `<div class="bad">UDT.dll is missing: ${esc(I.udt.path)}</div>`}</div></div>
+    ${udtRow}
     <div class="tool">${ic(I.quakelive.length)}<div><div class="what">Quake Live<em>${I.quakelive.length ? esc(I.quakelive[0]) : "not found"}</em></div>
       ${I.quakelive.length ? "" : `<div class="dim">WolfcamQL plays demos with Quake Live's own maps and models, so Quake Live has to be installed through Steam.</div>
         <div class="acts"><a href="steam://store/282440">Open Quake Live in Steam</a></div>`}</div></div>
@@ -1947,13 +1960,13 @@ function wzReady() {
   $("wzBody").innerHTML = `<h3>Ready</h3><p>Here's what QL Highlights will use.</p>
     <div class="sum">${row(WZ.demos > 0, "Demos", `${fmtN(WZ.demos || 0)} in ${esc(WZ.demo_dir || "—")}`)}
       ${row(/^7656119\d{10}$/.test(WZ.me), "Your SteamID", esc(WZ.me || "—"))}
-      ${row(w && w.paks, "WolfcamQL", w ? esc(w.exe) : "not set up — videos can't be made yet")}
-      ${row(f && f.ok, "FFmpeg", f ? `${esc(f.version)} · ${esc(f.exe)}` : "not set up — videos can't be made yet")}
+      ${LINUX() ? row(!NO_RENDER, "Videos", NO_RENDER ? "not ready yet: see Settings → Tools" : "WolfcamQL-Fast and FFmpeg") : `${row(w && w.paks, "WolfcamQL", w ? esc(w.exe) : "not set up — videos can't be made yet")}
+      ${row(f && f.ok, "FFmpeg", f ? `${esc(f.version)} · ${esc(f.exe)}` : "not set up — videos can't be made yet")}`}
       ${row(true, "Videos go to", esc(WZ.output_dir))}</div>
     ${todo ? `<label class="wopt ${WZ.index ? "on" : ""}"><input type="checkbox" id="wzIdx" ${WZ.index ? "checked" : ""}>
       <div><div class="t">Read my demos now</div><div class="s">Fills the Matches tab with your stats, rivals and screenshots. ${fmtN(todo)} demos, about ${fmtMin(todo * 0.3)};
         newest first, so recent games show up right away. You can use the app meanwhile.</div></div></label>` : ""}
-    <p style="margin-top:14px">Next: on the <b>Scan</b> tab, pick a date range and what to look for, then press Scan. Moments you like can be rendered from the <b>Moments</b> tab.</p>`;
+    <p style="margin-top:14px">Next: on the <b>Scan</b> tab, pick a date range and what to look for, then press Scan. ${NO_RENDER ? "Your moments are listed on the <b>Moments</b> tab, and your games on <b>Matches</b>." : "Moments you like can be rendered from the <b>Moments</b> tab."}</p>`;
   if ($("wzIdx")) $("wzIdx").onchange = e => { WZ.index = e.target.checked; wzDraw(); };
 }
 async function wzSave() {
@@ -1963,7 +1976,7 @@ async function wzSave() {
     if (!/^7656119\d{10}$/.test(WZ.me)) { alert("That SteamID doesn't look right: it should be 17 digits and start with 7656119."); return false; }
     Object.assign(o, {demo_dir: WZ.demo_dir, me: WZ.me});
   }
-  if (wzStep === 1) Object.assign(o, {wolfcam_exe: WZ.wolfcam_exe, ffmpeg_exe: WZ.ffmpeg_exe});
+  if (wzStep === 1 && !LINUX()) Object.assign(o, {wolfcam_exe: WZ.wolfcam_exe, ffmpeg_exe: WZ.ffmpeg_exe});
   if (wzStep === 2) {
     Object.assign(o, {output_dir: WZ.output_dir, lead: WZ.lead, tail: WZ.tail});
     Object.assign(o, WZ.preset === "standard" ? {look: "mine", render_res: "1080", quality: "sharing", blur: 0} : {...PRESETS[WZ.preset], blur: 0});
@@ -2058,9 +2071,18 @@ async function poll() {
     const j = st.job;
     $("jobText").textContent = j.text; $("jobText").title = j.text; $("job").classList.toggle("busy", j.running);
     FAST = st.fast || {};           // WolfcamQL-Fast: ok, missing, busy (downloading) or error
+    NO_RENDER = st.no_render || ""; document.body.classList.toggle("norender", !!NO_RENDER);
+    if (st.platform && st.platform !== PLATFORM) {          // Linux: library names and a note instead of the video tools
+      PLATFORM = st.platform; $("udtLbl").textContent = "UDT"; document.body.classList.toggle("linux", LINUX());
+      document.querySelector('[data-browse="udt_dll"]').dataset.filter = "libUDT.so|libUDT.so|Libraries|*.so";
+      document.querySelector('[data-browse="ffmpeg_exe"]').dataset.filter = "ffmpeg|ffmpeg|Programs|*";
+      $("rerunSetup").title = "Finds your demos and SteamID again";
+    }
+    if (LINUX()) { $("linuxTools").hidden = !NO_RENDER; $("linuxTools").textContent = NO_RENDER; }
     $("fastRow").hidden = !FAST.state;
-    $("fastOn").hidden = FAST.state !== "ok";
-    $("fastMsg").textContent = FAST.state === "missing" ? `WolfcamQL-Fast renders about twice as fast, without a window (${FAST.text}).` : FAST.state === "ok" ? "" : FAST.text;
+    $("fastOn").hidden = FAST.state !== "ok" || LINUX();          // (Linux renders only with it: nothing to turn off)
+    $("fastMsg").textContent = FAST.state === "missing" ? (LINUX() ? `Rendering on Linux uses WolfcamQL-Fast (${FAST.text}).` : `WolfcamQL-Fast renders about twice as fast, without a window (${FAST.text}).`)
+      : FAST.state === "ok" ? (LINUX() ? "WolfcamQL-Fast is installed." : "") : FAST.text;
     $("fastMsg").className = FAST.state === "error" ? "bad" : "dim";
     $("fastRetry").hidden = !(FAST.state === "missing" || FAST.state === "error");
     $("fastRetry").textContent = FAST.state === "error" ? "Try again" : "Download";
@@ -2169,7 +2191,7 @@ function drawMoments(status) {
       <td class="dim det c-det">${esc(m.detail)}</td><td class="num">${esc(m.round)}</td><td>${clip}</td></tr>`;
   }).join("");
   document.querySelectorAll("#mBody tr").forEach(tr => tr.onclick = e => {
-    if (e.target.dataset.open) { api("/api/open", {file: e.target.dataset.open}); return; }
+    if (e.target.dataset.open) { openPath({file: e.target.dataset.open}); return; }
     if (e.target.dataset.pv) { preview(e.target.dataset.pv); return; }
     const id = tr.dataset.id; selected.has(id) ? selected.delete(id) : selected.add(id); drawMoments();
   });
@@ -2255,7 +2277,7 @@ function drawRender() {
       <option value="auto">Auto: GPU for Editing and Sharing, CPU for Discord</option>
       <option value="gpu">GPU${RW.gpu ? ` (${RW.gpu})` : ""}</option><option value="cpu">CPU (x264)</option></select>
       <span class="dim" id="rwEncNote">${RW.gpu === "" ? "No GPU encoder found on this PC: every clip uses the CPU." : RW.gpu ? `${RW.gpu} GPU: about 5x faster to encode, files about 40% larger at the same quality. Under a Discord size limit the CPU looks clearly better.` : "Checking for a GPU encoder…"}</span></div>
-    <div class="row" style="margin-top:8px"><label title="WolfcamQL records the same either way. Shown, you can watch the clip being made; it takes the front of your screen for each clip. Left alone, Windows may keep it minimized or behind other windows."><input type="checkbox" id="rwFront" ${RW.front ? "checked" : ""}> Show WolfcamQL while it records <span class="dim">(brings its window to the front for each clip; off, it may stay minimized or behind)</span></label></div>
+    <div class="row" style="margin-top:8px"><label title="WolfcamQL records the same either way. Shown, you can watch the clip being made; it takes the front of your screen for each clip. ${LINUX() ? "Left alone, it renders without a window." : "Left alone, Windows may keep it minimized or behind other windows."}"><input type="checkbox" id="rwFront" ${RW.front ? "checked" : ""}> Show WolfcamQL while it records <span class="dim">(brings its window to the front for each clip; off, it may stay minimized or behind)</span></label></div>
     ${FAST.state === "missing" ? `<div class="row" style="margin-top:8px"><span class="dim">Renders can be about twice as fast with WolfcamQL-Fast (${esc(FAST.text)}).</span><button class="btn sm" id="rwFast">Download it</button></div>` : ""}
     <div class="row" style="margin-top:10px;gap:8px"><span class="dim" style="font-size:13px">Clips set to "Same as above" use the settings at the top. Your choices are remembered for next time.</span>
       <button class="btn" id="rwClose" style="margin-left:auto">Cancel</button><button class="main btn" id="rwGo">Render ${list.length} clip${list.length === 1 ? "" : "s"}</button></div>`;
@@ -2351,7 +2373,7 @@ function drawRQ(rq, j) {
   window.rqT0 = rq.t0;
 }
 $("rqList").addEventListener("click", async e => {
-  const a = e.target.closest("[data-open]"); if (a) api("/api/open", {file: a.dataset.open});
+  const a = e.target.closest("[data-open]"); if (a) openPath({file: a.dataset.open});
   const pl = e.target.closest("[data-play]"); if (!pl) return;
   const f = pl.dataset.play;                        // the player opens under the video's row, scrolled into view
   if (!VIDS[f]) await loadVideos();
@@ -2437,8 +2459,8 @@ async function loadVideos() {
     <td title="${esc(mom)}">${v.title ? `${esc(v.title)} <span class="dim">· ${v.match ? `<a class="link dim" data-match="${esc(v.name)}" title="Open this game's summary">${esc(v.map)} · ${esc(v.date)}</a>` : `${esc(v.map)} · ${esc(v.date)}`}</span>` : ""}</td>
     <td title="${esc(vs.tip)}">${vs.name ? esc(vs.name) : '<span class="dim">–</span>'}${vs.sub ? ` <span class="dim">· ${esc(vs.sub)}</span>` : ""}</td>
     <td class="dim" title="${esc(v.scan)}">${esc(v.scan)}</td><td class="dim num">${v.mb} MB</td>
-    <td class="acts"><button class="icon-btn" title="Watch it here" data-play="${esc(v.name)}">${ICON.play}</button><button class="icon-btn" title="Show the video in its folder" data-open="${esc(v.name)}">${ICON.folder}</button><button class="icon-btn ${v.demo ? "" : "off"}" ${v.demo ? `title="Show the demo clip in its folder" data-open="${esc(v.demo)}"` : `disabled aria-hidden="true" tabindex="-1"`}>${ICON.demo}</button><button class="icon-btn del" title="Move to the Recycle Bin" data-delv="${esc(v.name)}">${ICON.del}</button></td></tr>`; }).join("");
-  document.querySelectorAll("#vBody [data-open]").forEach(a => a.onclick = () => api("/api/open", {file: a.dataset.open}));
+    <td class="acts"><button class="icon-btn" title="Watch it here" data-play="${esc(v.name)}">${ICON.play}</button><button class="icon-btn" title="Show the video in its folder" data-open="${esc(v.name)}">${ICON.folder}</button><button class="icon-btn ${v.demo ? "" : "off"}" ${v.demo ? `title="Show the demo clip in its folder" data-open="${esc(v.demo)}"` : `disabled aria-hidden="true" tabindex="-1"`}>${ICON.demo}</button><button class="icon-btn del" title="Move to the ${BIN()}" data-delv="${esc(v.name)}">${ICON.del}</button></td></tr>`; }).join("");
+  document.querySelectorAll("#vBody [data-open]").forEach(a => a.onclick = () => openPath({file: a.dataset.open}));
   document.querySelectorAll("#vBody [data-play]").forEach(b => b.onclick = () => playVideo(b.dataset.play));
   document.querySelectorAll("#vBody [data-match]").forEach(a => a.onclick = () => openVideoMatch(a.dataset.match));
   if (VPLAY && VIDS[VPLAY]) playVideo(VPLAY, true); else VPLAY = null;
@@ -2487,7 +2509,7 @@ function playVideo(name, keep) {
       <dl>${dd("Settings", [vs.name, v.v && v.v.quality ? vSummary(v.v) : ""].filter(Boolean).join(" · "))}${dd("Encoder", v.encoder)}
         ${dd("Clip", v.len ? `${Math.round(v.len)} s` : "")}${dd("Size", `${v.mb} MB`)}${dd("Took", v.took ? `${mmss(v.took)} to render` : "")}
         ${dd("Rendered", v.at)}${dd("File", name)}</dl></div></div></td></tr>`);
-  $("vFolder").onclick = () => api("/api/open", {file: name});
+  $("vFolder").onclick = () => openPath({file: name});
   if ($("vMatch")) $("vMatch").onclick = () => openVideoMatch(name);
   $("vClose").onclick = () => playVideo(name);
   if ($("vRedo")) $("vRedo").onclick = () => openRender([], {video: v});
@@ -2503,12 +2525,12 @@ async function deleteVideos(files) {
   if (!files.length) return;
   const demo = $("vDelDemo").checked;
   const what = files.length === 1 ? files[0] : `${files.length} videos`;
-  if (!confirm(`Move ${what} to the Recycle Bin${demo ? " (with demo clips)" : ""}? You can restore from the Recycle Bin.`)) return;
+  if (!confirm(`Move ${what} to the ${BIN()}${demo ? " (with demo clips)" : ""}? You can restore from the ${BIN()}.`)) return;
   const r = await api("/api/videos/delete", {files, demo});
   if (r.error) alert(r.error);
   loadVideos();
 }
-$("openDir").onclick = () => api("/api/open", {});
+$("openDir").onclick = () => openPath({});
 
 poll();
 </script>

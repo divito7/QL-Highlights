@@ -18,7 +18,7 @@ APP = "QL Highlights"
 
 STUDIO_MODULES = ["app.py", "engine.py", "render.py", "demoindex.py", "weaponstats.py", "setup_tools.py", "updates.py", "ed25519.py"]
 HELPER_MODULES = ["udt_patterns.py", "udt_rawcmds.py", "kills_vs.py", "impressives.py", "railstreak.py",
-                  "cut_clips.py", "qldemo.py", "huff_table.py"]
+                  "cut_clips.py", "qldemo.py", "huff_table.py", "plat.py"]
 # strings that must never ship: local paths, SteamIDs, and the words in a private list on the build PC
 # (%USERPROFILE%\.ql-highlights\private-words.txt, one regular expression per line: your Windows user name,
 # in-game names, friends' names...). It is not in the repository, for the same reason.
@@ -141,7 +141,7 @@ def verify(out):
             "        elif hasattr(k, 'co_consts'): yield from strings(k)\n"
             "pyz = c.open_embedded_archive('PYZ.pyz')\n"
             "for name in pyz.toc:\n"
-            "    if name.split('.')[0] in ('app','engine','render','demoindex','weaponstats','setup_tools','updates','ed25519','udt_patterns','udt_rawcmds','kills_vs','impressives','railstreak','cut_clips','qldemo','huff_table'):\n"
+            "    if name.split('.')[0] in ('app','engine','render','demoindex','weaponstats','setup_tools','updates','ed25519','udt_patterns','udt_rawcmds','kills_vs','impressives','railstreak','cut_clips','qldemo','huff_table','plat'):\n"
             "        for s in strings(pyz.extract(name)):\n"
             "            bad += [f'{name}: {p.pattern}' for p in pats if p.search(s)]\n"
             "print('\\n'.join(bad) or 'clean')\n")

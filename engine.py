@@ -470,20 +470,16 @@ def workers(mode=None):
 
 
 def lower_priority():
-    """This process at below-normal priority (Windows); harmless elsewhere."""
-    try:
-        import ctypes
-        k = ctypes.windll.kernel32
-        k.SetPriorityClass.argtypes = [ctypes.c_void_p, ctypes.c_uint32]
-        k.SetPriorityClass(ctypes.c_void_p(-1), 0x4000)          # -1 = this process
-    except Exception: pass
+    """This process at below-normal priority, so scanning never makes the PC sluggish."""
+    import plat; plat.lower_process_priority()
 
 
 def _pool():
     global _executor
     if _executor is None:
         from concurrent.futures import ProcessPoolExecutor
-        _executor = ProcessPoolExecutor(workers(), initializer=lower_priority)
+        import multiprocessing          # spawn everywhere: forking (Linux's default) copies the server's threads and locks
+        _executor = ProcessPoolExecutor(workers(), mp_context=multiprocessing.get_context("spawn"), initializer=lower_priority)
     return _executor
 
 

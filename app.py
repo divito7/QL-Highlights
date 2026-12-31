@@ -1,24 +1,27 @@
 """QL Highlights: find highlight moments in Quake Live demos with UDT and render them to MP4 with WolfcamQL.
 Run:  python app.py      (or double-click "QL Highlights.cmd")
 The page is served only on 127.0.0.1 and every API call needs the random key in the page's address."""
-import hashlib, http.client, http.server, json, os, re, secrets, socket, subprocess, sys, threading, time, traceback, webbrowser
+import hashlib, http.client, http.server, json, os, re, secrets, shutil, socket, subprocess, sys, threading, time, traceback, webbrowser
 from urllib.parse import urlparse, parse_qs
 
 HERE = os.path.dirname(os.path.abspath(__file__))
 sys.path.insert(0, HERE)
-import engine, render, demoindex, setup_tools, updates                 # noqa: E402
+import engine, render, demoindex, setup_tools, updates, plat           # noqa: E402
 
 VERSION = "0.10.20"
 FROZEN = getattr(sys, "frozen", False)                  # running as the packaged QL Highlights.exe
-RES = getattr(sys, "_MEIPASS", HERE)                    # read-only files that ship with the app (page, UDT.dll)
+LAUNCHER = os.environ.get("QLH_LAUNCHER", "")           # the Linux download's launcher (ql-highlights.py), when started by it
+PACKAGED = FROZEN or bool(LAUNCHER)                     # a download (updates, restart, quits once its window is gone)
+# read-only files that ship with the app (page, UDT): inside the exe, or the Linux download's app folder (set by its launcher)
+RES = os.environ.get("QLH_RES") or getattr(sys, "_MEIPASS", HERE)
 CODE = os.environ.get("QLH_CODE") or RES                # the page comes from an installed code update when there is one
 RUNTIME = int(os.environ.get("QLH_RUNTIME") or 0)       # set by the exe's launcher; 0 when run from source (no updates)
 # Where settings, scans and caches live, for the packaged app and when run from source alike (so both see the same
 # scans and stats). QLH_DATA points elsewhere, e.g. for tests.
-DATA = os.environ.get("QLH_DATA") or os.path.join(os.environ.get("LOCALAPPDATA") or os.path.expanduser("~"), "QL Highlights")
+DATA = os.environ.get("QLH_DATA") or plat.data_dir()
 os.makedirs(DATA, exist_ok=True)
 TOOLS = os.path.join(DATA, "tools")                     # WolfcamQL / FFmpeg downloaded by the setup wizard
-BUNDLED_UDT = os.path.join(RES, "udt", "UDT.dll")
+BUNDLED_UDT = os.path.join(RES, "udt", plat.lib("UDT"))
 SETTINGS = os.path.join(DATA, "settings.json")
 CACHE = os.path.join(DATA, "cache")
 SESSION = os.path.join(DATA, ".session")
@@ -202,6 +205,7 @@ class State:
             except Exception: pass
         threading.Thread(target=warm, daemon=True).start()
         self.fast = {"state": "", "text": ""}
+        self._nr = (0.0, "")                 # no_render(): (when checked, message)
         self.fast_lock = threading.Lock()
         self.render_lock = threading.Lock()      # held through a render: WolfcamQL-Fast isn't replaced under it
         self.rq = {"clips": [], "moments": [], "running": False, "t0": 0, "t1": 0, "stopped": False, "video": {}}   # the render queue
@@ -211,6 +215,25 @@ class State:
             self.vids = {r["file"]: dict(r, mid=k) for k, r in self.renders.items() if r.get("file")}
             self.save_videos()
         self.ensure_fast()
+
+    def no_render(self):
+        """Why rendering, Watch and Preview can't run on this PC, or "" when they can. Windows: "" (setup provides its
+        tools). Linux: they need WolfcamQL-Fast, Quake Live's paks, FFmpeg and the system's SDL2, FreeType and OpenAL.
+        Checked at most every 5 s (the page asks on every poll)."""
+        if plat.WIN: return ""
+        now = time.time()
+        if now - self._nr[0] < 5: return self._nr[1]
+        s, miss = self.settings, []
+        if not (s.get("ffmpeg_exe") and os.path.isfile(s["ffmpeg_exe"])) and shutil.which("ffmpeg"):
+            self.settings["ffmpeg_exe"] = shutil.which("ffmpeg"); self.save()      # the system's FFmpeg
+        if not render.fast_wolfcam(s): miss.append("WolfcamQL-Fast (download it in Settings → Tools)")
+        if not render.ql_install(s): miss.append("Quake Live's game files (baseq3/pak00.pk3 in its Steam folder)")
+        pkgs = setup_tools.linux_libs_missing() + ([] if s.get("ffmpeg_exe") and os.path.isfile(s["ffmpeg_exe"]) else ["FFmpeg"])
+        if pkgs: miss.append(" and ".join(pkgs) + " from your package manager (" + setup_tools.LINUX_PACKAGES + ")")
+        msg = ("Rendering, Watch and Preview on Linux need " + "; ".join(miss) + ". Scanning, Moments, Matches and "
+               "demo clips work already.") if miss else ""
+        self._nr = (now, msg)
+        return msg
 
     def fast_status(self):
         """WolfcamQL-Fast for Settings and the render window: ok, missing (offer the download), busy or error."""
@@ -234,7 +257,9 @@ class State:
             def progress(text, got, size): self.fast["text"] = text
             try:
                 setup_tools.install_wolfcam_fast(TOOLS, progress, guard=self.render_lock)
-                self.fast = {"state": "ok", "text": ""}; self.log("Installed WolfcamQL-Fast: renders are now about twice as fast.")
+                self.fast = {"state": "ok", "text": ""}; self._nr = (0.0, "")
+                self.log("Installed WolfcamQL-Fast: renders are now about twice as fast." if plat.WIN else
+                         "Installed WolfcamQL-Fast: rendering, Watch and Preview are ready once the rest is in place.")
             except Exception as e:
                 self.fast = {"state": "error", "text": f"Couldn't download WolfcamQL-Fast: {e}"}; self.log(self.fast["text"])
         threading.Thread(target=run, daemon=True).start()
@@ -817,7 +842,8 @@ class State:
         os.makedirs(THUMBS, exist_ok=True)
         dst = os.path.join(THUMBS, f"{size}-{name}")
         if not os.path.exists(dst):
-            from PIL import Image
+            try: from PIL import Image
+            except ImportError: return src        # no Pillow (a Linux Python without it): the screenshot as taken
             with Image.open(src) as im:
                 w, h = im.size; l, t, r, b = self.SCOREBOARD
                 im = im.crop((int(l * w), int(t * h), int(r * w), int(b * h)))
@@ -1029,10 +1055,7 @@ class State:
             self.cancel = False
             self.job.update(kind=kind, running=True, done=0, total=0, status={})
         def run():
-            try:      # the job's own thread below normal too (demo reading happens here)
-                import ctypes; k = ctypes.windll.kernel32; k.SetThreadPriority.argtypes = [ctypes.c_void_p, ctypes.c_int]
-                k.SetThreadPriority(ctypes.c_void_p(-2), -1)          # -2 = this thread; -1 = below normal
-            except Exception: pass
+            plat.lower_thread_priority()          # the job's own thread below normal too (demo reading happens here)
             try: fn(*a)
             except Exception as ex:
                 self.job["text"] = f"Error: {ex}"
@@ -1117,19 +1140,19 @@ class State:
                     q = os.path.realpath(os.path.join(d, demo))
                     if q.startswith(os.path.join(d, "demo-clips") + os.sep) and os.path.isfile(q): paths.append(q)
         if not paths: return {"error": "Nothing to delete."}
-        if not recycle(paths): return {"error": "Windows could not move the files to the Recycle Bin (is one open in a player?)."}
+        if not plat.trash(paths): return {"error": "Could not move the files to the " + ("Recycle Bin" if plat.WIN else "trash") + " (is one open in a player?)."}
         with self.renders_lock:
             for n in gone:
                 if not os.path.exists(os.path.join(d, n)):
                     if by_file.get(n): self.renders.pop(by_file[n], None)
                     self.vids.pop(n, None)
         self.save_renders(); self.save_videos()
-        self.log(f"Moved {len(gone)} video(s) to the Recycle Bin.")
+        self.log(f"Moved {len(gone)} video(s) to the {'Recycle Bin' if plat.WIN else 'trash'}.")
         return {"ok": True, "deleted": len(gone)}
 
     def check(self):
         s, out = self.settings, []
-        for k, label in (("udt_dll", "UDT.dll"), ("wolfcam_exe", "WolfcamQL"), ("ffmpeg_exe", "FFmpeg")):
+        for k, label in (("udt_dll", "UDT"),) + ((("wolfcam_exe", "WolfcamQL"), ("ffmpeg_exe", "FFmpeg")) if plat.WIN else ()):
             if not s[k]: out.append(f"{label} is not set up yet (Settings → Run setup again).")
             elif not os.path.isfile(s[k]): out.append(f"{label} not found: {s[k]}")
         if not s["demo_dir"]: out.append("No demo folder chosen yet (Settings → Run setup again).")
@@ -1141,7 +1164,7 @@ class State:
         u = self.update
         if RUNTIME and (force or time.time() - u["checked"] > 3600):
             u["checked"] = time.time()
-            try: u["info"] = updates.check(VERSION, RUNTIME); u["error"] = ""
+            try: u["info"] = updates.check(VERSION, RUNTIME); u["error"] = ""   # this platform's own code update
             except Exception as ex: u["error"] = str(ex)[:200]
         i = u["info"]
         return {"current": VERSION, "source": not RUNTIME, "error": u["error"], "installed": u["installed"],
@@ -1158,13 +1181,14 @@ class State:
     # ---------- setup wizard ----------
     def setup_info(self):
         s = self.settings
-        wolf = setup_tools.wolfcam_candidates(s.get("wolfcam_exe", ""), TOOLS)
-        ff = setup_tools.ffmpeg_candidates(s.get("ffmpeg_exe", ""), TOOLS, [w["exe"] for w in wolf])
+        wolf = setup_tools.wolfcam_candidates(s.get("wolfcam_exe", ""), TOOLS) if plat.WIN else []
+        ff = setup_tools.ffmpeg_candidates(s.get("ffmpeg_exe", ""), TOOLS, [w["exe"] for w in wolf]) if plat.WIN else []
         ql = setup_tools.quakelive_dirs()
         return {"accounts": setup_tools.accounts(), "quakelive": ql, "wolfcam": wolf, "ffmpeg": ff,
                 "udt": {"path": s["udt_dll"], "ok": os.path.isfile(s["udt_dll"]), "bundled": os.path.normcase(s["udt_dll"]) == os.path.normcase(BUNDLED_UDT)},
                 "demo_count": setup_tools.count_demos(s["demo_dir"]) if s["demo_dir"] else 0,
-                "indexed": len(self.dindex()["demos"]), "frozen": FROZEN, "data": DATA}
+                "indexed": len(self.dindex()["demos"]), "frozen": PACKAGED, "data": DATA,
+                "platform": plat.NAME, "no_render": self.no_render()}
 
     def install(self, what):
         def progress(text, got, size):
@@ -1247,7 +1271,7 @@ def auto_name(snap):
 
 _BAD_CTRL = re.compile(r"[\x00-\x1f\x7f]")
 _EXE_RE = {"wolfcam_exe": re.compile(r"^wolfcam[\w.-]*\.exe$", re.I),
-           "ffmpeg_exe": re.compile(r"^ffmpeg[\w.-]*\.exe$", re.I)}
+           "ffmpeg_exe": re.compile(r"^ffmpeg[\w.-]*\.exe$" if plat.WIN else r"^ffmpeg[\w.-]*$", re.I)}
 _SETTING_STR = ("demo_dir", "date_from", "date_to", "me", "output_dir", "last_preset")
 _SETTING_BOOL = ("setup_done", "skip_clips", "keep_demo_clips", "watch_ww", "render_front", "fast_render", "fast_declined")
 _SETTING_NUM = {"lead": (0, 120), "tail": (0, 120), "handle": (0, 60), "fps": (24, 240),
@@ -1316,7 +1340,7 @@ def clean_settings(body, current):
                 out[k] = s
     if "udt_dll" in body and not os.path.isfile(BUNDLED_UDT):
         s = _clean_str(body["udt_dll"])
-        if s == "" or (s is not None and os.path.basename(s).lower() == "udt.dll"):
+        if s == "" or (s is not None and os.path.basename(s).lower() == plat.lib("UDT").lower()):
             out["udt_dll"] = s
     for k in _SETTING_BOOL:
         if k in body and isinstance(body[k], bool): out[k] = body[k]
@@ -1432,10 +1456,11 @@ def handler(st, key, port):
                        "base-uri 'none'; form-action 'none'; frame-ancestors 'none'")
                 return self._send(200, page.encode(), "text/html; charset=utf-8", csp=csp)
             if u.path == "/favicon.ico":
-                try:
-                    with open(os.path.join(RES, "icon.ico"), "rb") as fh:
-                        return self._send(200, fh.read(), "image/x-icon")
-                except OSError: return self._send(404, {"error": "not found"})
+                for f, ctype in ((os.path.join(RES, "icon.ico"), "image/x-icon"), (os.path.join(os.path.dirname(RES), "icon.png"), "image/png")):
+                    try:
+                        with open(f, "rb") as fh: return self._send(200, fh.read(), ctype)
+                    except OSError: pass
+                return self._send(404, {"error": "not found"})
             if u.path == "/api/shot":      # images are loaded by <img>, so the key comes in the query
                 q = parse_qs(u.query)
                 if not secrets.compare_digest(q.get("k", [""])[0], key): return self._send(403, {"error": "forbidden"})
@@ -1459,6 +1484,7 @@ def handler(st, key, port):
             if u.path == "/api/state":
                 ww = bool(render.wolf_whisperer(st.settings.get("wolfcam_exe")))     # the Watch-in-Wolf-Whisperer option
                 return self._send(200, {"settings": dict(st.settings, mode_finders={m: st.finders_for(m) for m in MODES if m != "ca"}, has_ww=ww, has_fast=bool(render.fast_wolfcam(dict(st.settings, fast_render=True)))), "job": st.job_snapshot(), "fast": st.fast_status(), "rq": st.rq_snapshot(), "problems": st.check(),
+                                        "platform": plat.NAME, "no_render": st.no_render(),
                                         "counts": {"moments": len(st.moments["list"]), "scanned": st.moments.get("scanned", 0)}})
             if u.path == "/api/moments": return self._send(200, st.with_files())
             if u.path == "/api/scans": return self._send(200, {"list": st.scan_index(), "open": st.moments.get("scan", "")})
@@ -1524,18 +1550,24 @@ def handler(st, key, port):
                 what = body.get("what")
                 if what not in ("wolfcam", "ffmpeg", "paks"): return self._send(400, {"error": "unknown"})
                 return self._send(200, {"ok": st.start("install", st.install, what)})
-            if p == "/api/pick":            # a real Windows folder/file dialog; the page cannot see paths itself
+            if p == "/api/pick":            # a real folder/file dialog; the page cannot see paths itself
                 kind = "folder" if body.get("kind") == "folder" else "file"
-                return self._send(200, {"path": setup_tools.pick(kind, str(body.get("title", ""))[:120], str(body.get("start", ""))[:400],
-                                                                  str(body.get("filter", ""))[:200])})
+                try: return self._send(200, {"path": setup_tools.pick(kind, str(body.get("title", ""))[:120], str(body.get("start", ""))[:400],
+                                                                       str(body.get("filter", ""))[:200])})
+                except (RuntimeError, OSError) as ex: return self._send(200, {"path": "", "error": str(ex)})
+            if p == "/api/setup/install" and not plat.WIN:
+                return self._send(400, {"error": "Setup downloads the Windows tools; on Linux, WolfcamQL-Fast downloads from Settings → Tools."})
+            if p in ("/api/watch", "/api/render", "/api/render/retry", "/api/preview") and st.no_render():
+                return self._send(400, {"error": st.no_render()})
             if p == "/api/demo_count":
                 d = str(body.get("dir", ""))
                 return self._send(200, {"demos": setup_tools.count_demos(d) if os.path.isdir(d) else -1})
             if p == "/api/update/install":
                 return self._send(200, {"ok": st.start("update", st.install_update)})
-            if p == "/api/restart":            # start the exe again (it waits for this one to close), then quit
-                if not FROZEN or st.job["running"]: return self._send(409, {"error": "Not now."})
-                subprocess.Popen([sys.executable, "--after", str(os.getpid())])
+            if p == "/api/restart":            # start the app again (it waits for this one to close), then quit
+                if not PACKAGED or st.job["running"]: return self._send(409, {"error": "Not now."})
+                subprocess.Popen([sys.executable, "--after", str(os.getpid())] if FROZEN else
+                                 [sys.executable, LAUNCHER, "--after", str(os.getpid())], start_new_session=not plat.WIN)
                 threading.Thread(target=lambda: (time.sleep(0.5), quit_app()), daemon=True).start()
                 return self._send(200, {"ok": True})
             if p == "/api/quit":
@@ -1584,7 +1616,7 @@ def handler(st, key, port):
             if p == "/api/gpu":
                 exe = st.settings.get("ffmpeg_exe", "")
                 enc = render.gpu_encoder(exe) if exe and os.path.isfile(exe) else None
-                return self._send(200, {"gpu": render.GPU_ENCODERS.get(enc, "")})
+                return self._send(200, {"gpu": render.gpu_label(exe, enc) if enc else ""})
             if p == "/api/preview":
                 mid_ = body.get("id")
                 if not isinstance(mid_, str): return self._send(400, {"error": "No moment given."})
@@ -1615,43 +1647,27 @@ def handler(st, key, port):
                 target = os.path.realpath(os.path.join(d, f)) if f else d
                 if not (target == d or target.startswith(d + os.sep)) or not os.path.exists(target):
                     return self._send(400, {"error": "Not found."})
-                subprocess.Popen(["explorer", "/select,", target] if f else ["explorer", target])
+                if not plat.reveal(target, select=bool(f)): return self._send(200, {"error": f"No file manager to open it with. It's in {os.path.dirname(target) if f else target}"})
                 return self._send(200, {"ok": True})
             self._send(404, {"error": "not found"})
     return H
 
 
-def recycle(paths):
-    """Moves files to the Recycle Bin (so a mistake can be undone). True if Windows did it."""
-    import ctypes
-    from ctypes import wintypes
-    class OP(ctypes.Structure):
-        _fields_ = [("hwnd", wintypes.HWND), ("wFunc", ctypes.c_uint), ("pFrom", wintypes.LPCWSTR),
-                    ("pTo", wintypes.LPCWSTR), ("fFlags", ctypes.c_ushort), ("aborted", wintypes.BOOL),
-                    ("maps", ctypes.c_void_p), ("title", wintypes.LPCWSTR)]
-    FO_DELETE, FOF_ALLOWUNDO, FOF_NOCONFIRMATION, FOF_SILENT, FOF_NOERRORUI = 3, 0x40, 0x10, 0x4, 0x400
-    op = OP(None, FO_DELETE, "\0".join(paths) + "\0\0", None,
-            FOF_ALLOWUNDO | FOF_NOCONFIRMATION | FOF_SILENT | FOF_NOERRORUI, False, None, None)
-    return ctypes.windll.shell32.SHFileOperationW(ctypes.byref(op)) == 0 and not op.aborted
+MY_PORT = None
 
 
 def quit_app():
     engine.stop_pool()
-    try: os.remove(SESSION)
-    except OSError: pass
+    try:        # only this copy's own session: a newer copy may already have started and written its own
+        if (_read_json(SESSION, None) or {}).get("port") == MY_PORT: os.remove(SESSION)
+    except (OSError, AttributeError): pass
     os._exit(0)
 
 
 def window_box():
     """Size and place for the app window: as much of the screen as the Scan tab needs (so it opens without a
     scrollbar on common screens), centred in the work area (the screen minus the taskbar)."""
-    try:
-        import ctypes
-        r = (ctypes.c_long * 4)()
-        ctypes.windll.user32.SystemParametersInfoW(0x30, 0, r, 0)        # SPI_GETWORKAREA, in this (unscaled) process's units
-        x0, y0, wa, ha = r[0], r[1], r[2] - r[0], r[3] - r[1]
-    except Exception:
-        x0, y0, wa, ha = 0, 0, 1600, 1000
+    x0, y0, wa, ha = plat.work_area() or (0, 0, 1600, 1000)
     w, h = min(1480, wa - 40), min(1180, ha - 30)
     return w, h, x0 + (wa - w) // 2, y0 + max(0, (ha - h) // 2)
 
@@ -1659,15 +1675,11 @@ def window_box():
 def open_window(url):
     """The page in its own app window (Edge, else Chrome: no tabs or address bar) with its own profile, so the
     window is a process we can watch. Falls back to the default browser. Returns the process or None."""
-    roots = [os.environ.get(v) for v in ("ProgramFiles(x86)", "ProgramFiles", "LOCALAPPDATA")]
-    for parts in (("Microsoft", "Edge", "Application", "msedge.exe"), ("Google", "Chrome", "Application", "chrome.exe")):
-        for r in filter(None, roots):
-            exe = os.path.join(r, *parts)
-            if os.path.isfile(exe):
-                w, h, x, y = window_box()
-                return subprocess.Popen([exe, "--app=" + url, "--user-data-dir=" + os.path.join(DATA, "window"), "--no-first-run",
-                                         "--no-default-browser-check", f"--window-size={w},{h}", f"--window-position={x},{y}",
-                                         "--disable-features=Translate"])
+    for exe in plat.app_browsers():
+        w, h, x, y = window_box()
+        return subprocess.Popen([exe, "--app=" + url, "--user-data-dir=" + os.path.join(DATA, "window"), "--no-first-run",
+                                 "--no-default-browser-check", f"--window-size={w},{h}", f"--window-position={x},{y}",
+                                 "--disable-features=Translate"], stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
     webbrowser.open(url)
     return None
 
@@ -1696,13 +1708,18 @@ def main():
             fixed = render.repair_cfg(os.path.join(render.wolfcam_home(exe), "wolfcam-ql"))
             if fixed: st.log("Put back WolfcamQL settings left by an unfinished render: " + ", ".join(fixed))
     except OSError as e: st.log(f"Could not check WolfcamQL's settings: {e}")
-    try: srv = http.server.ThreadingHTTPServer(("127.0.0.1", PORT), None); port = PORT
-    except OSError: srv = http.server.ThreadingHTTPServer(("127.0.0.1", 0), None); port = srv.server_address[1]
+    # no address reuse on Windows: there it would let a second copy bind the port a running copy listens on, and
+    # requests would then reach the wrong copy. A second copy takes a free port instead.
+    Server = type("Server", (http.server.ThreadingHTTPServer,), {"allow_reuse_address": not plat.WIN})
+    try: srv = Server(("127.0.0.1", PORT), None); port = PORT
+    except OSError: srv = Server(("127.0.0.1", 0), None); port = srv.server_address[1]
     srv.RequestHandlerClass = handler(st, key, port)
     url = f"http://127.0.0.1:{port}/?k={key}"
+    global MY_PORT
+    MY_PORT = port
     _write_json(SESSION, {"port": port, "url": url})
     print(f"QL Highlights {VERSION} running on http://127.0.0.1:{port}/\nClose the QL Highlights window (or this one) to quit.", flush=True)
-    if FROZEN:       # no console window to close: quit once the page has been gone a while and nothing is running
+    if PACKAGED:     # maybe no console window to close: quit once the page has been gone a while and nothing is running
         def idle():
             while True:
                 time.sleep(30)
@@ -1717,8 +1734,9 @@ def main():
         threading.Thread(target=watch, daemon=True).start()
     try: srv.serve_forever()
     finally:
-        try: os.remove(SESSION)
-        except OSError: pass
+        try:
+            if (_read_json(SESSION, None) or {}).get("port") == MY_PORT: os.remove(SESSION)
+        except (OSError, AttributeError): pass
 
 
 if __name__ == "__main__":

@@ -2,7 +2,8 @@
 Same pipeline as qlstats/render_kills_vs.py, made reusable."""
 import ctypes as C, os, re, shutil, subprocess, tempfile, threading, time
 
-NO_WINDOW, BELOW_NORMAL = 0x08000000, 0x00004000      # process flags: no console; below-normal priority
+from plat import NO_WINDOW, BELOW_NORMAL, WIN      # process flags: no console; below-normal priority (0 off Windows)
+import plat
 FFMPEG_TIMEOUT = 3600                                 # seconds; a stuck encode can't hold a job forever
 import engine
 from cut_clips import Cut, CutByTimeArg
@@ -36,24 +37,83 @@ def crf(s):
 # GPU video encoders, in the order tried. Each is probed once per FFmpeg with a tiny test encode: FFmpeg lists all three
 # whatever the graphics card, and only the card's own one works. Quality: the GPU's constant quantizer at the x264 CRF + 2
 # matched x264 "slow" (SSIM 0.9875 vs 0.9866 at Editing, 0.9727 vs 0.9713 at Sharing), 5x faster, files ~40% larger.
-GPU_ENCODERS = {"h264_amf": "AMD", "h264_nvenc": "NVIDIA", "h264_qsv": "Intel"}
+# Windows: AMD (AMF), NVIDIA, Intel (Quick Sync). Linux: NVIDIA, then VAAPI (AMD and Intel, through Mesa or Intel's driver)
+GPU_ENCODERS = ({"h264_amf": "AMD", "h264_nvenc": "NVIDIA", "h264_qsv": "Intel"} if WIN else
+                {"h264_nvenc": "NVIDIA", "h264_vaapi": "VAAPI"})
+PIPE_ENCODERS = ("h264_amf", "h264_nvenc", "h264_qsv")      # what WolfcamQL-Fast's pipe knows; VAAPI goes through vaapi_ffmpeg()
 GPU_QP_OFFSET = 2
+# measured against near-lossless renders of the same clip: AMD's AMF at x264's CRF + 2 matched x264 "slow"; Intel VAAPI
+# needed + 4 (QP 22: SSIM 0.977 at 38.5 MB, x264 CRF 18: 0.976 at 33.0 MB)
+QP_OFFSETS = {"h264_vaapi": 4}
+
+
+def gpu_qp_offset(enc):
+    return QP_OFFSETS.get(enc, GPU_QP_OFFSET) if enc else 0
 _gpu_found = {}
 
 
+def vaapi_devices():
+    return sorted(f"/dev/dri/{n}" for n in (os.listdir("/dev/dri") if os.path.isdir("/dev/dri") else ()) if n.startswith("renderD"))
+
+
+def _vaapi_vendor(dev):
+    try:
+        with open(f"/sys/class/drm/{os.path.basename(dev)}/device/vendor") as fh: v = fh.read().strip().lower()
+    except OSError: return "VAAPI"
+    return {"0x1002": "AMD", "0x8086": "Intel", "0x10de": "NVIDIA"}.get(v, "VAAPI")
+
+
 def gpu_encoder(ffmpeg):
-    """The first GPU H.264 encoder that works with this FFmpeg on this PC, or None. Cached."""
+    """The first GPU H.264 encoder that works with this FFmpeg on this PC, or None. Cached. For VAAPI, the render
+    device that worked is remembered too (gpu_label names its maker)."""
     if ffmpeg not in _gpu_found:
         _gpu_found[ffmpeg] = None
-        for enc in GPU_ENCODERS:
+        tries = [(enc, None) for enc in GPU_ENCODERS if enc != "h264_vaapi"]
+        if "h264_vaapi" in GPU_ENCODERS: tries += [("h264_vaapi", d) for d in vaapi_devices()]
+        for enc, dev in tries:
+            pre, vf = (["-vaapi_device", dev], ["-vf", "format=nv12,hwupload"]) if dev else ([], [])
             try:
-                r = subprocess.run([ffmpeg, "-hide_banner", "-loglevel", "error", "-f", "lavfi", "-i", "color=black:s=640x360:r=30",
-                                    "-frames:v", "5", "-c:v", enc, "-f", "null", "-"], capture_output=True, creationflags=NO_WINDOW, timeout=30)
+                r = subprocess.run([ffmpeg, "-hide_banner", "-loglevel", "error", *pre, "-f", "lavfi", "-i", "color=black:s=640x360:r=30",
+                                    "-frames:v", "5", *vf, "-c:v", enc, "-f", "null", "-"], capture_output=True, creationflags=NO_WINDOW, timeout=30)
             except (OSError, subprocess.SubprocessError):
                 continue
             if r.returncode == 0:
-                _gpu_found[ffmpeg] = enc; break
+                _gpu_found[ffmpeg] = enc
+                if dev: _gpu_found[(ffmpeg, "dev")] = dev
+                break
     return _gpu_found[ffmpeg]
+
+
+def gpu_label(ffmpeg, enc):
+    """Who makes the GPU an encoder runs on: AMD, NVIDIA, Intel (or VAAPI when it can't tell)."""
+    if enc == "h264_vaapi": return _vaapi_vendor(_gpu_found.get((ffmpeg, "dev"), ""))
+    return GPU_ENCODERS.get(enc, "GPU")
+
+
+VAAPI_WRAPPER = """#!/usr/bin/env python3
+# Written by QL Highlights. WolfcamQL-Fast's pipe encodes with x264 on Linux: this runs the same FFmpeg command with
+# the GPU's VAAPI encoder instead (device in QLH_VAAPI_DEVICE). Other FFmpeg commands (the audio mux) pass through.
+import os, sys
+ff, dev, a = os.environ.get("QLH_FFMPEG") or "ffmpeg", os.environ.get("QLH_VAAPI_DEVICE", ""), sys.argv[1:]
+if dev and "pipe:0" in a and "-vf" in a and "-c:v" in a and a[-2:-1] == ["-an"]:
+    i, c = a.index("-vf"), a.index("-c:v")
+    enc = a[c:-2]; opt = lambda k: enc[enc.index(k) + 1] if k in enc else None
+    if opt("-b:v"):
+        rc = ["-rc_mode", "VBR", "-b:v", opt("-b:v"), "-maxrate", opt("-maxrate") or opt("-b:v")]
+    else:
+        rc = ["-rc_mode", "CQP", "-qp", opt("-crf") or "20"]
+    a = ["-vaapi_device", dev] + a[:i] + ["-vf", a[i + 1] + ",format=nv12,hwupload", "-c:v", "h264_vaapi"] + rc + a[-2:]
+os.execvp(ff, [ff] + a)
+"""
+
+
+def vaapi_ffmpeg():
+    """The VAAPI wrapper for WolfcamQL-Fast's cl_ffmpegPath (written fresh, so an update's version is the one used)."""
+    p = os.path.join(os.path.dirname(WORK), "tools", "ffmpeg-vaapi")
+    os.makedirs(os.path.dirname(p), exist_ok=True)
+    with open(p, "w", encoding="utf-8", newline="\n") as fh: fh.write(VAAPI_WRAPPER)
+    os.chmod(p, 0o755)
+    return p
 
 
 def gpu_args(enc, qp=None, kbps=None):
@@ -145,6 +205,7 @@ def own_configs(wqd):
     """Command-line config runs: Wolf Whisperer's look if it's there, then the user's autoexec.cfg again so their own
     settings win over it (WolfcamQL already ran autoexec.cfg at startup, before any of these)."""
     out = ()
+    if not wqd: return out
     if os.path.isfile(os.path.join(wqd, "defaultwolfwhisperer.cfg")): out += ("+exec", "defaultwolfwhisperer.cfg")
     if out and os.path.isfile(os.path.join(wqd, "autoexec.cfg")): out += ("+exec", "autoexec.cfg")
     return out
@@ -174,12 +235,46 @@ def fast_home():
     return render_home() + "-fast"
 
 
+FAST_EXE = "wolfcamql.exe" if WIN else "wolfcamql.bin"
+
+
 def fast_wolfcam(s):
-    """WolfcamQL-Fast's exe when renders should use it, else "". It renders without a window and pipes frames straight
-    into FFmpeg: no multi-GB capture file and no separate encode. It lives in the app's tools folder."""
-    if s.get("fast_render") is False: return ""
-    p = s.get("fast_wolfcam_exe") or os.path.join(os.path.dirname(WORK), "tools", "wolfcamql-fast", "wolfcamql.exe")
+    """WolfcamQL-Fast's program when renders should use it, else "". It renders without a window and pipes frames
+    straight into FFmpeg: no multi-GB capture file and no separate encode. It lives in the app's tools folder. On Linux
+    it's the only way to render (there's no stock WolfcamQL to fall back on), so the setting can't turn it off."""
+    if s.get("fast_render") is False and WIN: return ""
+    p = s.get("fast_wolfcam_exe") or os.path.join(os.path.dirname(WORK), "tools", "wolfcamql-fast", FAST_EXE)
     return p if os.path.isfile(p) else ""
+
+
+def ql_install(s):
+    """Quake Live's install folder (holding baseq3/pak00.pk3, the maps and models WolfcamQL plays demos with): found from
+    the demos folder (…/Quake Live/<SteamID>/baseq3/demos), else in the Steam libraries. "" if not found."""
+    d = s.get("demo_dir") or ""
+    for _ in range(4):
+        d = os.path.dirname(d)
+        if d and os.path.isfile(os.path.join(d, "baseq3", "pak00.pk3")): return d
+    try:
+        import setup_tools
+        for d in setup_tools.quakelive_dirs():
+            if os.path.isfile(os.path.join(d, "baseq3", "pak00.pk3")): return d
+    except Exception: pass
+    return ""
+
+
+def linux_args(ql):
+    """Linux: where Quake Live is, so WolfcamQL finds the demo's Steam Workshop items in Steam's own folder (Windows
+    finds it through the registry). Only settable at startup, so on the command line."""
+    return ["+set", "fs_quakelivedir", os.path.join(ql, "baseq3")] if ql and not WIN else []
+
+
+# Linux: never fetch Workshop items (WolfcamQL would run steamcmd, and crashes when that fails); ones Steam has are used
+LINUX_SETS = [] if WIN else [("cl_downloadWorkshops", "0")]
+
+
+def watch_home():
+    """WolfcamQL-Fast's home for watching and previews on Linux, apart from renders' (a render may be running)."""
+    return render_home() + "-watch"
 
 
 FAST_AUDIO_KBPS = 256       # WolfcamQL-Fast's AAC audio rate (it muxes the audio itself)
@@ -188,11 +283,11 @@ _NO_LINK = (".log", ".pid", ".tmp")
 
 def _fresh_configs(user_home, home):
     """Fresh copies of the user's configs (top of wolfcam-ql) in a render home; returns its wolfcam-ql folder."""
-    wqd = os.path.join(home, "wolfcam-ql"); user_wqd = os.path.join(user_home, "wolfcam-ql")
+    wqd = os.path.join(home, "wolfcam-ql"); user_wqd = os.path.join(user_home, "wolfcam-ql") if user_home else ""
     for d in ("demos", "videos"): os.makedirs(os.path.join(wqd, d), exist_ok=True)
     for f in os.listdir(wqd):
         if f.lower().endswith(".cfg"): os.remove(os.path.join(wqd, f))
-    if os.path.isdir(user_wqd):
+    if user_wqd and os.path.isdir(user_wqd):
         for f in os.listdir(user_wqd):
             p = os.path.join(user_wqd, f)
             if f.lower().endswith(".cfg") and os.path.isfile(p) and ".before-highlights" not in f: shutil.copy2(p, os.path.join(wqd, f))
@@ -209,17 +304,22 @@ def sync_home(user_home, install):
     return home, wqd
 
 
-def sync_fast_home(user_home, install, fast_dir):
+def sync_fast_home(user_home, install, fast_dir, ql_dir="", home=None):
     """The WolfcamQL-Fast render home: the user's configs, then their WolfcamQL files (Quake Live's paks in baseq3,
     custom paks, HUDs, sounds) hard-linked in from their home and install folder. Files WolfcamQL-Fast ships itself
-    and the old version's game DLLs are left out: mixed with its own they'd break it. The user's files are only read."""
-    home = fast_home(); wqd = _fresh_configs(user_home, home)
+    and the old version's game DLLs are left out: mixed with its own they'd break it. The user's files are only read.
+    Without Quake Live's paks among them (always on Linux, which has no stock WolfcamQL), Quake Live's own paks are
+    linked in from its install folder (ql_dir)."""
+    home = home or fast_home(); wqd = _fresh_configs(user_home, home)
     def skip(sub, rel):
         return rel.lower().endswith((".dll", ".so", ".dylib")) or os.path.exists(os.path.join(fast_dir, sub, rel))
     seen = set()
     for src in (user_home, install):
+        if not src: continue
         key = os.path.normcase(os.path.abspath(src))
         if key not in seen: seen.add(key); _link_files(src, home, skip)
+    if ql_dir and not any(src and os.path.isfile(os.path.join(src, "baseq3", "pak00.pk3")) for src in (user_home, install)):
+        _link_files(ql_dir, home, lambda sub, rel: sub != "baseq3" or not rel.lower().endswith(".pk3") or os.sep in rel)
     return home, wqd
 
 
@@ -237,21 +337,23 @@ def _link_files(src_home, home, skip=None):
                 if skip and skip(sub, os.path.normpath(os.path.join(rel, f))): continue
                 s, d = os.path.join(root, f), os.path.join(home, sub, rel, f)
                 try:
-                    if os.path.exists(d):
-                        if os.path.getsize(d) == os.path.getsize(s) and int(os.path.getmtime(d)) == int(os.path.getmtime(s)): continue
+                    if os.path.lexists(d):            # (also a link whose file is gone: replaced)
+                        if os.path.exists(d) and os.path.getsize(d) == os.path.getsize(s) and int(os.path.getmtime(d)) == int(os.path.getmtime(s)): continue
                         os.remove(d)
                     os.makedirs(os.path.dirname(d), exist_ok=True)
                     if low.endswith(".cfg"): shutil.copy2(s, d)            # text WolfcamQL could write: a copy, never a link
                     else:
                         try: os.link(s, d)
-                        except OSError:
-                            if os.path.getsize(s) < 64_000_000: shutil.copy2(s, d)
+                        except OSError:            # another drive: Linux links to it; Windows copies what's small
+                            if not WIN: os.symlink(s, d)
+                            elif os.path.getsize(s) < 64_000_000: shutil.copy2(s, d)
                 except OSError: pass
 
 
 def user_hook(wqd):
     """The user's own cgamepostinit.cfg, which a render runs before its own commands (not a hook an older version
     left behind)."""
+    if not wqd: return ""
     for p in (os.path.join(wqd, "cgamepostinit.cfg.before-highlights"), os.path.join(wqd, "cgamepostinit.cfg")):
         if os.path.exists(p) and not os.path.exists(os.path.join(wqd, "cgamepostinit.cfg.before-highlights.none")):
             try: text = open(p, encoding="utf-8", errors="replace").read().rstrip("\n")
@@ -333,8 +435,36 @@ def cut_demo(dll, src, gs, start, end, out_path):
     return rc == 0 and os.path.isfile(out_path)
 
 
+def watch_fast(settings, src, hook=(), sets=()):
+    """Linux: plays a demo in a 1280x720 WolfcamQL-Fast window, in its own watch home (a render may be running in
+    its). hook: commands once the demo loads; sets: [(cvar, value)] for its autoexec.cfg. It quits when the demo ends.
+    Returns the process."""
+    exe = fast_wolfcam(settings)
+    if not exe: raise RuntimeError("WolfcamQL-Fast isn't installed: download it in Settings → Tools.")
+    ql = ql_install(settings)
+    if not ql: raise RuntimeError("Quake Live's game files weren't found (baseq3/pak00.pk3 in its Steam folder). Is Quake Live installed?")
+    fdir = os.path.dirname(exe)
+    home, wqd = sync_fast_home("", "", fdir, ql, home=watch_home())
+    demos = os.path.join(wqd, "demos")
+    for f in os.listdir(demos):                          # earlier copies, unless one is still open
+        if f.startswith("qlh_watch"):
+            try: os.remove(os.path.join(demos, f))
+            except OSError: pass
+    name = f"qlh_watch_{int(time.time())}"
+    shutil.copy2(src, os.path.join(demos, name + os.path.splitext(src)[1]))
+    if hook:
+        with open(os.path.join(wqd, "cgamepostinit.cfg"), "w") as fh: fh.write("\n".join(hook) + "\n")
+    pid = os.path.join(wqd, "wolfcamql.pid")
+    if os.path.exists(pid): os.remove(pid)
+    render_cfg(wqd, [("r_mode", "-1"), ("r_customwidth", "1280"), ("r_customheight", "720"), ("r_fullscreen", "0"),
+                     ("cg_drawFPS", "0"), ("cg_drawSpeed", "0"), *LINUX_SETS, *sets])
+    return subprocess.Popen([exe, "+set", "fs_basepath", fdir, "+set", "fs_homepath", home, *linux_args(ql),
+                             "+set", "nextdemo", "quit", "+demo", name], cwd=fdir)
+
+
 def watch(settings, src):
     """Opens a demo in WolfcamQL to watch, with the user's own settings and look (nothing is overridden or recorded)."""
+    if not WIN: watch_fast(settings, src); return
     exe = settings.get("wolfcam_exe") or ""
     if not os.path.isfile(exe): raise RuntimeError("WolfcamQL isn't set up. Add it in Settings → Tools, or run setup again.")
     wq = os.path.dirname(exe); home = wolfcam_home(exe); wqd = os.path.join(home, "wolfcam-ql"); demos = os.path.join(wqd, "demos")
@@ -421,9 +551,12 @@ def bring_to_front(proc, seconds=40):
 class Renderer:
     def __init__(self, settings, log):
         self.s, self.log = settings, log
-        self.wq = os.path.dirname(settings["wolfcam_exe"])                  # install folder (the program, game data)
-        self.user_home = wolfcam_home(settings["wolfcam_exe"])              # the user's configs: only read
-        self.user_wqd = os.path.join(self.user_home, "wolfcam-ql")
+        exe = settings.get("wolfcam_exe") or ""
+        have = bool(exe) and os.path.isfile(exe)           # Linux has none: WolfcamQL-Fast and Quake Live's own paks
+        self.wq = os.path.dirname(exe) if have else ""                      # install folder (the program, game data)
+        self.user_home = wolfcam_home(exe) if have else ""                  # the user's configs: only read
+        self.user_wqd = os.path.join(self.user_home, "wolfcam-ql") if have else ""
+        self.ql = ql_install(settings)                                      # Quake Live's paks, when WolfcamQL lacks them
         self.home = render_home()                                           # renders' own: configs, demos, videos
         self.wqd = os.path.join(self.home, "wolfcam-ql")
         self.on_pct = None                  # called with 0..1 as WolfcamQL-Fast gets through a clip
@@ -519,7 +652,7 @@ class Renderer:
         """Renders the clip with WolfcamQL-Fast: no window (unless "Show WolfcamQL while it records"), frames piped into
         FFmpeg as they're drawn, 48 kHz audio muxed in at the end. Returns (finished mp4 or None, why it failed)."""
         fdir = os.path.dirname(exe)
-        home, wqd = sync_fast_home(self.user_home, self.wq, fdir)
+        home, wqd = sync_fast_home(self.user_home, self.wq, fdir, self.ql)
         shutil.copy2(os.path.join(self.wqd, "demos", demo_name + ".dm_91"), os.path.join(wqd, "demos", demo_name + ".dm_91"))
         vdir = os.path.join(wqd, "videos")
         for f in os.listdir(vdir):
@@ -544,6 +677,10 @@ class Renderer:
             if self.s.get("quality") == "discord":      # GPU chosen for Discord: a bitrate under the cap (95% of it)
                 cap_bits = float(self.s.get("discord_mb", 20)) * 1e6 * 8 * 0.95
                 kbps = max(500, min(40000, int(cap_bits / clip_s / 1000 - FAST_AUDIO_KBPS)))
+        ff = self.s["ffmpeg_exe"]; pipe_enc, ffpath, env = enc or "libx264", ff, None
+        if enc and enc not in PIPE_ENCODERS:     # VAAPI: the pipe's x264 command, rewritten for the GPU by the wrapper
+            pipe_enc, ffpath = "libx264", vaapi_ffmpeg()
+            env = dict(os.environ, QLH_FFMPEG=ff, QLH_VAAPI_DEVICE=_gpu_found.get((ff, "dev"), ""))
         front = bool(self.s.get("render_front"))
         # nextdemo quit: finishing the video takes a moment, long enough for the demo's last frames to run out, so
         # "at ... quit" can be skipped; the demo ending quits instead of leaving WolfcamQL in its (hidden) menu.
@@ -553,20 +690,21 @@ class Renderer:
                 *LOOKS.get(self.s.get("look", "mine"), ()),
                 "+set", "r_headless", "0" if front else "1", "+set", "cl_demoFastLoad", "1",
                 "+set", "r_visibleWindowWidth", "1280", "+set", "r_visibleWindowHeight", "720",
-                "+set", "s_useOpenAL", "1", "+set", "s_alDriver", "OpenAL64.dll",
+                "+set", "s_useOpenAL", "1", "+set", "s_alDriver", "OpenAL64.dll" if WIN else "libopenal.so.1",
                 "+set", "s_alLoopback", "1", "+set", "s_alLoopbackRate", "48000",
                 "+set", "cl_aviFrameRate", str(self.s["fps"]), "+set", "r_useFbo", "1",
                 "+set", "r_fboAntiAlias", str(self.s.get("aa", 4)),
-                "+set", "cl_ffmpegPath", self.s["ffmpeg_exe"], "+set", "cl_pipeEncoder", enc or "libx264",
-                "+set", "cl_pipeQp", str(qp + (GPU_QP_OFFSET if enc else 0)), "+set", "cl_pipeBitrateKbps", str(kbps),
+                "+set", "cl_ffmpegPath", ffpath, "+set", "cl_pipeEncoder", pipe_enc,
+                "+set", "cl_pipeQp", str(qp + gpu_qp_offset(enc)), "+set", "cl_pipeBitrateKbps", str(kbps),
                 "+set", "cl_pipeScale", f"{out[0]}x{out[1]}" if out != (w, h) else "",
-                "+set", "mme_blurFrames", str(blur), "+set", "mme_blurOverlap", "0"])
+                "+set", "mme_blurFrames", str(blur), "+set", "mme_blurOverlap", "0"]) + LINUX_SETS
         render_cfg(wqd, sets)
         ww = own_configs(self.user_wqd)
         ww = ww if "autoexec.cfg" in ww else ww + ("+exec", "autoexec.cfg")
         # only what has to be on the command line (where to find files) plus the configs and the demo: 5-7 "+" commands
-        args = [exe, "+set", "fs_basepath", fdir, "+set", "fs_homepath", home, *ww, "+demo", demo_name]
-        p = subprocess.Popen(args, cwd=fdir, creationflags=BELOW_NORMAL)
+        args = [exe, "+set", "fs_basepath", fdir, "+set", "fs_homepath", home, *linux_args(self.ql), *ww, "+demo", demo_name]
+        p = subprocess.Popen(args, cwd=fdir, creationflags=BELOW_NORMAL, env=env)
+        plat.lower_child_priority(p.pid)
         if front: threading.Thread(target=bring_to_front, args=(p,), daemon=True).start()
         # Only a hang is caught here: the files it writes (video so far, audio so far) stop growing, the audio runs
         # past the clip, or it runs far longer than it should.
@@ -625,7 +763,7 @@ class Renderer:
             self.encoder_used = "x264, WolfcamQL-Fast"
             return ok
         e = gpu_encoder(self.s["ffmpeg_exe"]) if use_gpu(self.s) else None
-        self.encoder_used = (f"{GPU_ENCODERS[e]} GPU" if e else "x264") + ", WolfcamQL-Fast"
+        self.encoder_used = (f"{gpu_label(self.s['ffmpeg_exe'], e)} GPU" if e else "x264") + ", WolfcamQL-Fast"
         shutil.move(mp4, out_path)
         return True
 
@@ -636,6 +774,9 @@ class Renderer:
         clip = os.path.join(work, f"pv_{m['id']}.dm_91")
         ok, clip_s, end = self.cut(m, folder, clip)
         if not ok: return None, "Could not cut the demo."
+        if not WIN:
+            try: return watch_fast(self.s, clip, [f"at {end - 60} quit"], plus_sets(list(LOOKS.get(self.s.get("look", "mine"), ())))), clip
+            except RuntimeError as e: return None, str(e)
         os.makedirs(os.path.join(self.wqd, "demos"), exist_ok=True)
         shutil.copy2(clip, os.path.join(self.wqd, "demos", os.path.basename(clip)))
         p = self.launch(os.path.basename(clip)[:-6], [f"at {end - 60} quit"], 1280, 720)
@@ -647,6 +788,7 @@ class Renderer:
         t0 = time.time()
         with tempfile.TemporaryFile(mode="w+", encoding="utf-8", errors="replace") as errf:
             p = subprocess.Popen(cmd, stdout=subprocess.DEVNULL, stderr=errf, creationflags=NO_WINDOW | BELOW_NORMAL)
+            plat.lower_child_priority(p.pid)
             while p.poll() is None:
                 if (cancel and cancel()) or time.time() - t0 > FFMPEG_TIMEOUT:
                     p.kill(); p.wait()
@@ -681,6 +823,7 @@ class Renderer:
         v_kbps = max(500, min(40000, int(cap_bits / clip_s / 1000 - AUDIO_KBPS)))
         try:
             enc = gpu_encoder(self.s["ffmpeg_exe"]) if use_gpu(self.s) else None
+            if enc not in PIPE_ENCODERS: enc = None          # (VAAPI is only wired into WolfcamQL-Fast's pipe)
             if use_gpu(self.s) and not enc and self.s.get("encoder") == "gpu":
                 self.log("No GPU encoder works on this PC; encoding with x264 instead.")
             if enc:
@@ -703,7 +846,7 @@ class Renderer:
                 log = os.path.join(work, pass_base)
                 rate = ["-b:v", f"{v_kbps}k", "-maxrate", f"{int(v_kbps * 1.5)}k", "-bufsize", f"{v_kbps * 2}k", "-passlogfile", log]
                 try:
-                    rc, err = self._run_ffmpeg(head + rate + ["-pass", "1", "-an", "-f", "null", "NUL"], cancel)
+                    rc, err = self._run_ffmpeg(head + rate + ["-pass", "1", "-an", "-f", "null", os.devnull], cancel)
                     if rc == 0:
                         rc, err = self._run_ffmpeg(head + rate + ["-pass", "2"] + tail, cancel)
                 finally:
@@ -752,9 +895,16 @@ class Renderer:
                         ok = self.finish_fast(mp4, clip_s, os.path.join(out_dir, name), m["id"], cancel)
                     elif why == "cancelled":
                         self.cleanup_wolfcam(clip); break
+                    elif not self.wq:                            # Linux: no stock WolfcamQL to fall back on
+                        self.log(f"WolfcamQL-Fast couldn't render {name} ({why}).")
+                        self.cleanup_wolfcam(clip)
+                        progress(i, m["id"], f"failed: WolfcamQL-Fast couldn't render it ({why})", ""); continue
                     else:
                         self.log(f"WolfcamQL-Fast couldn't render {name} ({why}); rendering it with WolfcamQL instead.")
                         if self.on_pct: self.on_pct(None)        # the fallback has no progress to show
+                elif not self.wq:
+                    self.cleanup_wolfcam(clip)
+                    progress(i, m["id"], "failed: WolfcamQL-Fast isn't installed (Settings → Tools)", ""); continue
                 if ok is None:
                     avis = self.record(os.path.basename(clip)[:-6], end, clip_s, cancel)
                     if not avis:

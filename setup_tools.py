@@ -17,10 +17,14 @@ SID = re.compile(r"^7656119\d{10}$")
 # WolfcamQL-Fast (github.com/TenckHitomi/wolfcamql-fast, GPL-2.0), built by this project's GitHub Actions workflow from a
 # reviewed commit and published on this project's releases with its source. Pinned: a new build means a new tag and checksum.
 WCQF_TAG = "wolfcamql-fast-8d4e71a"
-WCQF_URL = f"https://github.com/divito7/QL-Highlights/releases/download/{WCQF_TAG}/wolfcamql-fast-win64.zip"
-WCQF_SIZE = 26890518
-WCQF_SHA256 = "54dd6c973f581d7d2754d0e64c84b639a18f391b2de3f74cdab7e23a073246c6"
-NO_WINDOW = 0x08000000
+# one pre-release, a build per platform (Linux: built on Ubuntu 22.04, needs the system's SDL2, FreeType and OpenAL)
+WCQF_ASSET = "wolfcamql-fast-win64.zip" if os.name == "nt" else "wolfcamql-fast-linux-x86_64.zip"
+WCQF_URL = f"https://github.com/divito7/QL-Highlights/releases/download/{WCQF_TAG}/{WCQF_ASSET}"
+WCQF_SIZE = 26890518 if os.name == "nt" else 8289479
+WCQF_SHA256 = ("54dd6c973f581d7d2754d0e64c84b639a18f391b2de3f74cdab7e23a073246c6" if os.name == "nt" else
+               "0346313facd735184451c901ee4a1c8e169924ef94816e99ebafd2256ca11998")
+WCQF_EXE = "wolfcamql.exe" if os.name == "nt" else "wolfcamql.bin"
+from plat import NO_WINDOW, WIN, steam_roots   # noqa: E402  (0 off Windows)
 MAX_EXTRACT_BYTES = 1_000_000_000     # 1 GB uncompressed cap per downloaded archive
 _ALLOWED_HOSTS = ("github.com", "api.github.com", "objects.githubusercontent.com", "release-assets.githubusercontent.com")
 
@@ -54,11 +58,11 @@ def _reg(root, path, name):
 def steam_root():
     p = _reg(winreg.HKEY_CURRENT_USER, r"Software\Valve\Steam", "SteamPath") if winreg else None
     p = p or (_reg(winreg.HKEY_LOCAL_MACHINE, r"SOFTWARE\Valve\Steam", "InstallPath") if winreg else None)
-    known = [r"C:\Program Files (x86)\Steam", r"C:\Program Files\Steam"]
+    known = [r"C:\Program Files (x86)\Steam", r"C:\Program Files\Steam"] if WIN else steam_roots()
     for c in filter(None, [p, *known]):
         c = os.path.normpath(c)
         c = next((k for k in known if os.path.normcase(k) == os.path.normcase(c)), c)     # nicer casing for display
-        if os.path.isdir(c): return c
+        if os.path.isdir(c): return c if WIN else os.path.realpath(c)       # ~/.steam/steam is a link to the real one
     return ""
 
 
@@ -73,7 +77,8 @@ def steam_libraries():
     libs = [root] if root else []
     for p in _vdf_values(os.path.join(root, "steamapps", "libraryfolders.vdf"), "path") if root else []:
         p = os.path.normpath(p)
-        if p.lower() not in (l.lower() for l in libs) and os.path.isdir(p): libs.append(p)
+        if not WIN: p = os.path.realpath(p)
+        if os.path.normcase(p) not in (os.path.normcase(l) for l in libs) and os.path.isdir(p): libs.append(p)
     return libs
 
 
@@ -293,7 +298,7 @@ def wolfcam_fast_build(tools_dir):
     try:
         with open(os.path.join(d, ".qlh-build"), encoding="utf-8") as fh: tag = fh.read().strip()
     except OSError: return ""
-    return tag if os.path.isfile(os.path.join(d, "wolfcamql.exe")) else ""
+    return tag if os.path.isfile(os.path.join(d, WCQF_EXE)) else ""
 
 
 def install_wolfcam_fast(tools_dir, progress, guard=None):
@@ -310,12 +315,32 @@ def install_wolfcam_fast(tools_dir, progress, guard=None):
     progress("Unpacking WolfcamQL-Fast", 0, 0)
     try: _extract(zpath, new)
     finally: os.remove(zpath)
-    if not os.path.isfile(os.path.join(new, "wolfcamql.exe")): raise RuntimeError("The WolfcamQL-Fast download has no wolfcamql.exe.")
+    if not os.path.isfile(os.path.join(new, WCQF_EXE)): raise RuntimeError(f"The WolfcamQL-Fast download has no {WCQF_EXE}.")
+    if not WIN: os.chmod(os.path.join(new, WCQF_EXE), 0o755)      # (zips don't keep it)
     with open(os.path.join(new, ".qlh-build"), "w", encoding="utf-8") as fh: fh.write(WCQF_TAG)
     with guard or contextlib.nullcontext():
         if os.path.isdir(dest): shutil.rmtree(dest)
         os.replace(new, dest)
-    return os.path.join(dest, "wolfcamql.exe")
+    return os.path.join(dest, WCQF_EXE)
+
+
+LINUX_LIBS = (("libSDL2-2.0.so.0", "SDL2"), ("libfreetype.so.6", "FreeType"), ("libopenal.so.1", "OpenAL"))
+LINUX_PACKAGES = ("Debian/Ubuntu: sudo apt install libsdl2-2.0-0 libfreetype6 libopenal1 ffmpeg · "
+                  "Fedora: sudo dnf install SDL2 freetype openal-soft ffmpeg · Arch: sudo pacman -S sdl2 freetype2 openal ffmpeg")
+_libs_ok = set()
+
+
+def linux_libs_missing():
+    """Linux: the system libraries WolfcamQL-Fast needs that can't be loaded (SDL2, FreeType, OpenAL). Found ones
+    are remembered."""
+    if WIN: return []
+    import ctypes
+    out = []
+    for so, what in LINUX_LIBS:
+        if so in _libs_ok: continue
+        try: ctypes.CDLL(so); _libs_ok.add(so)
+        except OSError: out.append(what)
+    return out
 
 
 def install_ffmpeg(tools_dir, progress):
@@ -360,8 +385,27 @@ def install_ffmpeg(tools_dir, progress):
 
 # ---------- native file/folder pickers (the page cannot see real paths) ----------
 
+def _pick_linux(kind, title, start, filt):
+    """zenity (GNOME and most desktops) or kdialog (KDE). "" when neither is installed or nothing was picked."""
+    start = start if start and os.path.exists(start) else os.path.expanduser("~")
+    if kind == "folder" and os.path.isfile(start): start = os.path.dirname(start)
+    if shutil.which("zenity"):
+        cmd = ["zenity", "--file-selection", "--title", str(title or "")]
+        if kind == "folder": cmd += ["--directory", "--filename", start.rstrip("/") + "/"]
+        else:
+            cmd += ["--filename", start]
+            pats = " ".join(p for p in str(filt or "").split("|")[1::2] if p and p != "*.*")
+            if pats: cmd += ["--file-filter", f"{str(filt).split('|')[0]} | {pats.replace(';', ' ')}", "--file-filter", "All files | *"]
+    elif shutil.which("kdialog"):
+        cmd = ["kdialog", "--title", str(title or ""), "--getexistingdirectory" if kind == "folder" else "--getopenfilename", start]
+    else:
+        raise RuntimeError("No file dialog found: install zenity (or kdialog), or type the path.")
+    r = subprocess.run(cmd, capture_output=True, timeout=3600)
+    return r.stdout.decode("utf-8", "replace").strip() if r.returncode == 0 else ""
+
 def pick(kind, title="", start="", filt=""):
-    """Opens a Windows folder or file dialog on top of everything; returns the chosen path or ""."""
+    """Opens a folder or file dialog on top of everything; returns the chosen path or ""."""
+    if not WIN: return _pick_linux(kind, title, start, filt)
     env = dict(os.environ, QLH_TITLE=str(title or ""), QLH_START=str(start or ""), QLH_FILTER=str(filt or "All files|*.*"))
     if kind == "folder":
         body = ("$d = New-Object System.Windows.Forms.FolderBrowserDialog; $d.Description = $env:QLH_TITLE; "

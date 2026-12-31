@@ -1,0 +1,3 @@
+# Linux scripts keep Unix line endings in every checkout
+*.sh text eol=lf
+packaging/linux/ql-highlights.py text eol=lf

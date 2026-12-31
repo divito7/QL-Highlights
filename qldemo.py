@@ -126,8 +126,8 @@ def _rust():
             import ctypes, sys
             here = os.path.dirname(os.path.abspath(__file__))
             # next to this file first: a code update brings its own, newer reader
-            for d in (here, getattr(sys, "_MEIPASS", ""), os.path.join(here, "qlhdemo", "target", "release")):
-                p = os.path.join(d, "qlhdemo.dll") if d else ""
+            for d in (here, getattr(sys, "_MEIPASS", ""), os.environ.get("QLH_RES", ""), os.path.join(here, "qlhdemo", "target", "release")):
+                p = os.path.join(d, "qlhdemo.dll" if os.name == "nt" else "libqlhdemo.so") if d else ""
                 if p and os.path.isfile(p):
                     try:
                         lib = ctypes.CDLL(p)

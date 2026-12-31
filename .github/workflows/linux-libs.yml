@@ -1,0 +1,30 @@
+# Builds the two native libraries QL Highlights needs on Linux:
+#   libUDT.so      UberDemoTools (GPL-2.0), from its source at a pinned, reviewed commit
+#   libqlhdemo.so  our Rust demo reader (qlhdemo/)
+# The pinned UDT commit is in packaging/linux/build_libs.sh. Put the artifact's files in packaging/linux/libs/.
+# Started by hand from the Actions tab. Ubuntu 22.04 keeps the libraries usable on older Linux versions (older glibc).
+name: Linux libraries
+
+on:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  build:
+    runs-on: ubuntu-22.04
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Generate UDT's makefiles (its premake5 needs a newer Linux)
+        run: docker run --rm -v "$PWD:/w" -w /w ubuntu:24.04 bash -c "apt-get update -qq && apt-get install -y -qq git ca-certificates > /dev/null && git config --global --add safe.directory '*' && UDT_SRC=/w/udtsrc UDT_GENERATE_ONLY=1 bash packaging/linux/build_libs.sh"
+
+      - name: Build the libraries
+        run: sudo chown -R "$(id -u)" udtsrc packaging && UDT_SRC="$PWD/udtsrc" bash packaging/linux/build_libs.sh
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: ql-highlights-linux-libs
+          path: packaging/linux/libs/
+          retention-days: 30

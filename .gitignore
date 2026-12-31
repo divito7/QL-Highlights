@@ -20,3 +20,6 @@ packaging/build/
 packaging/dist/
 qlhdemo/target/
 /qlhdemo.dll
+
+# Linux libraries (built on Linux, see packaging/linux/build_libs.sh)
+packaging/linux/libs/
