@@ -84,6 +84,18 @@ def gpu_encoder(ffmpeg):
     return _gpu_found[ffmpeg]
 
 
+def gpu_note(ffmpeg):
+    """Linux: why an AMD or Intel GPU isn't encoding, when the FFmpeg is the app's own download: BtbN's build needs a
+    newer libva than many distributions have. "" when that isn't the case."""
+    if WIN or gpu_encoder(ffmpeg) or not vaapi_devices(): return ""
+    if not os.path.realpath(ffmpeg).startswith(os.path.realpath(plat.data_dir())): return ""
+    import setup_tools
+    return ("Your GPU isn't encoding these videos (x264 instead, slower): the FFmpeg the app downloaded couldn't use "
+            "VAAPI here. For GPU encoding on AMD and Intel, install your distribution's FFmpeg ("
+            + setup_tools.linux_install_hint(["ffmpeg"]) + "); the app uses it once it's there. If the GPU still isn't "
+            "used, its VAAPI driver is missing (Mesa's VA drivers for AMD, intel-media-driver for Intel).")
+
+
 def gpu_label(ffmpeg, enc):
     """Who makes the GPU an encoder runs on: AMD, NVIDIA, Intel (or VAAPI when it can't tell)."""
     if enc == "h264_vaapi": return _vaapi_vendor(_gpu_found.get((ffmpeg, "dev"), ""))
@@ -435,6 +447,13 @@ def cut_demo(dll, src, gs, start, end, out_path):
     return rc == 0 and os.path.isfile(out_path)
 
 
+def openal_driver(fdir):
+    """OpenAL for WolfcamQL-Fast: its own copy (Windows: OpenAL64.dll; Linux: the bundled libopenal.so.1, by full path
+    so the system's, if any, isn't picked instead), else the system's by name."""
+    name = "OpenAL64.dll" if WIN else "libopenal.so.1"
+    return name if WIN or not os.path.isfile(os.path.join(fdir, name)) else os.path.join(fdir, name)
+
+
 def watch_fast(settings, src, hook=(), sets=()):
     """Linux: plays a demo in a 1280x720 WolfcamQL-Fast window, in its own watch home (a render may be running in
     its). hook: commands once the demo loads; sets: [(cvar, value)] for its autoexec.cfg. It quits when the demo ends.
@@ -457,7 +476,7 @@ def watch_fast(settings, src, hook=(), sets=()):
     pid = os.path.join(wqd, "wolfcamql.pid")
     if os.path.exists(pid): os.remove(pid)
     render_cfg(wqd, [("r_mode", "-1"), ("r_customwidth", "1280"), ("r_customheight", "720"), ("r_fullscreen", "0"),
-                     ("cg_drawFPS", "0"), ("cg_drawSpeed", "0"), *LINUX_SETS, *sets])
+                     ("cg_drawFPS", "0"), ("cg_drawSpeed", "0"), ("s_alDriver", openal_driver(fdir)), *LINUX_SETS, *sets])
     return subprocess.Popen([exe, "+set", "fs_basepath", fdir, "+set", "fs_homepath", home, *linux_args(ql),
                              "+set", "nextdemo", "quit", "+demo", name], cwd=fdir)
 
@@ -488,7 +507,7 @@ def watch(settings, src):
         return
     ww = own_configs(wqd)
     # nextdemo runs when the demo ends: quit, so the window closes by itself (a temporary setting, never saved)
-    p = subprocess.Popen([exe, "+set", "fs_homepath", home, *ww, "+set", "nextdemo", "quit", "+demo", name], cwd=wq)
+    p = subprocess.Popen([exe, "+set", "fs_homepath", home, *ww, "+set", "nextdemo", "quit", "+demo", name], cwd=wq, **show_normal())
     threading.Thread(target=bring_to_front, args=(p,), daemon=True).start()
 
 
@@ -506,9 +525,19 @@ def wolf_whisperer_running():
     except (OSError, subprocess.SubprocessError): return False
 
 
-def bring_to_front(proc, seconds=40):
+def show_normal():
+    """Popen keyword arguments that make a program's first window open normally (not minimized or hidden), whatever
+    state this app itself was started in. Windows only; {} elsewhere."""
+    if not WIN: return {}
+    si = subprocess.STARTUPINFO(); si.dwFlags |= subprocess.STARTF_USESHOWWINDOW; si.wShowWindow = 1   # SW_SHOWNORMAL
+    return {"startupinfo": si}
+
+
+def bring_to_front(proc, seconds=60):
     """Windows won't let a background program put a new window in front, so WolfcamQL can open behind the app or
-    minimized. Watch for its window and restore it to the front, until it has stayed in front for a few seconds."""
+    minimized, and it may make its window again while the demo loads. For as long as WolfcamQL runs (up to seconds),
+    bring each new window of it to the front and restore it whenever it's minimized. Once it has been in front, a
+    window you switch away from yourself is left where it is."""
     try:
         import ctypes, ctypes.wintypes as W
         u, k = ctypes.windll.user32, ctypes.windll.kernel32
@@ -517,6 +546,9 @@ def bring_to_front(proc, seconds=40):
         for fn in (u.IsWindowVisible, u.IsIconic, u.SetForegroundWindow, u.BringWindowToTop): fn.argtypes = [W.HWND]
         u.ShowWindow.argtypes = [W.HWND, ctypes.c_int]
         u.AttachThreadInput.argtypes = [W.DWORD, W.DWORD, W.BOOL]
+        u.SwitchToThisWindow.argtypes = [W.HWND, W.BOOL]
+        u.SetWindowPos.argtypes = [W.HWND, W.HWND, ctypes.c_int, ctypes.c_int, ctypes.c_int, ctypes.c_int, ctypes.c_uint]
+        TOP, NOTOP, FLAGS = W.HWND(-1), W.HWND(-2), 0x0001 | 0x0002 | 0x0040   # SWP_NOSIZE | SWP_NOMOVE | SWP_SHOWWINDOW
         def window():
             found = []
             @ctypes.WINFUNCTYPE(W.BOOL, W.HWND, W.LPARAM)
@@ -526,24 +558,25 @@ def bring_to_front(proc, seconds=40):
                 return True
             u.EnumWindows(each, 0)
             return found[0] if found else None
-        settled, t0 = 0, time.time()
+        def front(h):
+            if u.IsIconic(h): u.ShowWindow(h, 9)                       # SW_RESTORE
+            fg = u.GetForegroundWindow()
+            mine = k.GetCurrentThreadId(); theirs = u.GetWindowThreadProcessId(fg, None) if fg else 0
+            attached = bool(theirs and theirs != mine and u.AttachThreadInput(mine, theirs, True))
+            try: u.BringWindowToTop(h); u.SetForegroundWindow(h)
+            finally:
+                if attached: u.AttachThreadInput(mine, theirs, False)
+            if u.GetForegroundWindow() != h:                           # refused: the other way, and at least on top
+                u.SwitchToThisWindow(h, True)
+                u.SetWindowPos(h, TOP, 0, 0, 0, 0, FLAGS); u.SetWindowPos(h, NOTOP, 0, 0, 0, 0, FLAGS)
+        last, settled, t0 = None, 0, time.time()       # settled: polls in a row this window has been in front
         while proc.poll() is None and time.time() - t0 < seconds:
             time.sleep(0.5)
             h = window()
             if not h: continue
-            if u.GetForegroundWindow() == h and not u.IsIconic(h):
-                settled += 1
-                if settled >= 6: return            # in front for 3 s: loaded and staying there
-                continue
-            settled = 0
-            if u.IsIconic(h): u.ShowWindow(h, 9)  # SW_RESTORE
-            fg = u.GetForegroundWindow()
-            mine = k.GetCurrentThreadId(); theirs = u.GetWindowThreadProcessId(fg, None) if fg else 0
-            attached = bool(theirs and theirs != mine and u.AttachThreadInput(mine, theirs, True))
-            try:
-                u.BringWindowToTop(h); u.SetForegroundWindow(h)
-            finally:
-                if attached: u.AttachThreadInput(mine, theirs, False)
+            if h != last: last, settled = h, 0                         # a new window (WolfcamQL made it again)
+            if u.GetForegroundWindow() == h and not u.IsIconic(h): settled += 1; continue
+            if u.IsIconic(h) or settled < 6: front(h)                  # minimized, or not yet shown in front for 3 s
     except Exception:
         pass
 
@@ -574,7 +607,7 @@ class Renderer:
             u.udtDestroyContext(ctx)
         return rc == 0 and os.path.isfile(out_path), (end - start) / 1000, end
 
-    def launch(self, demo_name, hook, w, h, extra=()):
+    def launch(self, demo_name, hook, w, h, extra=(), front=False):
         """Starts WolfcamQL windowed on a demo in its demos folder; hook = commands run once the demo loads."""
         sync_home(self.user_home, self.wq)
         own = user_hook(self.user_wqd)                # the user's own post-load settings run first, then ours
@@ -589,7 +622,7 @@ class Renderer:
         # own_configs re-runs autoexec.cfg after Wolf Whisperer's config, so these settings still come last
         ww = ww if "autoexec.cfg" in ww else ww + ("+exec", "autoexec.cfg")
         args = [self.s["wolfcam_exe"], "+set", "fs_homepath", self.home, *ww, "+demo", demo_name]
-        return subprocess.Popen(args, cwd=self.wq, creationflags=BELOW_NORMAL)
+        return subprocess.Popen(args, cwd=self.wq, creationflags=BELOW_NORMAL, **(show_normal() if front else {}))
 
     def cleanup_wolfcam(self, clip=None):
         fwqd = os.path.join(fast_home(), "wolfcam-ql")
@@ -620,7 +653,8 @@ class Renderer:
                                "+set", "cl_aviAllowLargeFiles", "1", "+set", "r_useFbo", "1",
                                "+set", "r_fboAntiAlias", str(self.s.get("aa", 4)),
                                "+set", "r_visibleWindowWidth", "1280", "+set", "r_visibleWindowHeight", "720",
-                               "+set", "mme_blurFrames", str(blur), "+set", "mme_blurOverlap", "0"))
+                               "+set", "mme_blurFrames", str(blur), "+set", "mme_blurOverlap", "0"),
+                        front=bool(self.s.get("render_front")))
         if self.s.get("render_front"):          # the render window's "Show WolfcamQL while it records"
             threading.Thread(target=bring_to_front, args=(p,), daemon=True).start()
         last, still, t0 = -1, 0, time.time()
@@ -674,6 +708,8 @@ class Renderer:
             enc = gpu_encoder(self.s["ffmpeg_exe"]) if use_gpu(self.s) else None
             if use_gpu(self.s) and not enc and self.s.get("encoder") == "gpu":
                 self.log("No GPU encoder works on this PC; encoding with x264 instead.")
+            note = gpu_note(self.s["ffmpeg_exe"]) if use_gpu(self.s) and not enc else ""
+            if note and not getattr(self, "_noted", False): self._noted = True; self.log(note)
             if self.s.get("quality") == "discord":      # GPU chosen for Discord: a bitrate under the cap (95% of it)
                 cap_bits = float(self.s.get("discord_mb", 20)) * 1e6 * 8 * 0.95
                 kbps = max(500, min(40000, int(cap_bits / clip_s / 1000 - FAST_AUDIO_KBPS)))
@@ -690,7 +726,7 @@ class Renderer:
                 *LOOKS.get(self.s.get("look", "mine"), ()),
                 "+set", "r_headless", "0" if front else "1", "+set", "cl_demoFastLoad", "1",
                 "+set", "r_visibleWindowWidth", "1280", "+set", "r_visibleWindowHeight", "720",
-                "+set", "s_useOpenAL", "1", "+set", "s_alDriver", "OpenAL64.dll" if WIN else "libopenal.so.1",
+                "+set", "s_useOpenAL", "1", "+set", "s_alDriver", openal_driver(os.path.dirname(exe)),
                 "+set", "s_alLoopback", "1", "+set", "s_alLoopbackRate", "48000",
                 "+set", "cl_aviFrameRate", str(self.s["fps"]), "+set", "r_useFbo", "1",
                 "+set", "r_fboAntiAlias", str(self.s.get("aa", 4)),
@@ -779,7 +815,7 @@ class Renderer:
             except RuntimeError as e: return None, str(e)
         os.makedirs(os.path.join(self.wqd, "demos"), exist_ok=True)
         shutil.copy2(clip, os.path.join(self.wqd, "demos", os.path.basename(clip)))
-        p = self.launch(os.path.basename(clip)[:-6], [f"at {end - 60} quit"], 1280, 720)
+        p = self.launch(os.path.basename(clip)[:-6], [f"at {end - 60} quit"], 1280, 720, front=True)
         threading.Thread(target=bring_to_front, args=(p,), daemon=True).start()     # it's for watching: show it
         return p, clip
 

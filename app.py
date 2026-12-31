@@ -8,7 +8,7 @@ HERE = os.path.dirname(os.path.abspath(__file__))
 sys.path.insert(0, HERE)
 import engine, render, demoindex, setup_tools, updates, plat           # noqa: E402
 
-VERSION = "0.10.21"
+VERSION = "0.10.22"
 FROZEN = getattr(sys, "frozen", False)                  # running as the packaged QL Highlights.exe
 LAUNCHER = os.environ.get("QLH_LAUNCHER", "")           # the Linux download's launcher (ql-highlights.py), when started by it
 PACKAGED = FROZEN or bool(LAUNCHER)                     # a download (updates, restart, quits once its window is gone)
@@ -60,6 +60,10 @@ DEFAULTS = {
                 "railstreak": {"on": False, "min": 5, "split": True},
                 "lgkills": {"on": False, "min": 50, "shots": 10}, "railkills": {"on": False, "min": 1}},
     "mode_finders": {},         # "duel" / "ft" -> only what you changed from your Clan Arena finders
+    # Your scan defaults (Settings → Scan defaults), shaped like finders / mode_finders. Their thresholds are what Scan
+    # this game, Scan these games, the Matches tab's highlights and the Rounds view use; their on/off is where the
+    # Scan page starts when you reset it. Empty until the first start, which copies your Scan page settings.
+    "default_finders": {}, "default_mode_finders": {},
     "lead": 5, "tail": 5, "handle": 2,
     "output_dir": os.path.join(os.path.expanduser("~"), "Videos", "Wolfcam", "highlights"),
     "udt_dll": BUNDLED_UDT,
@@ -176,6 +180,14 @@ class State:
         if os.path.isfile(BUNDLED_UDT): self.settings["udt_dll"] = BUNDLED_UDT       # always the UDT this version was tested with
         self.settings["mode_finders"] = {m: mode_diff(self.settings["finders"], v) for m, v in self.settings["mode_finders"].items()
                                          if m in MODES and m != "ca" and isinstance(v, dict)}
+        if not (saved.get("default_finders") or {}):     # first start with scan defaults: they're what you use now,
+            self.settings["default_finders"] = json.loads(json.dumps(self.settings["finders"]))   # so nothing is redone
+            self.settings["default_mode_finders"] = json.loads(json.dumps(self.settings["mode_finders"]))
+            if saved: self.save()
+        self.settings["default_finders"] = merged(DEFAULTS["finders"], self.settings["default_finders"])
+        self.settings["default_mode_finders"] = {m: mode_diff(self.settings["default_finders"], v)
+                                                 for m, v in (self.settings.get("default_mode_finders") or {}).items()
+                                                 if m in MODES and m != "ca" and isinstance(v, dict)}
         self.seen = time.time()          # last request from the page (the packaged app quits when nobody uses it)
         self.update = {"checked": 0, "info": None, "error": "", "installed": ""}
         self.moments = _read_json(MOMENTS, {"folder": "", "list": [], "scanned": 0})
@@ -224,12 +236,13 @@ class State:
         now = time.time()
         if now - self._nr[0] < 5: return self._nr[1]
         s, miss = self.settings, []
-        if not (s.get("ffmpeg_exe") and os.path.isfile(s["ffmpeg_exe"])) and shutil.which("ffmpeg"):
-            self.settings["ffmpeg_exe"] = shutil.which("ffmpeg"); self.save()      # the system's FFmpeg
-        if not render.fast_wolfcam(s): miss.append("WolfcamQL-Fast (download it in Settings → Tools)")
+        ff = self.have_ffmpeg()
+        if not render.fast_wolfcam(s):
+            miss.append("WolfcamQL-Fast" + ("" if ff else " and FFmpeg") + " (one download: Settings → Tools)")
+        elif not ff: miss.append("FFmpeg (download it in Settings → Tools, or: " + setup_tools.linux_install_hint(["ffmpeg"]) + ")")
         if not render.ql_install(s): miss.append("Quake Live's game files (baseq3/pak00.pk3 in its Steam folder)")
-        pkgs = setup_tools.linux_libs_missing() + ([] if s.get("ffmpeg_exe") and os.path.isfile(s["ffmpeg_exe"]) else ["FFmpeg"])
-        if pkgs: miss.append(" and ".join(pkgs) + " from your package manager (" + setup_tools.LINUX_PACKAGES + ")")
+        libs = setup_tools.linux_libs_missing()
+        if libs: miss.append(" and ".join(libs) + " (" + setup_tools.linux_install_hint(libs) + ")")
         msg = ("Rendering, Watch and Preview on Linux need " + "; ".join(miss) + ". Scanning, Moments, Matches and "
                "demo clips work already.") if miss else ""
         self._nr = (now, msg)
@@ -239,29 +252,51 @@ class State:
         """WolfcamQL-Fast for Settings and the render window: ok, missing (offer the download), busy or error."""
         if self.fast["state"] in ("busy", "error"): return self.fast
         have = setup_tools.wolfcam_fast_build(TOOLS)
-        if have == setup_tools.WCQF_TAG or (not have and render.fast_wolfcam(dict(self.settings, fast_render=True))):
-            return {"state": "ok", "text": ""}           # (a copy put there by hand counts too)
-        return {"state": "missing", "text": f"{setup_tools.WCQF_SIZE / 1e6:.0f} MB from this app's GitHub releases"}
+        fast_ok = have == setup_tools.WCQF_BUILD or (not have and render.fast_wolfcam(dict(self.settings, fast_render=True)))
+        ff = not plat.WIN and not self.have_ffmpeg()      # Linux without FFmpeg: it downloads with WolfcamQL-Fast
+        if fast_ok and not ff: return {"state": "ok", "text": ""}           # (a copy put there by hand counts too)
+        if plat.WIN: return {"state": "missing", "text": f"{setup_tools.WCQF_SIZE / 1e6:.0f} MB from this app's GitHub releases"}
+        size = (setup_tools.WCQF_SIZE / 1e6 if not fast_ok else 0) + (65 if ff else 0)
+        what = ("WolfcamQL-Fast and FFmpeg" if ff else "WolfcamQL-Fast") if not fast_ok else "FFmpeg"
+        return {"state": "missing", "text": f"{what}, about {size:.0f} MB from GitHub releases"}
+
+    def have_ffmpeg(self):
+        """Linux: a usable FFmpeg, picking up the system's when none is set (Windows: setup handles it)."""
+        s, system = self.settings, shutil.which("ffmpeg")
+        ours = bool(s.get("ffmpeg_exe")) and os.path.realpath(s["ffmpeg_exe"]).startswith(os.path.realpath(TOOLS) + os.sep)
+        if system and (ours or not (s.get("ffmpeg_exe") and os.path.isfile(s["ffmpeg_exe"]))):
+            if s.get("ffmpeg_exe") != system:            # the system's wins over the app's download (its VAAPI matches)
+                self.settings["ffmpeg_exe"] = system; self.save(); self.log(f"Using the system's FFmpeg: {system}")
+            return True
+        return bool(s.get("ffmpeg_exe")) and os.path.isfile(s["ffmpeg_exe"])
 
     def ensure_fast(self, force=False):
         """Downloads WolfcamQL-Fast only when asked (force: the Download / Try again buttons), or by itself to replace
         an installed build when an update pins a newer one: like the other tools, never unasked. Returns whether a
         download started. A running render keeps the old build until it ends (render_lock)."""
         have = setup_tools.wolfcam_fast_build(TOOLS)
-        if have == setup_tools.WCQF_TAG: return False
+        need_ff = force and not plat.WIN and not self.have_ffmpeg()
+        if have == setup_tools.WCQF_BUILD and not need_ff: return False
         if not force and not have: return False
         with self.fast_lock:
             if self.fast["state"] == "busy": return False
-            self.fast = {"state": "busy", "text": "Downloading WolfcamQL-Fast…"}
+            self.fast = {"state": "busy", "text": "Downloading WolfcamQL-Fast…" if have != setup_tools.WCQF_BUILD else "Downloading FFmpeg…"}
         def run():
             def progress(text, got, size): self.fast["text"] = text
+            step = "WolfcamQL-Fast"
             try:
-                setup_tools.install_wolfcam_fast(TOOLS, progress, guard=self.render_lock)
+                if have != setup_tools.WCQF_BUILD:
+                    setup_tools.install_wolfcam_fast(TOOLS, progress, guard=self.render_lock)
+                    self.log("Installed WolfcamQL-Fast: renders are now about twice as fast." if plat.WIN else
+                             "Installed WolfcamQL-Fast for Linux.")
+                if need_ff:                                  # Linux without a system FFmpeg: BtbN's static build
+                    step = "FFmpeg"
+                    exe, name = setup_tools.install_ffmpeg(TOOLS, progress)
+                    self.settings["ffmpeg_exe"] = exe; self.save(); self.log(f"Installed FFmpeg ({name}).")
                 self.fast = {"state": "ok", "text": ""}; self._nr = (0.0, "")
-                self.log("Installed WolfcamQL-Fast: renders are now about twice as fast." if plat.WIN else
-                         "Installed WolfcamQL-Fast: rendering, Watch and Preview are ready once the rest is in place.")
-            except Exception as e:
-                self.fast = {"state": "error", "text": f"Couldn't download WolfcamQL-Fast: {e}"}; self.log(self.fast["text"])
+            except Exception as e:                           # (Try again then fetches only what's still missing)
+                self._nr = (0.0, "")
+                self.fast = {"state": "error", "text": f"Couldn't download {step}: {e}"}; self.log(self.fast["text"])
         threading.Thread(target=run, daemon=True).start()
         return True
 
@@ -311,14 +346,20 @@ class State:
         ticked = (lambda p: p.get("on", True)) if role == "kills" else (lambda p: p.get("don", p.get("on", True)))
         return [{"label": p["label"], "steamid": sid_} for p in self.settings["players"] if ticked(p) for sid_ in player_ids(p)]
 
-    def finders_for(self, mode):
+    def finders_for(self, mode, key="finders"):
         """A mode's finder settings: Clan Arena's are settings["finders"]; Duel's and Freeze Tag's are their own, with
-        the Clan Arena-only finders off."""
-        if mode == "ca": return self.settings["finders"]
+        the Clan Arena-only finders off. key="default_finders": the same from your scan defaults."""
+        ca = merged(DEFAULTS["finders"], self.settings.get(key) or {})
+        if mode == "ca": return ca if key != "finders" else self.settings["finders"]
         # a mode never changed starts as a copy of your Clan Arena settings
-        own = merged(merged(DEFAULTS["finders"], self.settings["finders"]), self.settings.get("mode_finders", {}).get(mode, {}))
+        mk = "mode_finders" if key == "finders" else "default_mode_finders"
+        own = merged(ca, (self.settings.get(mk) or {}).get(mode, {}))
         for k in CA_ONLY: own[k] = dict(own[k], on=False)
         return own
+
+    def defaults_for(self, mode):
+        """A mode's finder settings from your scan defaults (Settings → Scan defaults)."""
+        return self.finders_for(mode, "default_finders")
 
     def modes_of(self, files, stats=None):
         """{file: mode} from the demo index's game type (read from the demo), else the file name's prefix."""
@@ -629,12 +670,12 @@ class State:
         """Every finder a game's mode has except Kills on / Deaths from players, with that mode's thresholds: what
         Scan this game, the event log's rounds and the Matches tab's Highlights column look for."""
         s = self.settings
-        fs = {k: dict(v, on=k not in ("kills", "deaths") and (mode == "ca" or k not in CA_ONLY)) for k, v in self.finders_for(mode).items()}
+        fs = {k: dict(v, on=k not in ("kills", "deaths") and (mode == "ca" or k not in CA_ONLY)) for k, v in self.defaults_for(mode).items()}
         return dict(fs, me=s["me"], players=[], death_players=[])
 
     def rail_kills_count(self, mode="ca"):
         """Rail kills count as a highlight only once their minimum is 2+ (at 1 every rail kill would)."""
-        return (self.finders_for(mode).get("railkills") or {}).get("min", 1) >= 2
+        return (self.defaults_for(mode).get("railkills") or {}).get("min", 1) >= 2
 
     def hl_path(self):
         # a mode counts only when its thresholds differ from Clan Arena's, so adding the tabs didn't redo every game
@@ -1371,17 +1412,17 @@ def clean_settings(body, current):
             pl.append({"label": lbl, "steamid": sid, "alts": alts,
                        "on": bool(p.get("on", True)), "don": bool(p.get("don", p.get("on", True)))})
         out["players"] = pl
-    if "mode_finders" in body and isinstance(body["mode_finders"], dict):
-        mf = {m: clean_finders(v) for m, v in body["mode_finders"].items() if m in MODES and m != "ca" and isinstance(v, dict)}
-        old_ca = merged(DEFAULTS["finders"], current.get("finders") or {})
-        ca = merged(old_ca, clean_finders(body.get("finders") or {}))
-        # the page sends each tab whole: an option is the tab's own only if it differs from Clan Arena's value both
-        # before and after this save, so Duel and Freeze Tag follow a Clan Arena change wherever you never changed them
-        out["mode_finders"] = dict(current.get("mode_finders") or {},
-                                   **{m: mode_diff(ca, mode_diff_keep(old_ca, v)) for m, v in mf.items()})
-    if "finders" in body and isinstance(body["finders"], dict):
-        fs = clean_finders(body["finders"])
-        if fs: out["finders"] = fs
+    for fk, mk in (("finders", "mode_finders"), ("default_finders", "default_mode_finders")):   # the Scan page's, your defaults
+        if mk in body and isinstance(body[mk], dict):
+            mf = {m: clean_finders(v) for m, v in body[mk].items() if m in MODES and m != "ca" and isinstance(v, dict)}
+            old_ca = merged(DEFAULTS["finders"], current.get(fk) or {})
+            ca = merged(old_ca, clean_finders(body.get(fk) or {}))
+            # the page sends each tab whole: an option is the tab's own only if it differs from Clan Arena's value both
+            # before and after this save, so Duel and Freeze Tag follow a Clan Arena change wherever you never changed them
+            out[mk] = dict(current.get(mk) or {}, **{m: mode_diff(ca, mode_diff_keep(old_ca, v)) for m, v in mf.items()})
+        if fk in body and isinstance(body[fk], dict):
+            fs = clean_finders(body[fk])
+            if fs: out[fk] = fs
     if "video_presets" in body and isinstance(body["video_presets"], list):
         vps = []
         for vp in body["video_presets"][:100]:
@@ -1483,7 +1524,7 @@ def handler(st, key, port):
             if u.path == "/api/update": return self._send(200, st.update_info(parse_qs(u.query).get("force") == ["1"]))
             if u.path == "/api/state":
                 ww = bool(render.wolf_whisperer(st.settings.get("wolfcam_exe")))     # the Watch-in-Wolf-Whisperer option
-                return self._send(200, {"settings": dict(st.settings, mode_finders={m: st.finders_for(m) for m in MODES if m != "ca"}, has_ww=ww, has_fast=bool(render.fast_wolfcam(dict(st.settings, fast_render=True)))), "job": st.job_snapshot(), "fast": st.fast_status(), "rq": st.rq_snapshot(), "problems": st.check(),
+                return self._send(200, {"settings": dict(st.settings, mode_finders={m: st.finders_for(m) for m in MODES if m != "ca"}, default_mode_finders={m: st.defaults_for(m) for m in MODES if m != "ca"}, builtin_finders=DEFAULTS["finders"], has_ww=ww, has_fast=bool(render.fast_wolfcam(dict(st.settings, fast_render=True)))), "job": st.job_snapshot(), "fast": st.fast_status(), "rq": st.rq_snapshot(), "problems": st.check(),
                                         "platform": plat.NAME, "no_render": st.no_render(),
                                         "counts": {"moments": len(st.moments["list"]), "scanned": st.moments.get("scanned", 0)}})
             if u.path == "/api/moments": return self._send(200, st.with_files())
@@ -1540,7 +1581,8 @@ def handler(st, key, port):
                 if st.job["running"]: return self._send(409, {"error": "Wait for the current job to finish."})
                 clean = clean_settings(body, st.settings)
                 st.settings = merged(DEFAULTS, merged(st.settings, clean))
-                if "mode_finders" in clean: st.settings["mode_finders"] = clean["mode_finders"]   # replaced, so a change undone goes away
+                for mk in ("mode_finders", "default_mode_finders"):        # replaced, so a change undone goes away
+                    if mk in clean: st.settings[mk] = clean[mk]
                 st.save()
                 return self._send(200, {"ok": True})
             if p == "/api/fast/install":     # Download / Try again (Settings, render window)
@@ -1549,14 +1591,14 @@ def handler(st, key, port):
             if p == "/api/setup/install":
                 what = body.get("what")
                 if what not in ("wolfcam", "ffmpeg", "paks"): return self._send(400, {"error": "unknown"})
+                if not plat.WIN and what != "ffmpeg":
+                    return self._send(400, {"error": "Setup downloads the Windows tools; on Linux, WolfcamQL-Fast downloads from Settings → Tools."})
                 return self._send(200, {"ok": st.start("install", st.install, what)})
             if p == "/api/pick":            # a real folder/file dialog; the page cannot see paths itself
                 kind = "folder" if body.get("kind") == "folder" else "file"
                 try: return self._send(200, {"path": setup_tools.pick(kind, str(body.get("title", ""))[:120], str(body.get("start", ""))[:400],
                                                                        str(body.get("filter", ""))[:200])})
                 except (RuntimeError, OSError) as ex: return self._send(200, {"path": "", "error": str(ex)})
-            if p == "/api/setup/install" and not plat.WIN:
-                return self._send(400, {"error": "Setup downloads the Windows tools; on Linux, WolfcamQL-Fast downloads from Settings → Tools."})
             if p in ("/api/watch", "/api/render", "/api/render/retry", "/api/preview") and st.no_render():
                 return self._send(400, {"error": st.no_render()})
             if p == "/api/demo_count":

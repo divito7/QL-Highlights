@@ -1,5 +1,25 @@
 # Changelog
 
+## 0.10.22
+
+**Linux:** nothing to install any more. Download `QL_Highlights_0.10.22_linux.tar.gz`, unpack it, run `./ql-highlights.sh`, and accept the offer to download WolfcamQL-Fast: that's everything needed for videos. Windows: update in the app as usual.
+
+- **Scan defaults (Settings).** Your own starting values for every finder, with Clan Arena, Duel and Freeze Tag tabs like the Scan page, so a stricter LG accuracy or a longer frag-run gap no longer has to be set before every scan.
+  - **What uses them:** their thresholds are what Scan this game, Scan these games, the Matches tab's highlights and the Rounds view use. Before, those followed whatever the Scan page was last set to, so tweaking one scan could mark your games as not checked.
+  - **The Scan page:** **Use my defaults** loads them into every tab, including which finders are ticked; **Save as my defaults** keeps the Scan page's settings as your defaults.
+  - **In the card:** values that differ from the built-in ones are outlined, and hovering shows the built-in value. **Built-in values for this tab** puts a tab back.
+  - **Duel and Freeze Tag** keep only what you changed on their tab, and follow Clan Arena's values everywhere else, like the Scan page.
+  - **Nothing to redo when you update:** your defaults start as your current Scan page settings, so your Matches highlights stay checked. Changing a threshold later marks the games of that mode to be checked again.
+- **Linux: one download for videos, nothing installed on the system.**
+  - **WolfcamQL-Fast for Linux** now brings its own SDL2 2.30.10, FreeType 2.13.3 and OpenAL Soft 1.24.3, built from their release sources (checksums in its SOURCE.txt). From the system it uses only the graphics driver, the display (X11, Wayland) and sound (PipeWire, PulseAudio, ALSA), loaded when it runs. 10.2 MB, as `wolfcamql-fast-linux-x86_64-b2.zip` on the same pre-release; copies with the first Linux build are updated by themselves.
+  - **FFmpeg** comes with it when the system has none: BtbN's static Linux build (about 65 MB), checked against its published checksum. A system FFmpeg is always preferred, also when it's installed later, because its VAAPI matches the system's.
+  - **Tested on fresh Ubuntu 22.04 and 24.04, Debian 12, Fedora 41 and Arch** with no SDL2, OpenAL or FFmpeg installed: the app downloaded both, and a clip rendered with sound on each, using the bundled libraries.
+  - **GPU encoding with the downloaded FFmpeg:** NVIDIA (NVENC) works. For AMD and Intel (VAAPI), BtbN's build needs libva 2.22 or newer (Arch, Fedora 41 and later): elsewhere, like Ubuntu 24.04, it encodes with x264, and the render log says to install the distribution's FFmpeg for GPU encoding.
+  - **Clearer messages:** the pop-up says it's one download with no password; when only FFmpeg is missing it says so; Settings → Tools shows the command for your distribution only; a failed download names the part that failed, and Try again fetches only what's still missing.
+  - **Build:** `packaging/linux/build_wolfcamql_fast.sh` builds it (the workflow's Linux job runs it), with the library sources pinned by checksum.
+  - **Fixed:** the Linux refusal of setup's Windows tool downloads never took effect (another check answered first).
+- **Windows: WolfcamQL comes to the front more reliably** for Watch, Preview and renders shown while they record. It now starts in a normal window rather than whatever state Windows picks. Each new window it makes while the demo loads is brought forward, and a minimized one is restored, for as long as it runs. Before, it stopped watching after the first 3 s in front. A window you switch away from yourself is left alone. When Windows refuses to bring it forward, it's at least placed on top.
+
 ## 0.10.21
 
 **Linux:** download `QL_Highlights_0.10.21_linux.tar.gz`, unpack it, and run `./ql-highlights.sh` (Python 3.10+). To make videos, also install SDL2, FreeType, OpenAL and FFmpeg (Debian/Ubuntu: `sudo apt install libsdl2-2.0-0 libfreetype6 libopenal1 ffmpeg`), then accept the app's offer to download WolfcamQL-Fast. Settings → Tools says what's still missing. Windows: update in the app as usual.

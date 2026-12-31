@@ -5,14 +5,11 @@ Finds your best moments in Quake Live demos (multi-kills, rail streaks, frag run
 your match stats.
 
 Scanning, Moments, Matches, the event log and demo clips work straight away. Making videos (Render, Watch,
-Preview) uses WolfcamQL-Fast, which QL Highlights offers to download (8 MB, Settings → Tools), and needs:
-- Quake Live installed through Steam (its game files are read from there, never changed),
-- SDL2, FreeType, OpenAL and FFmpeg from your package manager:
-    Debian/Ubuntu: sudo apt install libsdl2-2.0-0 libfreetype6 libopenal1 ffmpeg
-    Fedora:        sudo dnf install SDL2 freetype openal-soft ffmpeg
-    Arch:          sudo pacman -S sdl2 freetype2 openal ffmpeg
-Settings → Tools says what's still missing. Videos are encoded on the GPU where FFmpeg can (NVIDIA through NVENC,
-AMD and Intel through VAAPI), else with x264.
+Preview) uses WolfcamQL-Fast, which QL Highlights offers to download: one download into the app's own folder, with
+nothing to install on your system and no password. It brings its own SDL2, FreeType and OpenAL, and FFmpeg comes
+with it unless your system already has one. It needs Quake Live installed through Steam (its game files are read
+from there, never changed). Settings → Tools says if anything is still missing. Videos are encoded on the GPU where
+FFmpeg can (NVIDIA through NVENC, AMD and Intel through VAAPI), else with x264.
 
 Start
 -----

@@ -39,15 +39,12 @@ Renders use **WolfcamQL-Fast** ([TenckHitomi/wolfcamql-fast](https://github.com/
 2. Run `./ql-highlights.sh`. To add it to your application menu, run `./ql-highlights.sh --install-menu`.
 3. The setup wizard finds Steam (native, Flatpak or Snap), Quake Live under Proton, and your demos.
 
-Scanning, Moments, Matches and demo clips work straight away. To make videos (Render, Watch, Preview), install these from your package manager:
+Scanning, Moments, Matches and demo clips work straight away. To make videos (Render, Watch, Preview), accept the app's offer to download WolfcamQL-Fast. It's one download into the app's own folder, with nothing to install on your system and no password:
 
-| Distribution | Command |
-|---|---|
-| Debian / Ubuntu | `sudo apt install libsdl2-2.0-0 libfreetype6 libopenal1 ffmpeg` |
-| Fedora | `sudo dnf install SDL2 freetype openal-soft ffmpeg` |
-| Arch | `sudo pacman -S sdl2 freetype2 openal ffmpeg` |
+- WolfcamQL-Fast for Linux brings its own SDL2, FreeType and OpenAL;
+- FFmpeg ([BtbN's static build](https://github.com/BtbN/FFmpeg-Builds)) comes with it, unless your system already has one.
 
-Then accept the app's offer to download WolfcamQL-Fast for Linux (8 MB). Settings → Tools says what's still missing. On Linux, GPU encoding uses NVENC for NVIDIA and VAAPI for AMD and Intel.
+Settings → Tools says if anything is still missing, with the command for your distribution. On Linux, GPU encoding uses NVENC for NVIDIA and VAAPI for AMD and Intel. For VAAPI, install your distribution's FFmpeg (for example `sudo apt install ffmpeg`): the downloaded FFmpeg needs a newer VAAPI library (libva 2.22) than many distributions ship, and otherwise encodes with x264. The app switches to a system FFmpeg by itself once it's installed.
 
 Linux support is new: if something doesn't work, the reason is in `~/.local/share/QL Highlights/app.log`. Please [open an issue](../../issues) with it.
 
@@ -55,7 +52,7 @@ Linux support is new: if something doesn't work, the reason is in `~/.local/shar
 
 - Quake Live installed through Steam. Its demos are what the app reads, and its maps and models are what videos are made with.
 - **Windows 10/11.** For videos: [WolfcamQL](https://github.com/brugal/wolfcamql) and [FFmpeg](https://github.com/BtbN/FFmpeg-Builds). The setup wizard can fetch both.
-- **Linux** (x86-64, glibc 2.35 or newer: Ubuntu 22.04, Debian 12, Fedora 36 and later): Python 3.10+. For its window it uses Chrome, Chromium, Edge or Brave, and otherwise your default browser. Folder pickers use zenity or kdialog. For videos, see above.
+- **Linux** (x86-64, glibc 2.35 or newer: Ubuntu 22.04, Debian 12, Fedora 36, Arch and later): Python 3.10+. For its window it uses Chrome, Chromium, Edge or Brave, and otherwise your default browser. Folder pickers use zenity or kdialog. For videos, a working OpenGL driver, which every desktop has.
 
 ## Updates
 

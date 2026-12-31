@@ -17,12 +17,14 @@ SID = re.compile(r"^7656119\d{10}$")
 # WolfcamQL-Fast (github.com/TenckHitomi/wolfcamql-fast, GPL-2.0), built by this project's GitHub Actions workflow from a
 # reviewed commit and published on this project's releases with its source. Pinned: a new build means a new tag and checksum.
 WCQF_TAG = "wolfcamql-fast-8d4e71a"
-# one pre-release, a build per platform (Linux: built on Ubuntu 22.04, needs the system's SDL2, FreeType and OpenAL)
-WCQF_ASSET = "wolfcamql-fast-win64.zip" if os.name == "nt" else "wolfcamql-fast-linux-x86_64.zip"
+# one pre-release, a build per platform. Linux: built on Ubuntu 22.04 with SDL2, FreeType and OpenAL Soft bundled
+# (build 2; build 1 needed them from the system). WCQF_BUILD is what an installed copy records, so a new build replaces it.
+WCQF_ASSET = "wolfcamql-fast-win64.zip" if os.name == "nt" else "wolfcamql-fast-linux-x86_64-b2.zip"
 WCQF_URL = f"https://github.com/divito7/QL-Highlights/releases/download/{WCQF_TAG}/{WCQF_ASSET}"
-WCQF_SIZE = 26890518 if os.name == "nt" else 8289479
+WCQF_SIZE = 26890518 if os.name == "nt" else 10216207
 WCQF_SHA256 = ("54dd6c973f581d7d2754d0e64c84b639a18f391b2de3f74cdab7e23a073246c6" if os.name == "nt" else
-               "0346313facd735184451c901ee4a1c8e169924ef94816e99ebafd2256ca11998")
+               "07fd39cdc5a407bcfe509bcee4ff3497d3428b33451710726a97d0df8fba50da")
+WCQF_BUILD = WCQF_TAG if os.name == "nt" else WCQF_TAG + "/linux-b2"
 WCQF_EXE = "wolfcamql.exe" if os.name == "nt" else "wolfcamql.bin"
 from plat import NO_WINDOW, WIN, steam_roots   # noqa: E402  (0 off Windows)
 MAX_EXTRACT_BYTES = 1_000_000_000     # 1 GB uncompressed cap per downloaded archive
@@ -317,22 +319,54 @@ def install_wolfcam_fast(tools_dir, progress, guard=None):
     finally: os.remove(zpath)
     if not os.path.isfile(os.path.join(new, WCQF_EXE)): raise RuntimeError(f"The WolfcamQL-Fast download has no {WCQF_EXE}.")
     if not WIN: os.chmod(os.path.join(new, WCQF_EXE), 0o755)      # (zips don't keep it)
-    with open(os.path.join(new, ".qlh-build"), "w", encoding="utf-8") as fh: fh.write(WCQF_TAG)
+    with open(os.path.join(new, ".qlh-build"), "w", encoding="utf-8") as fh: fh.write(WCQF_BUILD)
     with guard or contextlib.nullcontext():
         if os.path.isdir(dest): shutil.rmtree(dest)
         os.replace(new, dest)
     return os.path.join(dest, WCQF_EXE)
 
 
-LINUX_LIBS = (("libSDL2-2.0.so.0", "SDL2"), ("libfreetype.so.6", "FreeType"), ("libopenal.so.1", "OpenAL"))
-LINUX_PACKAGES = ("Debian/Ubuntu: sudo apt install libsdl2-2.0-0 libfreetype6 libopenal1 ffmpeg · "
-                  "Fedora: sudo dnf install SDL2 freetype openal-soft ffmpeg · Arch: sudo pacman -S sdl2 freetype2 openal ffmpeg")
+# WolfcamQL-Fast brings SDL2, FreeType and OpenAL; from the system it needs only OpenGL (the graphics driver, on
+# every desktop), and FFmpeg, which the app downloads when the system has none.
+LINUX_LIBS = (("libGL.so.1", "OpenGL (your graphics driver)"),)
+# what to install by hand, per distribution family (/etc/os-release ID and ID_LIKE)
+_PKG_CMDS = (("debian ubuntu linuxmint pop elementary zorin kali neon", "sudo apt install {}"),
+             ("fedora rhel centos rocky almalinux nobara", "sudo dnf install {}"),
+             ("arch manjaro endeavouros cachyos garuda", "sudo pacman -S {}"),
+             ("opensuse suse", "sudo zypper install {}"))
+_PKG_NAMES = {"ffmpeg": {"default": "ffmpeg"}, "OpenGL (your graphics driver)":
+              {"debian": "libgl1", "fedora": "mesa-libGL", "arch": "mesa", "opensuse": "Mesa-libGL1"}}
 _libs_ok = set()
 
 
+def linux_distro():
+    """(name, family) from /etc/os-release, e.g. ("Ubuntu 24.04 LTS", "debian"); family "" when it's not one we know."""
+    info = {}
+    try:
+        for line in open("/etc/os-release", encoding="utf-8"):
+            k, _, v = line.strip().partition("=")
+            if k: info[k] = v.strip().strip('"')
+    except OSError: pass
+    ids = (info.get("ID", "") + " " + info.get("ID_LIKE", "")).lower().split()
+    for names, _ in _PKG_CMDS:
+        if any(i in names.split() for i in ids): return info.get("PRETTY_NAME", ""), names.split()[0]
+    return info.get("PRETTY_NAME", ""), ""
+
+
+def linux_install_hint(what):
+    """The command that installs these (["ffmpeg", ...]) on this distribution, or a general line when it's unknown."""
+    _, fam = linux_distro()
+    cmd = next((c for names, c in _PKG_CMDS if names.split()[0] == fam), "")
+    pk = [_PKG_NAMES.get(w, {}).get(fam) or _PKG_NAMES.get(w, {}).get("default") or w for w in what]
+    if not cmd: return "install " + ", ".join(pk) + " with your package manager"
+    hint = cmd.format(" ".join(pk))
+    if "ffmpeg" in what and fam in ("fedora", "opensuse"):         # their own ffmpeg lacks H.264 (x264)
+        hint += " (from RPM Fusion, for H.264)" if fam == "fedora" else " (from Packman, for H.264)"
+    return hint
+
+
 def linux_libs_missing():
-    """Linux: the system libraries WolfcamQL-Fast needs that can't be loaded (SDL2, FreeType, OpenAL). Found ones
-    are remembered."""
+    """Linux: the system libraries WolfcamQL-Fast needs that can't be loaded. Found ones are remembered."""
     if WIN: return []
     import ctypes
     out = []
@@ -344,16 +378,21 @@ def linux_libs_missing():
 
 
 def install_ffmpeg(tools_dir, progress):
+    """FFmpeg from BtbN's builds (Windows: the shared GPL build; Linux: the static GPL build, used when the system
+    has no FFmpeg), checked against its published checksum. Returns (exe, asset name)."""
     rel = _get_json(FFMPEG_API)
     assets = {a["name"]: a for a in rel.get("assets") or []}
+    osn, ext = ("win64", "zip") if WIN else ("linux64", "tar.xz")
     def pick(shared):
         best = None
         for n in assets:
-            m = re.fullmatch(r"ffmpeg-n(\d+)\.(\d+)-latest-win64-gpl%s-\1\.\2\.zip" % ("-shared" if shared else ""), n)
+            m = re.fullmatch(r"ffmpeg-n(\d+)\.(\d+)-latest-%s-gpl%s-\1\.\2\.%s" % (osn, "-shared" if shared else "", re.escape(ext)), n)
             if m and (best is None or (int(m.group(1)), int(m.group(2))) > best[0]): best = ((int(m.group(1)), int(m.group(2))), n)
         return best and best[1]
-    name = pick(True) or pick(False) or ("ffmpeg-master-latest-win64-gpl-shared.zip" if "ffmpeg-master-latest-win64-gpl-shared.zip" in assets else None)
-    if not name: raise RuntimeError("No Windows FFmpeg build found on github.com/BtbN/FFmpeg-Builds/releases.")
+    master = f"ffmpeg-master-latest-{osn}-gpl{'-shared' if WIN else ''}.{ext}"
+    name = (pick(True) or pick(False)) if WIN else pick(False)
+    name = name or (master if master in assets else None)
+    if not name: raise RuntimeError(f"No {'Windows' if WIN else 'Linux'} FFmpeg build found on github.com/BtbN/FFmpeg-Builds/releases.")
     a = assets[name]; url = a["browser_download_url"]
     if not re.match(r"https://github\.com/(BtbN|FFmpeg-Builds)/FFmpeg-Builds/", url):
         raise RuntimeError("Unexpected FFmpeg download location; not installing it.")
@@ -369,18 +408,45 @@ def install_ffmpeg(tools_dir, progress):
                 if len(p) == 2: sums[p[1].lstrip("*")] = p[0].lower()
     want = sums.get(name) or (a.get("digest") or "").removeprefix("sha256:")
     os.makedirs(tools_dir, exist_ok=True)
-    zpath = os.path.join(tools_dir, "ffmpeg-download.zip")
+    if not want: raise RuntimeError("FFmpeg's download has no published checksum; not installing it.")
+    zpath = os.path.join(tools_dir, "ffmpeg-download." + ext)
     digest = _download(url, zpath, a.get("size", 0), progress, "Downloading FFmpeg")
-    if want and want.lower() != digest: os.remove(zpath); raise RuntimeError("FFmpeg download did not match its published checksum.")
+    if want.lower() != digest: os.remove(zpath); raise RuntimeError("FFmpeg download did not match its published checksum.")
     dest = os.path.join(tools_dir, "ffmpeg")
     if os.path.isdir(dest): shutil.rmtree(dest, ignore_errors=True)
     progress("Unpacking FFmpeg", 0, 0)
-    _extract(zpath, dest, keep=lambda rel: rel.startswith("bin/") or rel == "LICENSE.txt")
-    os.remove(zpath)
+    try:
+        if WIN: _extract(zpath, dest, keep=lambda rel: rel.startswith("bin/") or rel == "LICENSE.txt")
+        else: _extract_tar(zpath, dest, keep=lambda rel: rel in ("bin/ffmpeg", "bin/ffprobe", "LICENSE.txt"))
+    finally: os.remove(zpath)
     for f in os.listdir(os.path.join(dest, "bin")):          # flatten bin/ so the exe sits at tools\ffmpeg\ffmpeg.exe
         shutil.move(os.path.join(dest, "bin", f), os.path.join(dest, f))
     os.rmdir(os.path.join(dest, "bin"))
-    return os.path.normpath(os.path.join(dest, "ffmpeg.exe")), name
+    exe = os.path.normpath(os.path.join(dest, "ffmpeg.exe" if WIN else "ffmpeg"))
+    if not WIN:
+        for f in ("ffmpeg", "ffprobe"):
+            if os.path.isfile(os.path.join(dest, f)): os.chmod(os.path.join(dest, f), 0o755)
+    if not os.path.isfile(exe): raise RuntimeError("The FFmpeg download has no ffmpeg program.")
+    return exe, name
+
+
+def _extract_tar(tpath, dest, keep=lambda name: True):
+    """Unpacks a .tar.xz into dest like _extract: drops the single top folder, only regular files, no paths that
+    leave dest, within the size limit."""
+    import tarfile
+    dest_real, total = os.path.realpath(dest), 0
+    with tarfile.open(tpath, "r:*") as t:
+        for m in t:
+            if not m.isfile(): continue                    # (no links, devices or folders: folders are made below)
+            parts = m.name.split("/", 1)
+            rel = parts[1] if len(parts) == 2 else parts[0]
+            if not keep(rel): continue
+            total += m.size
+            if total > MAX_EXTRACT_BYTES: raise RuntimeError("The download expands larger than expected; not installing it.")
+            out = os.path.realpath(os.path.join(dest, rel))
+            if not out.startswith(dest_real + os.sep): raise RuntimeError("The download has an unsafe file path; not installing it.")
+            os.makedirs(os.path.dirname(out), exist_ok=True)
+            with t.extractfile(m) as src, open(out, "wb") as fh: shutil.copyfileobj(src, fh, 1 << 20)
 
 
 # ---------- native file/folder pickers (the page cannot see real paths) ----------

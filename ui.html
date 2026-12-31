@@ -65,6 +65,7 @@
   .mtabs button.on { color: var(--text); border-bottom-color: var(--accent); }
   .mtabs button em { font-style: normal; color: var(--dim); font-size: 12px; margin-left: 6px; }
   .mnote { color: var(--dim); font-size: 12.5px; margin: 0 0 12px; }
+  #dfinders .unit.changed { border-color: var(--accent); }
   .finders { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 10px 12px; }
   @media (max-width: 860px) { .finders { grid-template-columns: 1fr; } }
   .finder { display: flex; align-items: center; gap: 18px; background: var(--panel2); border: 1px solid var(--line); border-radius: 10px;
@@ -526,7 +527,10 @@
       <div class="field-row"><span class="lbl"></span><label class="dim"><input type="checkbox" id="skip_clips"> Skip clip files (already-cut demos in the same folder)</label></div>
     </div>
     <div class="card">
-      <h2>What to look for</h2>
+      <div class="card-head"><h2>What to look for</h2><span class="summary">
+        <button class="btn sm" id="fsUseDefaults" title="Load your scan defaults (Settings → Scan defaults) into every tab">Use my defaults</button>
+        <button class="btn sm" id="fsSaveDefaults" title="Make every tab's settings here your scan defaults">Save as my defaults</button>
+        <span class="dim" id="fsDefMsg" style="font-size:12.5px"></span></span></div>
       <div class="mtabs" id="modeTabs"></div>
       <div class="mnote" id="modeNote"></div>
       <div class="finders" id="finders"></div>
@@ -714,6 +718,16 @@
         <button class="btn" id="addPlayer">+ Add player</button></div></div>
     </div>
     <div class="card">
+      <div class="card-head"><h2>Scan defaults</h2><span class="summary">Your own starting values for every finder, per game mode</span></div>
+      <div class="help" style="margin:0 0 12px">Thresholds here are what <b>Scan this game</b>, <b>Scan these games</b>, the Matches tab's highlights and the Rounds view use. On the Scan tab, <b>Use my defaults</b> loads them, including which finders are ticked; any changes you make there only last until you change them again.</div>
+      <div class="mtabs" id="dmodeTabs"></div>
+      <div class="mnote" id="dmodeNote"></div>
+      <div class="finders" id="dfinders"></div>
+      <div class="row" style="margin:14px 0 0"><button class="btn main" id="dfSave">Save defaults</button>
+        <button class="btn" id="dfBuiltin" title="Put this tab back to the values QL Highlights comes with (not saved until you press Save defaults)">Built-in values for this tab</button>
+        <span class="dim" id="dfMsg" style="font-size:13px"></span></div>
+    </div>
+    <div class="card">
       <h2>Clip length</h2>
       <div class="fields">
         <label class="field"><span class="lbl">Before the moment</span><span class="unit"><input type="number" id="lead" min="0" max="30"><em>s</em></span></label>
@@ -822,8 +836,48 @@ function fill() {
   Object.keys(MODE_TABS).forEach(m => { if (m !== "ca") FS[m] = JSON.parse(JSON.stringify((S.mode_finders || {})[m] || S.finders)); });
   // "on" = picked for Kills on players, "don" = picked for Deaths from players (before 0.10 one list served both)
   PLAYERS = (S.players || []).map(p => ({label: p.label, steamid: p.steamid, alts: [...(p.alts || [])], on: p.on !== false, don: p.don ?? (p.on !== false)}));
-  drawFinders();
+  drawFinders(); fillDefaults();
 }
+// ---- Settings → Scan defaults: the same finders per mode, kept as your own starting values
+const clone = o => JSON.parse(JSON.stringify(o || {}));
+let DTAB = "ca", DFS = {};
+const savedDefaults = () => { const d = {ca: clone(S.default_finders)};
+  Object.keys(MODE_TABS).forEach(m => { if (m !== "ca") d[m] = clone((S.default_mode_finders || {})[m] || S.default_finders); }); return d; };
+const builtinFor = m => { const b = clone(S.builtin_finders); if (m !== "ca") CA_ONLY.forEach(k => { if (b[k]) b[k].on = false; }); return b; };
+function fillDefaults() { DFS = savedDefaults(); drawDefaults(); }
+function readDefaults() {
+  const fs = DFS[DTAB];
+  document.querySelectorAll("#dfinders [data-f]").forEach(el => {
+    const f = el.dataset.f; fs[f] = fs[f] || {};
+    if (el.dataset.o) fs[f][el.dataset.o] = el.type === "checkbox" ? el.checked : Number(el.value); else fs[f].on = el.checked;
+  });
+}
+function drawDefaults() {
+  $("dmodeTabs").innerHTML = Object.entries(MODE_TABS).map(([m, name]) => `<button data-mode="${m}" class="${m === DTAB ? "on" : ""}">${name}</button>`).join("");
+  document.querySelectorAll("#dmodeTabs button").forEach(b => b.onclick = () => { readDefaults(); DTAB = b.dataset.mode; drawDefaults(); });
+  $("dmodeNote").textContent = MODE_NOTE[DTAB] + " Ticked: on when you load your defaults on the Scan tab. Hover a value to see the built-in one.";
+  $("dfinders").innerHTML = finderCards(DFS[DTAB], DTAB, builtinFor(DTAB));
+  $("dfinders").querySelectorAll("input").forEach(el => el.addEventListener("input", () => { $("dfMsg").textContent = "Not saved yet."; }));
+}
+async function saveDefaults(src) {          // src: {ca, duel, ft}, each tab whole; returns an error or ""
+  const r = await api("/api/settings", {default_finders: src.ca, default_mode_finders: Object.fromEntries(Object.keys(MODE_TABS).filter(m => m !== "ca").map(m => [m, src[m]]))});
+  if (r.error) return r.error;
+  S.default_finders = clone(src.ca); S.default_mode_finders = Object.fromEntries(Object.keys(src).filter(m => m !== "ca").map(m => [m, clone(src[m])]));
+  fillDefaults();
+  return "";
+}
+$("dfSave").onclick = async () => {
+  readDefaults();
+  const e = await saveDefaults(DFS);
+  $("dfMsg").textContent = e || "Saved. Games whose highlights used other thresholds show as not checked on the Matches tab until they're scanned again.";
+};
+$("dfBuiltin").onclick = () => { DFS[DTAB] = builtinFor(DTAB); drawDefaults(); $("dfMsg").textContent = `Built-in values for ${MODE_TABS[DTAB]}: not saved yet.`; };
+$("fsUseDefaults").onclick = () => { FS = savedDefaults(); drawFinders(); $("fsDefMsg").textContent = "Your defaults are loaded."; setTimeout(() => $("fsDefMsg").textContent = "", 3000); };
+$("fsSaveDefaults").onclick = async () => {
+  readFinders();
+  const e = await saveDefaults(FS);
+  $("fsDefMsg").textContent = e || "Saved as your defaults."; if (!e) setTimeout(() => $("fsDefMsg").textContent = "", 3000);
+};
 document.addEventListener("click", ev => { if (!ev.target.closest(".psearch")) document.querySelectorAll(".pdrop").forEach(d => d.classList.remove("on")); });
 // ---- the Scan page's mode tabs: each game is scanned with its own mode's finders
 const MODE_TABS = {ca: "Clan Arena", duel: "Duel", ft: "Freeze Tag"};
@@ -847,10 +901,10 @@ function drawModeTabs() {
   document.querySelectorAll("#modeTabs button").forEach(b => b.onclick = () => { readFinders(); FTAB = b.dataset.mode; drawFinders(); });
   $("modeNote").textContent = MODE_NOTE[FTAB];
 }
-function drawFinders() {
-  drawModeTabs();
-  $("finders").innerHTML = Object.entries(FINDERS).filter(([k]) => FTAB === "ca" || !CA_ONLY.has(k)).map(([k, f]) => {
-    const c = FS[FTAB][k] || {};
+function finderCards(fs, tab, builtin) {     // the finder cards for one mode tab (builtin: show the app's own values on hover)
+  return Object.entries(FINDERS).filter(([k]) => tab === "ca" || !CA_ONLY.has(k)).map(([k, f]) => {
+    const c = fs[k] || {}, b = (builtin || {})[k] || {};
+    const bt = o => builtin && b[o] !== undefined ? ` title="Built-in: ${b[o] === true ? "on" : b[o] === false ? "off" : b[o]}${c[o] !== undefined && c[o] !== b[o] ? " (yours differs)" : ""}"` : "";
     return `<div class="finder"><div class="info">
       <label class="top"><input type="checkbox" data-f="${k}" ${c.on ? "checked" : ""}><span class="name">${f.name}</span>
         ${f.slow ? `<span class="badge" title="${esc(f.slow)}">Slow</span>` : ""}</label>
@@ -858,10 +912,14 @@ function drawFinders() {
       ${f.opts.length ? `<div class="opts">${f.opts.map(([o, label, unit, tip]) => unit === "check"
         ? `<label class="field" title="${esc(tip || "")}"><span class="lbl">${label}</span>
         <span class="optchk"><input type="checkbox" data-f="${k}" data-o="${o}" ${c[o] !== false ? "checked" : ""}></span></label>`
-        : `<label class="field"><span class="lbl">${label}</span>
-        <span class="unit"><input type="number" data-f="${k}" data-o="${o}" value="${c[o] ?? ""}">${unit ? `<em>${unit}</em>` : ""}</span></label>`).join("")}</div>` : ""}
+        : `<label class="field"${bt(o)}><span class="lbl">${label}</span>
+        <span class="unit${builtin && b[o] !== undefined && c[o] !== b[o] ? " changed" : ""}"><input type="number" data-f="${k}" data-o="${o}" value="${c[o] ?? ""}">${unit ? `<em>${unit}</em>` : ""}</span></label>`).join("")}</div>` : ""}
     </div>`;
   }).join("");
+}
+function drawFinders() {
+  drawModeTabs();
+  $("finders").innerHTML = finderCards(FS[FTAB], FTAB);
   const deaths = document.querySelector('#finders [data-f="deaths"]').closest(".finder");
   deaths.insertAdjacentHTML("afterend", Object.entries(ROLES).map(([r, R]) => `<div class="ppick" id="ppick-${r}" style="grid-column:${R.col}">
     <span class="lbl">${R.title}</span>
@@ -1012,8 +1070,11 @@ function fastDialog(refresh) {
   fastShown = k;
   const close = '<button class="btn" id="fastClose">Close</button>';
   $("fastBox").innerHTML = `<div class="card-head"><h2>${LINUX() ? "Rendering on Linux" : "Faster renders"}</h2><span class="summary">WolfcamQL-Fast</span></div>` + (
-    FAST.state === "missing" && LINUX() ? `<p style="margin:0 0 10px">QL Highlights renders clips on Linux with <b>WolfcamQL-Fast</b>, a GPL fork of WolfcamQL by TenckHitomi: without a window, straight into FFmpeg. Watch and Preview use it too.</p>
-      <p class="dim" style="margin:0 0 14px">It's a ${esc(FAST.text)}, checked before it's installed, and kept in the app's own tools folder. It plays demos with Quake Live's own game files from Steam, and needs SDL2, FreeType, OpenAL and FFmpeg from your package manager.</p>
+    FAST.state === "missing" && LINUX() && /^FFmpeg/.test(FAST.text) ? `<p style="margin:0 0 10px">Rendering on Linux needs <b>FFmpeg</b> to encode the videos, and none was found on your system.</p>
+      <p class="dim" style="margin:0 0 14px">QL Highlights can download it (${esc(FAST.text.replace(/^FFmpeg, /, ""))}: BtbN's static build, checked before it's installed) into its own tools folder, with nothing installed on your system. Or install it yourself: Settings → Tools shows the command for your distribution, and it's found by itself.</p>
+      <div class="row" style="justify-content:flex-end;gap:8px"><button class="btn" id="fastNever" title="Settings still offers the download">Don't ask again</button><button class="btn" id="fastLater">Not now</button><button class="btn main" id="fastGo">Download</button></div>`
+    : FAST.state === "missing" && LINUX() ? `<p style="margin:0 0 10px">QL Highlights renders clips on Linux with <b>WolfcamQL-Fast</b>, a GPL fork of WolfcamQL by TenckHitomi: without a window, straight into FFmpeg. Watch and Preview use it too.</p>
+      <p class="dim" style="margin:0 0 14px">One download (${esc(FAST.text)}), checked before it's installed and kept in the app's own tools folder: nothing is installed on your system and no password is needed. It plays demos with Quake Live's own game files from Steam. A system FFmpeg, if you have one, is used instead of downloading it.</p>
       <div class="row" style="justify-content:flex-end;gap:8px"><button class="btn" id="fastNever" title="Settings still offers the download">Don't ask again</button><button class="btn" id="fastLater">Not now</button><button class="btn main" id="fastGo">Download</button></div>`
     : FAST.state === "missing" ? `<p style="margin:0 0 10px">QL Highlights can now render clips <b>about twice as fast</b>, without opening a WolfcamQL window and without the multi-GB temporary files, using <b>WolfcamQL-Fast</b>: a GPL fork of WolfcamQL by TenckHitomi.</p>
       <p class="dim" style="margin:0 0 14px">It's a ${esc(FAST.text)}, checked before it's installed, and kept in the app's own tools folder. Your own WolfcamQL isn't changed: renders only read its game files and your look. If WolfcamQL-Fast ever fails on a clip, that clip is rendered with your WolfcamQL instead. You can turn it off in Settings.</p>
@@ -2081,7 +2142,7 @@ async function poll() {
     if (LINUX()) { $("linuxTools").hidden = !NO_RENDER; $("linuxTools").textContent = NO_RENDER; }
     $("fastRow").hidden = !FAST.state;
     $("fastOn").hidden = FAST.state !== "ok" || LINUX();          // (Linux renders only with it: nothing to turn off)
-    $("fastMsg").textContent = FAST.state === "missing" ? (LINUX() ? `Rendering on Linux uses WolfcamQL-Fast (${FAST.text}).` : `WolfcamQL-Fast renders about twice as fast, without a window (${FAST.text}).`)
+    $("fastMsg").textContent = FAST.state === "missing" ? (LINUX() ? `Rendering on Linux needs ${FAST.text}.` : `WolfcamQL-Fast renders about twice as fast, without a window (${FAST.text}).`)
       : FAST.state === "ok" ? (LINUX() ? "WolfcamQL-Fast is installed." : "") : FAST.text;
     $("fastMsg").className = FAST.state === "error" ? "bad" : "dim";
     $("fastRetry").hidden = !(FAST.state === "missing" || FAST.state === "error");
