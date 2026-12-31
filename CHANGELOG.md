@@ -1,5 +1,20 @@
 # Changelog
 
+## 0.10.23
+
+- **Faster batches.** When a clip needs encoding after it's rendered (Discord quality with x264's two passes), it's encoded while the next clip renders, instead of the next clip waiting for it.
+- **Smaller time savings on every clip:**
+  - WolfcamQL-Fast's audio is kept as it is when the video is encoded again, instead of being re-encoded.
+  - The check for a GPU encoder runs when the app starts, not when the first render begins.
+  - Each clip's demo is copied once instead of three times, and the render folder is set up once per batch.
+  - The end of a recording is noticed sooner.
+  - A video's length is read from the file itself instead of starting FFmpeg.
+- **Linux: GPU encoding on AMD and Intel.** The FFmpeg the app downloads couldn't use AMD and Intel GPUs on Ubuntu 22.04/24.04, Debian 12 and similar, because it needs a newer libva than they ship. It now comes with its own libva 2.24.1 (a 84 KB download, fetched by itself if you already have the app's FFmpeg). The GPU's driver stays your system's own.
+  - **Vulkan video** is tried too when NVENC and VAAPI don't work, for constant-quality videos. Discord's size cap uses x264 instead, since Vulkan's bitrate mode failed in tests.
+  - **The FFmpeg that works is used:** if your system's FFmpeg can't use the GPU and the app's download can, videos are encoded with the app's.
+  - **When the GPU still isn't used,** the render log names the driver part to install for your GPU and distribution.
+- **The render card shows each step's time** under its name (e.g. "Render 21 s · Encode 16 s"), counting up while the step runs, so you can see which part is slow.
+
 ## 0.10.22
 
 **Linux:** nothing to install any more. Download `QL_Highlights_0.10.22_linux.tar.gz`, unpack it, run `./ql-highlights.sh`, and accept the offer to download WolfcamQL-Fast: that's everything needed for videos. Windows: update in the app as usual.

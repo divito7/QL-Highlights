@@ -26,6 +26,20 @@ WCQF_SHA256 = ("54dd6c973f581d7d2754d0e64c84b639a18f391b2de3f74cdab7e23a073246c6
                "07fd39cdc5a407bcfe509bcee4ff3497d3428b33451710726a97d0df8fba50da")
 WCQF_BUILD = WCQF_TAG if os.name == "nt" else WCQF_TAG + "/linux-b2"
 WCQF_EXE = "wolfcamql.exe" if os.name == "nt" else "wolfcamql.bin"
+# Linux: libva for the FFmpeg the app downloads. BtbN's static FFmpeg loads the system's libva for AMD and Intel GPU
+# encoding and needs a newer one than Ubuntu 22.04/24.04 and Debian 12 have (vaMapBuffer2), so it couldn't use the GPU
+# there. Built from libva's release source by packaging/linux/build_libva.sh; on the WolfcamQL-Fast release.
+LIBVA_BUILD = "libva-2.24.1"
+LIBVA_ASSET = f"qlh-{LIBVA_BUILD}-linux-x86_64.tar.gz"
+LIBVA_URL = f"https://github.com/divito7/QL-Highlights/releases/download/{WCQF_TAG}/{LIBVA_ASSET}"
+LIBVA_SIZE = 83790
+LIBVA_SHA256 = "a1f412e56c25846679b0ac1fd8a346eac522b1c199bd624e85dcddc3babb48f7"
+# the app's FFmpeg on Linux: this script, with the real program beside it as ffmpeg.bin, so it finds the libva above
+FFMPEG_SCRIPT = """#!/bin/sh
+# Written by QL Highlights: runs the FFmpeg beside it with the libva it downloaded (lib/), for AMD and Intel GPUs.
+d=$(dirname "$0")
+LD_LIBRARY_PATH="$d/lib${LD_LIBRARY_PATH:+:$LD_LIBRARY_PATH}" exec "$d/ffmpeg.bin" "$@"
+"""
 from plat import NO_WINDOW, WIN, steam_roots   # noqa: E402  (0 off Windows)
 MAX_EXTRACT_BYTES = 1_000_000_000     # 1 GB uncompressed cap per downloaded archive
 _ALLOWED_HOSTS = ("github.com", "api.github.com", "objects.githubusercontent.com", "release-assets.githubusercontent.com")
@@ -428,6 +442,36 @@ def install_ffmpeg(tools_dir, progress):
             if os.path.isfile(os.path.join(dest, f)): os.chmod(os.path.join(dest, f), 0o755)
     if not os.path.isfile(exe): raise RuntimeError("The FFmpeg download has no ffmpeg program.")
     return exe, name
+
+
+def libva_build(ffdir):
+    """The libva build next to the app's downloaded FFmpeg (tools/ffmpeg), or ""."""
+    try:
+        with open(os.path.join(ffdir, "lib", ".qlh-build"), encoding="utf-8") as fh: return fh.read().strip()
+    except OSError: return ""
+
+
+def install_libva(ffdir, progress):
+    """Linux: puts the pinned libva in ffdir/lib (checked against its SHA-256) and makes ffdir/ffmpeg the script that
+    runs ffmpeg.bin with it. The GPU's VA driver stays the system's own: libva loads older drivers."""
+    tmp = os.path.join(ffdir, "libva-download.tar.gz")
+    digest = _download(LIBVA_URL, tmp, LIBVA_SIZE, progress, "Downloading libva (GPU encoding)")
+    if digest != LIBVA_SHA256:
+        os.remove(tmp); raise RuntimeError("The libva download did not match its checksum; not installing it.")
+    lib, new = os.path.join(ffdir, "lib"), os.path.join(ffdir, "lib.new")
+    shutil.rmtree(new, ignore_errors=True)
+    try: _extract_tar(tmp, new)
+    finally: os.remove(tmp)
+    if not os.path.isfile(os.path.join(new, "libva.so.2")): raise RuntimeError("The libva download has no libva.so.2.")
+    with open(os.path.join(new, ".qlh-build"), "w", encoding="utf-8") as fh: fh.write(LIBVA_BUILD)
+    shutil.rmtree(lib, ignore_errors=True); os.replace(new, lib)
+    exe, real = os.path.join(ffdir, "ffmpeg"), os.path.join(ffdir, "ffmpeg.bin")
+    with open(exe, "rb") as fh: is_elf = fh.read(4) == b"\x7fELF"
+    if is_elf: os.replace(exe, real)                       # (already the script: an update of libva only)
+    with open(exe + ".tmp", "w", encoding="utf-8", newline="\n") as fh: fh.write(FFMPEG_SCRIPT)
+    os.chmod(exe + ".tmp", 0o755); os.chmod(real, 0o755)
+    os.replace(exe + ".tmp", exe)
+    return exe
 
 
 def _extract_tar(tpath, dest, keep=lambda name: True):

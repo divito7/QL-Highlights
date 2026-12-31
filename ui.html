@@ -172,6 +172,7 @@
   .rq-steps { display: flex; gap: 4px; }
   .rq-step { flex: 1; min-width: 0; }
   .rq-step .lab { font-size: 11px; color: var(--dim); margin-bottom: 3px; white-space: nowrap; }
+  .rq-step .lab em { font-style: normal; opacity: .75; font-variant-numeric: tabular-nums; }
   .rq-step .trk { height: 5px; border-radius: 3px; background: var(--panel2); overflow: hidden; position: relative; }
   .rq-step .trk i { position: absolute; inset: 0 auto 0 0; width: 0; background: var(--accent); border-radius: 3px; transition: width .6s linear; }
   .rq-step.done .trk i { width: 100%; background: var(--ok); }
@@ -2387,9 +2388,14 @@ function mmss(s) {
   s = Math.max(0, Math.round(s || 0)); const h = Math.floor(s / 3600), m = Math.floor(s % 3600 / 60), x = String(s % 60).padStart(2, "0");
   return h ? `${h}:${String(m).padStart(2, "0")}:${x}` : `${m}:${x}`;
 }
-function rqSteps(c) {
+function rqSteps(c, now) {
   const saveOnly = c.state === "saving" || !!c.save_only;
   const labs = ["Cut", "Render", saveOnly ? "Save" : "Encode", "Done"];
+  const keys = ["cutting", "recording", saveOnly ? "saving" : "encoding"];
+  const secs = k => {                    // how long a step took, or has taken so far
+    const s = (c.steps || {})[keys[k]] ?? (c.state === keys[k] && c.step_at && now ? now - c.step_at : null);
+    return s == null ? "" : ` <em>${s < 10 ? s.toFixed(1) : Math.round(s)} s</em>`;
+  };
   const bad = c.state === "failed" || c.state === "stopped" || c.state === "skipped";
   const idx = bad ? (RQ_IDX[c.fail_at] ?? -1) : (RQ_IDX[c.state] ?? -1);
   return labs.map((lab, k) => {
@@ -2397,7 +2403,7 @@ function rqSteps(c) {
     if (c.state === "done" || k < idx) cls = "done";
     else if (bad) cls = k === idx && c.state === "failed" ? "bad" : "off";
     else if (k === idx) { cls = "now"; if (k === 1 && c.pct != null) w = `style="width:${(100 * c.pct).toFixed(1)}%"`; else cls += " indet"; }
-    return `<div class="rq-step ${cls}"><div class="lab">${lab}</div><div class="trk"><i ${w}></i></div></div>`;
+    return `<div class="rq-step ${cls}"><div class="lab">${lab}${k < 3 ? secs(k) : ""}</div><div class="trk"><i ${w}></i></div></div>`;
   }).join("");
 }
 function drawRQ(rq, j) {
@@ -2428,7 +2434,7 @@ function drawRQ(rq, j) {
       : `${took}${c.state === "recording" && c.pct != null ? ` · ${Math.round(100 * c.pct)}%` : ""}`;
     return `<div class="rq-row ${c.state}"><div class="n">${i + 1}</div>
       <div class="what"><b title="${esc(c.title)}">${esc(c.title)}</b><span>${esc(c.map)} · ${esc(c.date)} · ${Math.round(c.len)} s clip${c.preset ? " · " + esc(c.preset) : ""}</span>${c.msg ? `<span class="msg">${esc(c.msg)}</span>` : ""}</div>
-      <div class="rq-steps">${rqSteps(c)}</div><div class="side">${side}</div></div>`;
+      <div class="rq-steps">${rqSteps(c, rq.now)}</div><div class="side">${side}</div></div>`;
   }).join("");
   if (nDone !== rqDoneSeen) { if (rqDoneSeen >= 0 && $("videos").classList.contains("on")) loadVideos(); rqDoneSeen = nDone; }
   window.rqT0 = rq.t0;

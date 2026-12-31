@@ -148,3 +148,18 @@ jobs:
           name: wolfcamql-fast-linux-x86_64
           path: pkg/wolfcamql-fast-linux-x86_64.zip
           retention-days: 30
+
+      # libva for the Linux FFmpeg the app downloads (AMD and Intel GPU encoding): its own release file
+      - name: Build libva
+        run: |
+          sudo apt-get install -y --no-install-recommends $(sed -n 's/.*BUILD_DEPS: //p' qlh/packaging/linux/build_libva.sh)
+          bash qlh/packaging/linux/build_libva.sh va/libva
+          V=$(sed -n 's/^OUT=.*VA=//p' qlh/packaging/linux/build_libva.sh)
+          tar -C va --sort=name --owner=0 --group=0 --numeric-owner --mtime="2026-12-31 00:00Z" -cf - libva | gzip -n9 > "qlh-libva-$V-linux-x86_64.tar.gz"
+          sha256sum qlh-libva-*.tar.gz
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: qlh-libva-linux-x86_64
+          path: qlh-libva-*.tar.gz
+          retention-days: 30

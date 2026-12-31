@@ -44,7 +44,7 @@ Scanning, Moments, Matches and demo clips work straight away. To make videos (Re
 - WolfcamQL-Fast for Linux brings its own SDL2, FreeType and OpenAL;
 - FFmpeg ([BtbN's static build](https://github.com/BtbN/FFmpeg-Builds)) comes with it, unless your system already has one.
 
-Settings → Tools says if anything is still missing, with the command for your distribution. On Linux, GPU encoding uses NVENC for NVIDIA and VAAPI for AMD and Intel. For VAAPI, install your distribution's FFmpeg (for example `sudo apt install ffmpeg`): the downloaded FFmpeg needs a newer VAAPI library (libva 2.22) than many distributions ship, and otherwise encodes with x264. The app switches to a system FFmpeg by itself once it's installed.
+Settings → Tools says if anything is still missing, with the command for your distribution. On Linux, videos are encoded on the GPU with NVENC for NVIDIA, VAAPI for AMD and Intel, or Vulkan video where the driver supports it; the app tests each and uses the first that works, else x264. The downloaded FFmpeg comes with its own up-to-date libva, so AMD and Intel GPUs work on Ubuntu 22.04/24.04 and Debian 12 too. If the GPU still isn't used, the render log says which driver part to install (usually Mesa's VA-API driver for AMD, or intel-media-driver for Intel).
 
 Linux support is new: if something doesn't work, the reason is in `~/.local/share/QL Highlights/app.log`. Please [open an issue](../../issues) with it.
 

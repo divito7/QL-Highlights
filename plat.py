@@ -10,6 +10,7 @@ NAME = "Windows" if WIN else "Linux" if LINUX else sys.platform
 # subprocess flags: Windows-only, and POSIX refuses any non-zero creationflags
 NO_WINDOW = 0x08000000 if WIN else 0            # no console window
 BELOW_NORMAL = 0x00004000 if WIN else 0         # below-normal priority (on Linux, see below_normal())
+IDLE = 0x00000040 if WIN else 0                 # idle priority: only CPU nothing else wants (Linux: lower_child_priority)
 
 
 def lib(base):
@@ -36,11 +37,11 @@ def lower_process_priority():
     except Exception: pass
 
 
-def lower_child_priority(pid):
-    """A child process below normal after it started (Linux; Windows passes BELOW_NORMAL when starting it). Its own
-    children, started later, inherit it."""
+def lower_child_priority(pid, idle=False):
+    """A child process below normal (idle: lowest) after it started (Linux; Windows passes BELOW_NORMAL or IDLE when
+    starting it). Its own children, started later, inherit it."""
     if LINUX:
-        try: os.setpriority(os.PRIO_PROCESS, pid, 5)
+        try: os.setpriority(os.PRIO_PROCESS, pid, 19 if idle else 5)
         except OSError: pass
 
 

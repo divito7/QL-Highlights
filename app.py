@@ -8,7 +8,7 @@ HERE = os.path.dirname(os.path.abspath(__file__))
 sys.path.insert(0, HERE)
 import engine, render, demoindex, setup_tools, updates, plat           # noqa: E402
 
-VERSION = "0.10.22"
+VERSION = "0.10.23"
 FROZEN = getattr(sys, "frozen", False)                  # running as the packaged QL Highlights.exe
 LAUNCHER = os.environ.get("QLH_LAUNCHER", "")           # the Linux download's launcher (ql-highlights.py), when started by it
 PACKAGED = FROZEN or bool(LAUNCHER)                     # a download (updates, restart, quits once its window is gone)
@@ -275,17 +275,23 @@ class State:
         an installed build when an update pins a newer one: like the other tools, never unasked. Returns whether a
         download started. A running render keeps the old build until it ends (render_lock)."""
         have = setup_tools.wolfcam_fast_build(TOOLS)
+        do_w = have != setup_tools.WCQF_BUILD and (force or bool(have))
         need_ff = force and not plat.WIN and not self.have_ffmpeg()
-        if have == setup_tools.WCQF_BUILD and not need_ff: return False
-        if not force and not have: return False
+        # Linux: the app's own FFmpeg gets the libva it needs for AMD and Intel GPUs (by itself too: the user already
+        # chose this FFmpeg, and it's a small fix for it)
+        ffdir = os.path.join(TOOLS, "ffmpeg")
+        ours = bool(self.settings.get("ffmpeg_exe")) and os.path.realpath(self.settings["ffmpeg_exe"]).startswith(os.path.realpath(ffdir) + os.sep)
+        need_va = not plat.WIN and (need_ff or ours) and setup_tools.libva_build(ffdir) != setup_tools.LIBVA_BUILD
+        if not (do_w or need_ff or need_va): return False
         with self.fast_lock:
             if self.fast["state"] == "busy": return False
-            self.fast = {"state": "busy", "text": "Downloading WolfcamQL-Fast…" if have != setup_tools.WCQF_BUILD else "Downloading FFmpeg…"}
+            self.fast = {"state": "busy", "text": "Downloading WolfcamQL-Fast…" if do_w else "Downloading FFmpeg…" if need_ff
+                         else "Downloading libva (GPU encoding)…"}
         def run():
             def progress(text, got, size): self.fast["text"] = text
             step = "WolfcamQL-Fast"
             try:
-                if have != setup_tools.WCQF_BUILD:
+                if do_w:
                     setup_tools.install_wolfcam_fast(TOOLS, progress, guard=self.render_lock)
                     self.log("Installed WolfcamQL-Fast: renders are now about twice as fast." if plat.WIN else
                              "Installed WolfcamQL-Fast for Linux.")
@@ -293,6 +299,13 @@ class State:
                     step = "FFmpeg"
                     exe, name = setup_tools.install_ffmpeg(TOOLS, progress)
                     self.settings["ffmpeg_exe"] = exe; self.save(); self.log(f"Installed FFmpeg ({name}).")
+                if need_va:
+                    step = "libva (for GPU encoding)"
+                    with self.render_lock:                   # (not while a render is using this FFmpeg)
+                        exe = setup_tools.install_libva(ffdir, progress)
+                    self.settings["ffmpeg_exe"] = exe; self.save()
+                    self.log(f"Installed {setup_tools.LIBVA_BUILD} for the app's FFmpeg: AMD and Intel GPUs can encode videos.")
+                    render.forget_gpu(exe)
                 self.fast = {"state": "ok", "text": ""}; self._nr = (0.0, "")
             except Exception as e:                           # (Try again then fetches only what's still missing)
                 self._nr = (0.0, "")
@@ -1023,11 +1036,13 @@ class State:
             c = rq_by.get(cur["id"])
             if c: c["pct"] = None if p is None else max(0.0, min(1.0, p))
         r.on_pct = on_pct
-        def progress(i, mid_, state, file):
+        def progress(i, mid_, state, file, enc=None):     # (called from the encode worker too: two clips can be underway)
             now = time.time()
+            enc = enc if enc is not None else getattr(r, "encoder_used", "")
             with self.job_lock:
                 self.job["status"][mid_] = state
-                c = rq_by[mid_]; cur["id"] = mid_
+                c = rq_by[mid_]
+                if state == "recording": cur["id"] = mid_          # the live percentage belongs to the clip recording
                 if not c["started"]: c["started"] = now
                 if state != c["state"]:
                     if c["state"] not in ("waiting",) and c["step_at"]:     # how long each step took (the render log shows it)
@@ -1038,14 +1053,14 @@ class State:
                 c["state"] = "failed" if state.startswith("failed") else state
                 if state.startswith("failed"): c["msg"] = state.split(":", 1)[1].strip() if ":" in state else state
                 if state == "done" or state.startswith("failed"):
-                    c["ended"] = now; c["encoder"] = getattr(r, "encoder_used", ""); c["file"] = file or ""
+                    c["ended"] = now; c["encoder"] = enc; c["file"] = file or ""
             if file:
                 m = next(x for x in want if x["id"] == mid_)
                 demo = os.path.splitext(file)[0] + ".dm_91"   # render.py cuts to .dm_91
                 with self.renders_lock:
                     self.renders[mid_] = {"file": file, "at": time.strftime("%Y-%m-%d %H:%M"), "title": m["title"], "map": m["map"],
                                           "preset": (video or {}).get(mid_, {}).get("preset", ""),
-                                          "encoder": getattr(r, "encoder_used", ""),
+                                          "encoder": enc,
                                           "date": m["date"], "scan": m.get("_scan") or self.moments.get("name", ""),
                                           "demo": f"demo-clips/{demo}" if os.path.isfile(os.path.join(self.settings["output_dir"], "demo-clips", demo)) else ""}
                     v = (video or {}).get(mid_) or {}          # the clip's settings; any not given came from Settings
@@ -1055,7 +1070,7 @@ class State:
                 self.save_renders(); self.save_videos()
             if state == "done" or state.startswith("failed"):
                 with self.job_lock:
-                    self.job["done"] = i + 1
+                    self.job["done"] += 1
                 c = rq_by[mid_]; names = {"cutting": "cut", "recording": "render", "encoding": "encode", "saving": "save"}
                 took = " · ".join(f"{names[k]} {v:.0f} s" for k, v in c["steps"].items() if k in names)
                 self.log(f"{i + 1}/{len(want)} {state} {file}" + (f" ({mmss_s(c['ended'] - c['started'])}: {took})" if took and c["ended"] else ""))
@@ -1744,6 +1759,11 @@ def main():
     except (OSError, ValueError, KeyError, TypeError):
         pass
     st = State(); key = secrets.token_urlsafe(24)
+    def warm_gpu():         # the GPU encoder check takes a second or two: done now, not when the first render starts
+        ff = st.settings.get("ffmpeg_exe") or ""
+        if not plat.WIN and not ff: st.have_ffmpeg(); ff = st.settings.get("ffmpeg_exe") or ""
+        if ff and os.path.isfile(ff): render.gpu_ffmpeg(ff) if not plat.WIN else render.gpu_encoder(ff)
+    threading.Thread(target=warm_gpu, daemon=True).start()
     try:     # a render or preview that never finished (closed or crashed mid-clip) left WolfcamQL's files swapped
         exe = st.settings.get("wolfcam_exe") or ""
         if os.path.isfile(exe):

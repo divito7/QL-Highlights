@@ -9,7 +9,8 @@ Preview) uses WolfcamQL-Fast, which QL Highlights offers to download: one downlo
 nothing to install on your system and no password. It brings its own SDL2, FreeType and OpenAL, and FFmpeg comes
 with it unless your system already has one. It needs Quake Live installed through Steam (its game files are read
 from there, never changed). Settings → Tools says if anything is still missing. Videos are encoded on the GPU where
-FFmpeg can (NVIDIA through NVENC, AMD and Intel through VAAPI), else with x264.
+FFmpeg can (NVIDIA through NVENC, AMD and Intel through VAAPI or Vulkan; the downloaded FFmpeg brings
+its own libva), else with x264. If the GPU isn't used, the render log names the driver part to install.
 
 Start
 -----

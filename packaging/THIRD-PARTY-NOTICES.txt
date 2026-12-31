@@ -19,7 +19,9 @@ PyInstaller bootloader - included (starts the app)
 
 Downloaded only when you ask for them (not included):
   WolfcamQL - GNU GPL. https://github.com/brugal/wolfcamql
-  FFmpeg (BtbN Windows builds) - GNU GPL. https://github.com/BtbN/FFmpeg-Builds
+  FFmpeg (BtbN Windows and Linux builds) - GNU GPL. https://github.com/BtbN/FFmpeg-Builds
+  libva, for the Linux FFmpeg (AMD and Intel GPU encoding) - MIT. https://github.com/intel/libva
+    Built by this project from its release source (packaging/linux/build_libva.sh) and published on its releases.
   WolfcamQL-Fast, by TenckHitomi, a fork of WolfcamQL - GNU GPL-2.0. https://github.com/TenckHitomi/wolfcamql-fast
     Built by this project from a pinned commit and published on its releases with the exact source
     (wolfcamql-fast-src.tar.gz). It includes OpenAL Soft (GNU LGPL-2.0, https://github.com/kcat/openal-soft)
