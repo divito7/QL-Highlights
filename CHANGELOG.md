@@ -1,5 +1,12 @@
 # Changelog
 
+## 0.10.25
+
+- **FOV setting.** Settings → Video has a field of view (60–170) for Preview and every render. Leave it empty to keep using your WolfcamQL's own. It goes only into the app's render folder, never your WolfcamQL settings.
+- **Fixed: Re-render started the video playing.** Starting a render now closes the player instead of reopening it.
+- **Fixed: finding highlights was about a third slower since 0.10.24.** Pixel rails looked up Quake Live's map packs again for every rail kill, listing 200+ Workshop folders each time. They're now found once per scan process: 40 demos take 7.9 s instead of 12.3 s, with the same results.
+- **Fixed: highlight badges ran past the Matches table.** A game with many kinds of highlight now wraps them onto a second line inside the Highlights column.
+
 ## 0.10.24
 
 - **New finder: Pixel rails.** Rail kills on a player who was mostly behind a wall. The app checks how much of them was in sight from your eye against the map's walls (7 × 9 points on their body), allowing for the server's lag compensation. At most 25% by default; you can change it on the Scan page and in Scan defaults. It works in every game mode and appears in the Matches tab's highlights.

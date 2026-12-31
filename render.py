@@ -18,6 +18,19 @@ LOOKS = {
                   "+set", "r_textureMode", "GL_LINEAR_MIPMAP_LINEAR", "+set", "r_dynamiclight", "1",
                   "+set", "r_subdivisions", "1", "+set", "r_lodCurveError", "10000"),
 }
+FOV_RANGE = (60, 170)
+
+
+def look_args(s):
+    """The look's "+set" arguments, plus the field of view when one is set (0 or blank: WolfcamQL's own cg_fov). They
+    only ever go into the render home's autoexec.cfg, never the user's WolfcamQL files."""
+    out = tuple(LOOKS.get(s.get("look", "mine"), ()))
+    try: fov = int(s.get("fov") or 0)
+    except (TypeError, ValueError): fov = 0
+    if FOV_RANGE[0] <= fov <= FOV_RANGE[1]: out += ("+set", "cg_fov", str(fov))
+    return out
+
+
 QUALITY_CRF = {"editing": 12, "sharing": 18}
 AUDIO_KBPS = 192
 
@@ -453,7 +466,7 @@ def user_hook(wqd):
 # q3config.cfg when it quits, so these are what a leftover backup is used to put back
 RENDER_CVARS = {"r_mode", "r_customwidth", "r_customheight", "r_fullscreen", "cg_drawfps", "cg_drawspeed", "s_sdlspeed",
                 "cl_aviframerate", "cl_avicodec", "cl_aviallowlargefiles", "r_usefbo", "r_fboantialias",
-                "r_visiblewindowwidth", "r_visiblewindowheight", "mme_blurframes", "mme_bluroverlap"} | \
+                "r_visiblewindowwidth", "r_visiblewindowheight", "mme_blurframes", "mme_bluroverlap", "cg_fov"} | \
                {v.lower() for look in LOOKS.values() for k, v in zip(look, look[1:]) if k == "+set"}
 _SETA = re.compile(r'^\s*seta?\s+(\S+)', re.I)
 _BIND = re.compile(r'^\s*bind\s+(\S+)', re.I)
@@ -693,7 +706,7 @@ class Renderer:
         ww = own_configs(self.user_wqd)
         render_cfg(self.wqd, plus_sets(["+set", "r_mode", "-1", "+set", "r_customwidth", str(w), "+set", "r_customheight", str(h),
                 "+set", "r_fullscreen", "0", "+set", "cg_drawFPS", "0", "+set", "cg_drawSpeed", "0",
-                "+set", "s_sdlSpeed", "44100", *LOOKS.get(self.s.get("look", "mine"), ()), *extra]))
+                "+set", "s_sdlSpeed", "44100", *look_args(self.s), *extra]))
         # own_configs re-runs autoexec.cfg after Wolf Whisperer's config, so these settings still come last
         ww = ww if "autoexec.cfg" in ww else ww + ("+exec", "autoexec.cfg")
         args = [self.s["wolfcam_exe"], "+set", "fs_homepath", self.home, *ww, "+demo", demo_name]
@@ -803,7 +816,7 @@ class Renderer:
         sets = plus_sets(["+set", "logfile", "1", "+set", "nextdemo", "quit",
                 "+set", "r_mode", "-1", "+set", "r_customwidth", str(w), "+set", "r_customheight", str(h),
                 "+set", "r_fullscreen", "0", "+set", "cg_drawFPS", "0", "+set", "cg_drawSpeed", "0",
-                *LOOKS.get(self.s.get("look", "mine"), ()),
+                *look_args(self.s),
                 "+set", "r_headless", "0" if front else "1", "+set", "cl_demoFastLoad", "1",
                 "+set", "r_visibleWindowWidth", "1280", "+set", "r_visibleWindowHeight", "720",
                 "+set", "s_useOpenAL", "1", "+set", "s_alDriver", openal_driver(os.path.dirname(exe)),
@@ -894,7 +907,7 @@ class Renderer:
         ok, clip_s, end = self.cut(m, folder, clip)
         if not ok: return None, "Could not cut the demo."
         if not WIN:
-            try: return watch_fast(self.s, clip, [f"at {end - 60} quit"], plus_sets(list(LOOKS.get(self.s.get("look", "mine"), ())))), clip
+            try: return watch_fast(self.s, clip, [f"at {end - 60} quit"], plus_sets(list(look_args(self.s)))), clip
             except RuntimeError as e: return None, str(e)
         os.makedirs(os.path.join(self.wqd, "demos"), exist_ok=True)
         shutil.copy2(clip, os.path.join(self.wqd, "demos", os.path.basename(clip)))

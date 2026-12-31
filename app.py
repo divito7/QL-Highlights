@@ -8,7 +8,7 @@ HERE = os.path.dirname(os.path.abspath(__file__))
 sys.path.insert(0, HERE)
 import engine, render, demoindex, setup_tools, updates, plat           # noqa: E402
 
-VERSION = "0.10.24"
+VERSION = "0.10.25"
 FROZEN = getattr(sys, "frozen", False)                  # running as the packaged QL Highlights.exe
 LAUNCHER = os.environ.get("QLH_LAUNCHER", "")           # the Linux download's launcher (ql-highlights.py), when started by it
 PACKAGED = FROZEN or bool(LAUNCHER)                     # a download (updates, restart, quits once its window is gone)
@@ -79,6 +79,7 @@ DEFAULTS = {
     "fast_render": True,        # render with WolfcamQL-Fast (tools/wolfcamql-fast) when it's there: no window, ~2x faster
     "fast_declined": False,     # "Don't ask again" on the startup offer to download WolfcamQL-Fast (Settings still offers it)
     "cpu_use": "balanced",
+    "fov": 0,                   # field of view for Preview and renders; 0 = WolfcamQL's own cg_fov
     "look": "mine", "render_res": "1080", "quality": "sharing", "blur": 0, "aa": 4, "discord_mb": 20,
 }
 
@@ -107,7 +108,7 @@ def resolve_range(s, today=None):
     return s.get("date_from", ""), s.get("date_to", "")
 
 
-VIDEO_KEYS = ("look", "render_res", "quality", "blur", "discord_mb", "fps")
+VIDEO_KEYS = ("look", "render_res", "quality", "blur", "discord_mb", "fps", "fov")
 
 
 def mmss_s(s):
@@ -1340,7 +1341,7 @@ _EXE_RE = {"wolfcam_exe": re.compile(r"^wolfcam[\w.-]*\.exe$", re.I),
            "ffmpeg_exe": re.compile(r"^ffmpeg[\w.-]*\.exe$" if plat.WIN else r"^ffmpeg[\w.-]*$", re.I)}
 _SETTING_STR = ("demo_dir", "date_from", "date_to", "me", "output_dir", "last_preset")
 _SETTING_BOOL = ("setup_done", "skip_clips", "keep_demo_clips", "watch_ww", "render_front", "fast_render", "fast_declined")
-_SETTING_NUM = {"lead": (0, 120), "tail": (0, 120), "handle": (0, 60), "fps": (24, 240),
+_SETTING_NUM = {"lead": (0, 120), "tail": (0, 120), "handle": (0, 60), "fps": (24, 240), "fov": (0, 170),
                 "crf": (0, 51), "aa": (0, 16), "discord_mb": (5, 1000)}
 _SETTING_ENUM = {"range": set(RANGES), "demo_mode": {"range", "pick"}, "encoder": {"auto", "gpu", "cpu"},
                  "cpu_use": {"light", "balanced", "full"}, "look": set(render.LOOKS),

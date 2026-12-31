@@ -277,7 +277,8 @@
   .hlb b { font-weight: 700; margin-left: 3px; }
   a.hlb { text-decoration: none; cursor: pointer; } a.hlb:hover { border-color: currentColor; }
   tr.hlmark td { background: rgba(240, 179, 92, .10); } tr.hlmark td:first-child { box-shadow: inset 3px 0 0 var(--accent); }
-  td.hlc { max-width: 300px; white-space: normal; }
+  td.hlc { white-space: normal; }
+  .hlw { display: flex; flex-wrap: wrap; gap: 2px 0; max-width: 290px; }   /* a cell's max-width doesn't hold in a table: this box does */
   #mtHLChips { display: flex; flex-wrap: wrap; gap: 5px; }
   /* Matches filter card: one tight toolbar */
   .mt-top { display: flex; align-items: center; gap: 14px; flex-wrap: wrap; margin-bottom: 12px; }
@@ -754,6 +755,7 @@
           <option value="0">Off</option><option value="4">Light (4 blended frames, a little slower)</option><option value="8">Strong (8 blended frames, slower)</option></select></label>
         <label class="field" id="discordField"><span class="lbl">Discord limit</span><span class="unit"><input type="number" id="discord_mb" min="5" max="1000"><em>MB</em></span></label>
         <label class="field"><span class="lbl">Frame rate</span><span class="unit"><input type="number" id="fps"><em>fps</em></span></label>
+        <label class="field" title="Field of view for Preview and every render (60–170). Leave it empty to use your WolfcamQL's own (cg_fov). Your WolfcamQL settings aren't changed."><span class="lbl">FOV</span><span class="unit"><input type="number" id="fov" min="60" max="170" placeholder="WolfcamQL's"><em>°</em></span></label>
       </div>
       <div class="help">These are the starting values: when you render, a window lets you pick a preset (or one of your own) for all the clips or each one. Every render uses 4× anti-aliasing and lossless capture. These settings only apply to QL Highlights; Wolf Whisperer keeps its own.</div>
       <div class="row" style="margin:14px 0 0"><label class="field"><span class="lbl">CPU use</span><select id="cpu_use">
@@ -820,13 +822,14 @@ function tab(t) {
 }
 
 // ---------------------------------------------------------------- settings <-> form
-const FIELDS = ["demo_dir", "date_from", "date_to", "me", "lead", "tail", "handle", "output_dir", "udt_dll", "wolfcam_exe", "ffmpeg_exe", "fps", "look", "render_res", "quality", "blur", "discord_mb"];
+const FIELDS = ["demo_dir", "date_from", "date_to", "me", "lead", "tail", "handle", "output_dir", "udt_dll", "wolfcam_exe", "ffmpeg_exe", "fps", "look", "render_res", "quality", "blur", "discord_mb", "fov"];
 const RANGES = [["today", "Today"], ["yesterday", "Yesterday"], ["this_week", "This week"], ["last_week", "Last week"], ["|"],
   ["this_month", "This month"], ["last_month", "Last month"], ["last_30", "Last 30 days"], ["last_90", "Last 3 months"], ["|"],
   ["this_year", "This year"], ["all", "All"], ["custom", "Custom"]];
 let RANGE = "custom", MODE = "range", PICKED = new Set(), DEMOS = null;
 function fill() {
   FIELDS.forEach(f => $(f).value = S[f] ?? "");
+  if (!S.fov) $("fov").value = "";                  // 0 = WolfcamQL's own
   showDiscord();
   RANGE = S.range || "custom"; MODE = S.demo_mode || "range"; PICKED = new Set(S.picked || []);
   drawRange();
@@ -1207,8 +1210,8 @@ function hlBadges(m) {
   const L = (m.hl || []).filter(hlKeep);
   if (!L.length) return '<span class="dim">–</span>';
   const by = {}; L.forEach(h => (by[h[0]] = by[h[0]] || []).push(h[2]));
-  return Object.keys(FINDERS).filter(k => by[k]).map(k =>
-    `<a href="#" class="hlb k-${k}" data-hlk="${k}" title="${esc(by[k].join("\n"))}\n\nClick to see the rounds">${esc(HL1[k] || hlName(k))}${by[k].length > 1 ? `<b>×${by[k].length}</b>` : ""}</a>`).join("");
+  return `<div class="hlw">${Object.keys(FINDERS).filter(k => by[k]).map(k =>
+    `<a href="#" class="hlb k-${k}" data-hlk="${k}" title="${esc(by[k].join("\n"))}\n\nClick to see the rounds">${esc(HL1[k] || hlName(k))}${by[k].length > 1 ? `<b>×${by[k].length}</b>` : ""}</a>`).join("")}</div>`;
 }
 function drawHLChips(list) {
   const n = {}; list.forEach(m => new Set((m.hl || []).filter(hlKeep).map(h => h[0])).forEach(k => n[k] = (n[k] || 0) + 1));
@@ -2387,7 +2390,7 @@ function drawRender() {
     const body = rv ? {ids: [], videos: [rv.name], video: {[rv.mid || ""]: video[rv.name]}} : {ids: RW.ids, video};
     const r = await api("/api/render", Object.assign(body, {front: RW.front, encoder: RW.enc}, custom ? {} : {last_preset: a.preset}));
     if (r.error) alert(r.error); else if (!r.ok) alert("Something is already running.");
-    else { rqHidden = 0; $("mtModal").classList.remove("on"); tab("videos"); window.scrollTo(0, 0); } };   // the progress card is at the top of Videos
+    else { rqHidden = 0; $("mtModal").classList.remove("on"); closePlayer(); tab("videos"); window.scrollTo(0, 0); } };   // the progress card is at the top of Videos; an open player (Re-render) closes instead of reopening and playing
 }
 
 // ---------------------------------------------------------------- render queue (Videos tab)

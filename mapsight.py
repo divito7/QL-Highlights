@@ -95,11 +95,13 @@ class Map:
 
 
 # ---------- finding maps ----------
-_PAKS, _INDEX, _MAPS, _SEE = None, None, {}, {}
+_PAKS, _INDEX, _MAPS, _SEE, _FOUND = None, None, {}, {}, {}
 
 
 def paks(demo_folder):
-    """Quake Live's pk3s for the demos in this folder: its own (…/Quake Live/baseq3) and its Workshop map packs."""
+    """Quake Live's pk3s for the demos in this folder: its own (…/Quake Live/baseq3) and its Workshop map packs.
+    Looked up once per process and folder: listing 200+ Workshop folders for every rail kill cost more than the rest."""
+    if demo_folder in _FOUND: return _FOUND[demo_folder]
     roots = []
     d = demo_folder or ""
     for _ in range(4):
@@ -114,7 +116,8 @@ def paks(demo_folder):
         out += sorted(glob.glob(os.path.join(r, "baseq3", "*.pk3")))
         steamapps = os.path.dirname(os.path.dirname(r))
         out += sorted(glob.glob(os.path.join(steamapps, "workshop", "content", "282440", "*", "*.pk3")))
-    return list(dict.fromkeys(out))
+    _FOUND[demo_folder] = list(dict.fromkeys(out))
+    return _FOUND[demo_folder]
 
 
 def _index(demo_folder):
@@ -167,8 +170,8 @@ def maps_for(name, demo_folder):
         if key not in _MAPS:
             try:
                 with zipfile.ZipFile(pak) as z: data = z.read(member)
-                base = [p for p in (_PAKS or []) if os.path.basename(p).lower() == "pak00.pk3"]
-                see = _see_through(pak) | (_see_through(base[0]) if base else frozenset())
+                base = next((p for p in (_PAKS or []) if os.path.basename(p).lower() == "pak00.pk3"), None)
+                see = _see_through(pak) | (_see_through(base) if base else frozenset())
                 _MAPS[key] = Map(data, see)
             except Exception:
                 _MAPS[key] = None
