@@ -1,6 +1,8 @@
 # Changelog
 
-## Unreleased
+## 0.10.21
+
+**Linux:** download `QL_Highlights_0.10.21_linux.tar.gz`, unpack it, and run `./ql-highlights.sh` (Python 3.10+). To make videos, also install SDL2, FreeType, OpenAL and FFmpeg (Debian/Ubuntu: `sudo apt install libsdl2-2.0-0 libfreetype6 libopenal1 ffmpeg`), then accept the app's offer to download WolfcamQL-Fast. Settings → Tools says what's still missing. Windows: update in the app as usual.
 
 - **Linux.** QL Highlights now runs on Linux too, with the same results as on Windows. On Linux: scanning, Moments, Matches, the event log and demo clips. Rendering, Watch and Preview still need WolfcamQL on Windows; their buttons are hidden on Linux, with a note.
   - **Linux download:** `QL_Highlights_<v>_linux.tar.gz` (0.6 MB): unpack, run `./ql-highlights.sh`, and optionally `--install-menu` for an application menu entry. It needs Python 3.10+ and, for its window, Chrome, Chromium, Edge or Brave (else the default browser).

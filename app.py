@@ -8,7 +8,7 @@ HERE = os.path.dirname(os.path.abspath(__file__))
 sys.path.insert(0, HERE)
 import engine, render, demoindex, setup_tools, updates, plat           # noqa: E402
 
-VERSION = "0.10.20"
+VERSION = "0.10.21"
 FROZEN = getattr(sys, "frozen", False)                  # running as the packaged QL Highlights.exe
 LAUNCHER = os.environ.get("QLH_LAUNCHER", "")           # the Linux download's launcher (ql-highlights.py), when started by it
 PACKAGED = FROZEN or bool(LAUNCHER)                     # a download (updates, restart, quits once its window is gone)
