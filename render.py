@@ -32,7 +32,8 @@ HUD_PARTS = (("cg_drawStatus", "0"), ("cg_drawCrosshair", "0"), ("cg_drawCrossha
              ("cg_drawCrosshairTeammateHealth", "0"), ("cg_weaponBar", "0"), ("cg_drawTimer", "0"), ("cg_lagometer", "0"),
              ("cg_drawRewards", "0"), ("cg_drawAttacker", "0"), ("cg_drawItemPickups", "0"), ("cg_drawFollowing", "0"),
              ("cg_drawClientItemTimer", "0"), ("cg_drawVote", "0"), ("cg_drawTeamVote", "0"), ("cg_drawAmmoWarning", "0"),
-             ("cg_drawJumpSpeeds", "0"), ("cg_chatLines", "0"), ("cg_teamChatHeight", "0"), ("cg_drawFPS", "0"), ("cg_drawSpeed", "0"))
+             ("cg_drawJumpSpeeds", "0"), ("cg_chatLines", "0"), ("cg_teamChatHeight", "0"), ("cg_drawFPS", "0"), ("cg_drawSpeed", "0"),
+             ("cg_drawTeamOverlay", "0"))           # the team list in a corner (CA, TDM, CTF, FT)
 
 
 def look_args(s):

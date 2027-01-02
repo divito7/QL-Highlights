@@ -8,7 +8,7 @@ HERE = os.path.dirname(os.path.abspath(__file__))
 sys.path.insert(0, HERE)
 import engine, render, demoindex, setup_tools, updates, plat           # noqa: E402
 
-VERSION = "0.10.26"
+VERSION = "0.10.27"
 FROZEN = getattr(sys, "frozen", False)                  # running as the packaged QL Highlights.exe
 LAUNCHER = os.environ.get("QLH_LAUNCHER", "")           # the Linux download's launcher (ql-highlights.py), when started by it
 PACKAGED = FROZEN or bool(LAUNCHER)                     # a download (updates, restart, quits once its window is gone)
@@ -886,7 +886,14 @@ class State:
                 rk = self.rail_kills_count(mode_of_type(r.get("type") or f.split("-", 1)[0]))
                 row["hl"] = [[m["finder"], m.get("weapon", ""), m["title"]] for m in found
                              if m.get("gs", 0) == gs and (rk or m["finder"] != "railkills")]
-            row["ps"] = [pid.setdefault(pl["sid"], len(pid)) for pl in r.get("players") or [] if pl.get("sid") and pl["sid"] != self.settings["me"]]
+            others = [pl for pl in r.get("players") or [] if pl.get("sid") and pl["sid"] != self.settings["me"]]
+            row["ps"] = [pid.setdefault(pl["sid"], len(pid)) for pl in others]
+            # for head-to-head, by position in ps: s = your team, o = against you, x = spectating; and their score
+            mine = (r.get("me") or {}).get("team")
+            row["pt"] = "".join("x" if pl.get("team") in ("spectator", "spectators", "", None) else
+                                ("s" if pl.get("team") == mine else "o") if mine in ("red", "blue") and pl.get("team") in ("red", "blue") else "o"
+                                for pl in others)
+            row["psc"] = [pl.get("score", 0) for pl in others]
             out.append(row)
             for sid, n in (r.get("names") or {}).items():
                 c = names.setdefault(sid, {}); c[n] = c.get(n, 0) + 1

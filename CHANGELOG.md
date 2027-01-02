@@ -1,5 +1,17 @@
 # Changelog
 
+## 0.10.27
+
+- **Progress (Matches → Overview).** Compares your stats with the period before: this week against last week, the last 3 months against the 3 months before, or your last 10/20/50/100 games against the ones before them. One line sums it up, and each stat (K/D, win rate, damage, score, Rail/LG/Rocket accuracy, impressives) shows a green or red arrow. Small changes count as "about the same".
+- **Trend on the chart.** The Trend button draws each weapon's average over the last few games as a bold line, with the single games faded behind it. It's off by default. The chart has a new Last 10 option.
+- **Head-to-head.** Click a player in Rivals, or pick one in the Player filter. **Against them:** your record, kills each way and K/D against them, how often you outscored them, by map, and your latest games against them. **As teammates:** your record together against your win rate without them, your K/D with them, your scores side by side, by map, and your latest games together.
+- **Share card.** "Share card" in a game's summary makes a 1200×630 picture for Discord: map, result, your stats, accuracy by weapon and highlights. Copy it, or save it as a PNG.
+- **Filters are easier to see.** Filters you've set turn orange, a Reset filters button clears them, and Stat line, Rivals, Best games and Games show which filters they cover.
+- **Videos:** click a row to open its details and Re-render without playing the video.
+- **Escape** closes the window on top: a picture, the share card, the render window or a game's summary.
+- Hide HUD also hides the team list in team modes.
+- Fixed: the Player filter left out games where that player left before the end.
+
 ## 0.10.26
 
 **The first scan after updating takes longer:** direct rocket results changed, so every demo is checked again once.

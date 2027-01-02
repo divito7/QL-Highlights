@@ -22,7 +22,11 @@ Finds your best moments in **Quake Live** demos and turns them into video clips.
   - a round-by-round view with your damage and kills;
   - an event log;
   - accuracy trends by weapon, weapons by map and map win rates;
-  - rivals (who you kill most, who kills you most), grouped by SteamID so name changes and alt accounts count as one player.
+  - progress against the period before (or your games before), with green and red arrows;
+  - rivals (who you kill most, who kills you most), grouped by SteamID so name changes and alt accounts count as one player;
+  - head-to-head with any player: your record against them and as teammates, kills, K/D and scores.
+
+  Any game makes a share card (a picture for Discord) with your stats and highlights.
 
   From any game you can watch it, save part of it as its own demo, or render a round or a highlight.
 - **Scans**: every scan is saved with its settings and results, to reopen without scanning again.

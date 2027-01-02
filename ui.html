@@ -257,12 +257,20 @@
                 font-size: 12.5px; white-space: nowrap; display: none; box-shadow: 0 6px 18px rgba(0,0,0,.45); z-index: 3; }
   .chart .tip .r { display: flex; align-items: center; gap: 7px; } .chart .tip .r b { margin-left: auto; padding-left: 14px; font-variant-numeric: tabular-nums; }
   .chart .tip .sw { width: 10px; height: 3px; border-radius: 2px; }
+  #vBody tr[data-v] { cursor: pointer; }
   .rivals { display: grid; grid-template-columns: repeat(auto-fill, minmax(260px, 1fr)); gap: 10px; }
   .rival { background: var(--panel2); border: 1px solid var(--line); border-radius: 8px; padding: 11px 14px; cursor: pointer; }
   .rival:hover { border-color: #444b57; }
   .rival .cap { color: var(--dim); font-size: 12px; } .rival b { font-size: 19px; } .rival .n { color: var(--dim); margin-left: 6px; }
   .rival .sid { color: var(--dim); font-size: 11.5px; font-family: Consolas, monospace; }
   .an-grid { display: grid; grid-template-columns: 1fr 1fr; gap: 14px 28px; }
+  /* Head-to-head with the player picked */
+  .h2h-head { font-size: 14px; margin: -4px 0 12px; }
+  .h2h-head b.up { color: var(--ok); } .h2h-head b.down { color: var(--bad); }
+  .h2h-last { display: flex; gap: 5px; flex-wrap: wrap; }
+  .h2h-last .res { cursor: pointer; min-width: 26px; padding: 3px 6px; }
+  .h2h-maps td .bar { margin: 0; height: 6px; width: 90px; display: inline-block; vertical-align: middle; }
+  .h2h-maps td .bar i { background: var(--ok); }
   .an-grid table td, .an-grid table th { padding: 5px 8px; }
   .an-grid th { position: static; cursor: default; }
 
@@ -305,6 +313,15 @@
   .mt-search svg { position: absolute; left: 9px; width: 13px; height: 13px; color: var(--dim); pointer-events: none; }
   .mt-search input[type=text] { padding-left: 28px; width: 170px; }
   .mt-search .chip { height: 30px; line-height: 28px; padding: 0 10px 0 26px; border-radius: 7px; cursor: pointer; font-size: 13px; }
+  .mt-bar select.set, .mt-bar input.set { border-color: var(--accent); color: var(--accent); }
+  #mtPWrap.set svg { color: #1b1408; z-index: 1; }
+  .mt-search .chip { background: var(--accent); border-color: var(--accent); color: #1b1408; font-weight: 600; }
+  .mt-acth { display: flex; align-items: center; gap: 14px; flex-wrap: wrap; margin-bottom: 12px; }
+  .mt-acth .h3 { margin: 0; }
+  .mt-act { margin-left: auto; justify-content: flex-end; font-size: 12.5px; color: var(--dim); display: flex; flex-wrap: wrap; gap: 5px; align-items: center; }
+  .mt-act .chip { font-size: 12px; }
+  .mt-act .chip.set { background: var(--accent); border-color: var(--accent); color: #1b1408; font-weight: 600; }
+  #mtReset { border-color: var(--accent); color: var(--accent); }
   .vsep { width: 1px; height: 20px; background: var(--line); margin: 0 4px; }
   .mt-min { display: inline-flex; align-items: center; gap: 6px; font-size: 13px; color: var(--dim); }
   .mt-min input[type=number] { width: 52px; text-align: center; padding: 0 4px; }
@@ -319,6 +336,14 @@
   .strip .tile b { font-size: 19px; }
   .strip .tile b small { font-size: 13px; }
   .strip .tile span { font-size: 12px; }
+  /* Progress: this period against the one before */
+  .pg-head { font-size: 14px; margin: -4px 0 12px; }
+  .pg-head b.up { color: var(--ok); } .pg-head b.down { color: var(--bad); }
+  .strip.pg { grid-template-columns: repeat(auto-fill, minmax(150px, 1fr)); }
+  .strip.pg .tile em { display: block; font-style: normal; font-size: 12.5px; font-weight: 600; margin-top: 2px; font-variant-numeric: tabular-nums; }
+  .strip.pg .tile em.up { color: var(--ok); } .strip.pg .tile em.down { color: var(--bad); } .strip.pg .tile em.same { color: var(--dim); font-weight: 400; }
+  #mtTrend.on { border-color: var(--accent); color: var(--accent); }
+  .strip.pg .tile small.was { display: block; color: var(--dim); font-size: 12px; }
   .res { display: inline-block; min-width: 22px; text-align: center; font-weight: 700; font-size: 12px; border-radius: 4px; padding: 1px 6px; }
   .res.W { background: rgba(10, 172, 35, .18); color: #4fd468; } .res.L { background: rgba(220, 60, 61, .18); color: #f07576; } .res.D { background: var(--panel2); color: var(--dim); }
   #mtTable td { white-space: nowrap; }
@@ -619,6 +644,7 @@
         <span class="vsep"></span>
         <select id="mtHLW" title="Only highlights with this weapon"><option value="">Any weapon</option><option>Railgun</option><option>Lightning</option><option>Rocket</option><option>Grenade</option><option>Shotgun</option><option>Plasma</option></select>
         <label class="mt-min" title="Only games with at least this many of the highlights picked (0: any)">At least <input type="number" id="mtHLMin" min="0" max="50" value="0"> highlights</label>
+        <button class="btn sm" id="mtReset" style="display:none" title="Show every game in the range again: game type, map, result, player, weapon, highlights">Reset filters</button>
         <span class="mt-end"><span class="dim" id="mtInfo"></span>
           <button class="btn sm" id="mtUse" title="Find the highlights of the listed games that haven't been checked yet (every finder but Kills on / Deaths from players, with your thresholds), then open all the listed games' highlights on the Moments tab. Your Scan tab settings stay as they are.">Scan these games</button></span>
       </div>
@@ -627,7 +653,7 @@
     <div id="mtEmpty" class="card empty" style="display:none"></div>
     <div id="mtBody">
       <div class="viewbar"><div class="seg big" id="mtView"><button data-v="overview">Overview</button><button data-v="weapons">Weapons</button><button data-v="maps">Maps</button></div>
-        <span class="dim" id="mtViewNote"></span></div>
+        <span class="mt-act" id="mtViewNote" style="margin-left:auto"></span></div>
       <div id="mvWeapons" class="mview">
         <div class="card"><div class="card-head"><h2>Weapon performance</h2><span class="summary" id="wpSum"></span></div>
           <div class="wtable-wrap"><table class="wtable" id="wpTable"></table></div>
@@ -650,33 +676,51 @@
           </tr></thead><tbody id="mpRows"></tbody></table></div>
       </div>
       <div id="mvOverview" class="mview">
+      <div class="card" id="h2hCard" style="display:none">
+        <div class="card-head"><h2 id="h2hTitle">Head-to-head</h2><span class="summary" id="h2hSum"></span>
+          <div class="seg" id="h2hSide" style="margin-left:12px"><button data-s="o">Against them</button><button data-s="s">As teammates</button></div></div>
+        <div class="h2h-head" id="h2hHead"></div>
+        <div class="strip pg" id="h2hTiles"></div>
+        <div class="an-grid" style="margin-top:14px">
+          <div><div class="h3" id="h2hMapsH">By map, against them</div><table class="h2h-maps"><thead><tr><th>Map</th><th class="num">Games</th><th class="num">Won–lost</th><th>Win rate</th><th class="num" id="h2hKH" title="Your kills on them, their kills on you">Kills</th></tr></thead><tbody id="h2hMaps"></tbody></table></div>
+          <div><div class="h3" id="h2hLastH">Latest games against them</div><div class="h2h-last" id="h2hLast"></div><div class="note" id="h2hLastNote"></div></div>
+        </div>
+        <div class="note" id="h2hNote"></div>
+      </div>
       <div class="card">
-        <div class="h3">Stat line</div><div class="strip" id="mtTiles"></div>
+        <div class="mt-acth"><div class="h3">Stat line</div><div class="mt-act"></div></div><div class="strip" id="mtTiles"></div>
         <div class="wrow" style="margin-top:6px">
           <div><div class="h3">Frags by weapon</div><div id="mtFragsW"></div></div>
           <div><div class="h3">Deaths by weapon</div><div id="mtDeathsW"></div></div>
         </div>
       </div>
+      <div class="card" id="pgCard">
+        <div class="card-head"><h2>Progress</h2><span class="summary" id="pgSum"></span><div class="seg nSel" id="pgN" style="margin-left:12px"></div></div>
+        <div class="pg-head" id="pgHead"></div>
+        <div class="strip pg" id="pgTiles"></div>
+        <div class="note" id="pgNote"></div>
+      </div>
       <div class="card">
         <div class="chart-head">
           <div class="seg" id="mtMetric"></div>
           <div class="series" id="mtSeries"></div>
-          <div class="grow seg" id="mtN"></div>
+          <button class="btn sm" id="mtTrend" title="Show the trend: each weapon's average over the last few games as a bold line, with the single games faded behind it">Trend</button>
+          <div class="grow seg nSel" id="mtN"></div>
         </div>
         <div class="chart" id="mtChart"></div>
         <div class="note" id="mtChartNote"></div>
       </div>
       <div class="card">
-        <div class="h3">Rivals</div><div class="rivals" id="mtRivals"></div>
+        <div class="mt-acth"><div class="h3">Rivals</div><div class="mt-act"></div></div><div class="rivals" id="mtRivals"></div>
         <div class="an-grid" style="margin-top:6px">
           <div><div class="h3">You killed most</div><table><thead><tr><th>Player</th><th class="num">Kills</th><th class="num">Their kills on you</th><th class="num" title="Your kills on them minus their kills on you">+/−</th><th class="num">Games</th></tr></thead><tbody id="mtTopK"></tbody></table></div>
           <div><div class="h3">Killed you most</div><table><thead><tr><th>Player</th><th class="num">Deaths</th><th class="num">Your kills on them</th><th class="num" title="Your kills on them minus their kills on you">+/−</th><th class="num">Games</th></tr></thead><tbody id="mtTopD"></tbody></table></div>
         </div>
         <div class="note">Players are grouped by SteamID, so name changes don't split them. Hover a name for their other aliases; click a row to see only games with that player.</div>
       </div>
-      <div class="card"><div class="h3">Best games</div><div class="best" id="mtBest"></div></div>
+      <div class="card"><div class="mt-acth"><div class="h3">Best games</div><div class="mt-act"></div></div><div class="best" id="mtBest"></div></div>
       <div class="card">
-        <div class="h3">Games</div>
+        <div class="mt-acth"><div class="h3">Games</div><div class="mt-act"></div></div>
         <table id="mtTable"><thead><tr>
           <th style="width:72px"></th><th data-s="when">Date</th><th data-s="map">Map</th><th data-s="type">Type</th><th data-s="result">Result</th>
           <th data-s="score" class="num">Score</th><th data-s="kills" class="num">Kills</th><th data-s="deaths" class="num">Deaths</th><th data-s="kd" class="num">K/D</th>
@@ -698,6 +742,13 @@
     <div class="wz-foot"><span class="note" id="wzNote"></span><button class="btn" id="wzBack">Back</button><button class="btn main" id="wzNext">Next</button></div>
   </div></div>
   <div class="modal" id="mtModal"><div class="box" id="mtDetail"></div></div>
+  <div class="modal" id="shareModal"><div class="box" style="width:min(1000px,100%)">
+    <div class="card-head"><h2>Share this game</h2><span class="summary">A picture of the game for Discord or anywhere else</span><button class="btn" id="shClose">Close</button></div>
+    <img id="shImg" alt="Match card" style="width:100%;border-radius:8px;display:block;background:#0b0c0e">
+    <div class="row" style="margin-top:14px;gap:8px"><span class="dim" id="shMsg" style="font-size:13px"></span>
+      <button class="btn" id="shSave" style="margin-left:auto" title="Save it as a PNG file">Save PNG</button>
+      <button class="main btn" id="shCopy" title="Copy the picture, then paste it into Discord with Ctrl+V">Copy image</button></div>
+  </div></div>
   <div class="modal" id="rendModal"><div class="box" id="rendBox" style="width:min(900px,100%)"></div></div>
   <img id="shotPop" alt="">
   <div class="modal" id="shotView" style="align-items:center;z-index:40;cursor:zoom-out"><img id="shotBig" alt="" style="max-width:96vw;max-height:94vh;border-radius:8px"></div>
@@ -800,7 +851,7 @@
 <script nonce="__NONCE__">
 const KEY = "__KEY__";
 // On-screen options for renders and Preview (render.CLEAN): ticked ones are set for the video only, never in the user's WolfcamQL
-const CLEAN_OPTS = [["hud", "Hide HUD", "Nothing drawn over the game: no health, armor, scores, timer, crosshair, chat or medals. Frag messages stay unless you tick Hide frag messages too (the gun and teammate arrows have their own options)"],
+const CLEAN_OPTS = [["hud", "Hide HUD", "Nothing drawn over the game: no health, armor, scores, timer, team list, crosshair, chat or medals. Frag messages stay unless you tick Hide frag messages too (the gun and teammate arrows have their own options)"],
   ["gun", "Hide gun", "No weapon in view"], ["gunstill", "Still gun", "The weapon stays still instead of bobbing as you move"],
   ["crosshair", "Hide crosshair", ""], ["chat", "Hide chat", "No chat or team chat lines"],
   ["fragmsg", "Hide frag messages", "No text in the middle of the screen: \"You fragged …\", and also other messages shown there, such as round countdowns"],
@@ -1275,6 +1326,7 @@ const WCOL = {Rail: "#14c513", LG: "#ffffb0", Rocket: "#ef4a3c", Plasma: "#b46cf
 const WORDER = ["Rail", "LG", "Rocket", "Plasma", "Shotgun", "Grenade", "HMG", "MG", "BFG", "Other"];
 const WMIN = {Rail: 3, Rocket: 5, LG: 40, Plasma: 20, Grenade: 5, HMG: 20, MG: 20, BFG: 3};      // no shotgun: its shots can't be counted      // fewest shots for a game's accuracy to count
 const METRICS = [["acc", "Accuracy"], ["score", "Score"], ["kills", "Kills"], ["dmg", "Damage"], ["kd", "K/D"]];
+let MTP = null, mtPrevSpan = null;
 let MT = null, MTF = [], mtRange = localStorage.mtRange || "last_90", mtMetric = "acc", mtN = 0, mtSort = "when", mtDir = -1, mtPage = 1, mtPer = +(localStorage.mtPer || 50),
     mtPlayer = "", mtOff = new Set(JSON.parse(localStorage.mtOff2 || '["Plasma","Grenade","HMG","MG","BFG"]'));
 const shotUrl = (f, size) => `/api/shot?k=${KEY}&f=${encodeURIComponent(f)}&size=${size || "thumb"}`;
@@ -1359,6 +1411,12 @@ function drawHLChips(list) {
     mtHLK.has(b.dataset.k) ? mtHLK.delete(b.dataset.k) : mtHLK.add(b.dataset.k); mtPage = 1; mtFilter(); });
 }
 
+$("mtReset").onclick = () => {
+  ["mtType", "mtMap", "mtRes", "mtHLW"].forEach(id => $(id).value = ""); $("mtHLMin").value = 0;
+  mtPlayer = ""; mtHLK.clear(); mtPage = 1; mtFilter();
+};
+let h2hSide = "o", h2hFor = "", MTNP = null;
+document.querySelectorAll("#h2hSide [data-s]").forEach(b => b.onclick = () => { h2hSide = b.dataset.s; drawH2H(); });
 $("mtPlayer").onclick = () => { mtPlayer = ""; mtPage = 1; mtFilter(); setTimeout(() => $("mtPS").focus(), 0); };
 let mtPHits = [], mtPHl = 0;
 function mtPSearch() {
@@ -1398,18 +1456,38 @@ function mtFilter() {
   const map = $("mtMap").value;
   drawHLChips(inRange);
   const hlMin = +$("mtHLMin").value || 0, hlOn = mtHLK.size || $("mtHLW").value || hlMin > 0;
-  MTF = inRange.filter(m => (!map || m.map === map) && (!res || m.result === res)
-    && (!hlOn || (m.hl && hlOf(m).length >= Math.max(1, hlMin)))
-    && (!mtPlayer || (m.ps ? m.ps.some(i => canon(MT.pids[i]) === mtPlayer)
-                           : [...Object.keys(m.killed || {}), ...Object.keys(m.killedBy || {})].some(s => canon(s) === mtPlayer))));
+  const keep0 = m => (!map || m.map === map) && (!res || m.result === res) && (!hlOn || (m.hl && hlOf(m).length >= Math.max(1, hlMin)));
+  const keep = m => keep0(m)
+    && (!mtPlayer || (m.ps && m.ps.some(i => canon(MT.pids[i]) === mtPlayer))      // on the scoreboard, or left before the end
+                  || [...Object.keys(m.killed || {}), ...Object.keys(m.killedBy || {})].some(s => canon(s) === mtPlayer));
+  MTF = inRange.filter(keep);
+  MTNP = mtPlayer ? inRange.filter(keep0) : null;        // the same games without the player filter, for Head-to-head's "without them"
   MTF.sort((x, y) => x.when < y.when ? -1 : 1);
+  if (mtN && mtN >= MTF.length) mtN = 0;        // a Last N the games can't fill is All, for the chart and Progress alike
+  // Progress compares with the period before, with the same filters
+  const pv = prevSpan(mtRange, a, b);
+  MTP = pv ? MT.list.filter(m => m.played && m.me && m.date >= isoDay(pv[0]) && m.date <= isoDay(pv[1]) && (!type || m.type === type) && keep(m)) : null;
+  mtPrevSpan = pv;
   const all = MT.indexed + MT.unindexed;
   $("mtIdx").innerHTML = (MT.unindexed ? `<b>${fmtN(MT.indexed)}</b> of ${fmtN(all)} demos indexed` : `All ${fmtN(all)} demos indexed`)
     + (MT.stale ? ` · <span title="Games read by an older version: player names (e.g. 'Wai Chang' shown as 'Chang') or weapon accuracy counted the old way. A quick re-read fixes them.">${fmtN(MT.stale)} need a quick refresh</span>` : "");
   $("mtIndex").style.display = MT.unindexed || MT.stale ? "" : "none";
   $("mtIndex").textContent = MT.unindexed ? "Index new demos" : "Refresh old games";
   $("mtPS").style.display = mtPlayer ? "none" : "";
-  $("mtPlayer").style.display = mtPlayer ? "" : "none";
+  $("mtPlayer").style.display = mtPlayer ? "" : "none"; $("mtPWrap").classList.toggle("set", !!mtPlayer);
+  [["mtType", type], ["mtMap", map], ["mtRes", res], ["mtHLW", $("mtHLW").value], ["mtHLMin", hlMin > 0]].forEach(([id, v]) => $(id).classList.toggle("set", !!v));
+  $("mtReset").style.display = type || map || res || mtPlayer || hlOn ? "" : "none";
+  // what these games are, repeated above Best games and Games, far below the filter bar
+  const rl = mtRange === "custom" ? [from, to].filter(Boolean).join(" to ") || "Custom" : (RANGES.find(x => x[0] === mtRange) || [, "All"])[1];
+  const act = [[rl, mtRange !== "all"], [type ? $("mtType").selectedOptions[0].textContent : "All game types", !!type], [map || "All maps", !!map],
+    [res === "W" ? "Wins" : res === "L" ? "Losses" : "Wins and losses", !!res]];
+  if (mtPlayer) act.push(["With " + pName(mtPlayer), true]);
+  if ($("mtHLW").value) act.push([`Games with ${$("mtHLW").value} highlights`, true]);
+  if (mtHLK.size) act.push([[...mtHLK].map(hlName).join(", "), true]);
+  if (hlMin > 0) act.push([`At least ${hlMin} highlight${hlMin === 1 ? "" : "s"}`, true]);
+  const actH = "Showing " + act.map(([t, on]) => `<span class="chip${on ? " set" : ""}">${esc(t)}</span>`).join("") +
+    ` <span>· ${fmtN(MTF.length)} game${MTF.length === 1 ? "" : "s"}</span>`;
+  document.querySelectorAll(".mt-act").forEach(el => el.innerHTML = actH);
   $("mtPlayer").innerHTML = mtPlayer ? `${esc(pName(mtPlayer))} &nbsp;✕` : "";
   $("mtInfo").textContent = `${MTF.length} game${MTF.length === 1 ? "" : "s"}`;
   // the button is for games not checked yet; with highlight filters on, those can't match, so count them from the range
@@ -1423,7 +1501,7 @@ function mtFilter() {
   $("mtEmpty").style.display = none ? "" : "none"; $("mtEmpty").innerHTML = none;
   $("mtBody").style.display = none ? "none" : "";
   if (none) return;
-  drawView(); drawTiles(); drawWeaponBars(); drawChart(); drawRivals(); drawBest(); drawMtRows();     // keeps the page while indexing refreshes the data
+  drawView(); drawH2H(); drawTiles(); drawWeaponBars(); drawChart(); drawProgress(); drawRivals(); drawBest(); drawMtRows();     // keeps the page while indexing refreshes the data
 }
 
 function sum(list, f) { return list.reduce((s, m) => s + (f(m) || 0), 0); }
@@ -1455,11 +1533,283 @@ function weaponBar(field) {
 }
 function drawWeaponBars() { $("mtFragsW").innerHTML = weaponBar("fragsW"); $("mtDeathsW").innerHTML = weaponBar("deathsW"); }
 
+// ---- match card: a 1200 x 630 picture of one game (the size Discord and most sites preview whole)
+function shareCard(r, m) {
+  const W = 1200, H = 630, c = document.createElement("canvas"); c.width = W; c.height = H;
+  const x = c.getContext("2d"), me = r.me || {}, F = "'Segoe UI', system-ui, sans-serif";
+  const col = {bg: "#111317", panel: "#1a1d23", panel2: "#22262e", line: "#2e333d", text: "#e6e8ec", dim: "#9aa1ad", accent: "#e8a33d", ok: "#5cc47f", bad: "#e5605a"};
+  const font = (sz, wt = 400) => x.font = `${wt} ${sz}px ${F}`;
+  const text = (t, px, py, {sz = 16, wt = 400, c: cl = col.text, al = "left", max} = {}) => { font(sz, wt); x.fillStyle = cl; x.textAlign = al; x.fillText(String(t), px, py, max); return x.measureText(String(t)).width; };
+  const rr = (px, py, w, h, rad, fill, stroke) => { x.beginPath(); x.roundRect(px, py, w, h, rad); if (fill) { x.fillStyle = fill; x.fill(); } if (stroke) { x.strokeStyle = stroke; x.lineWidth = 1; x.stroke(); } };
+  // background: dark with a wash of the result's colour from the top right
+  x.fillStyle = col.bg; x.fillRect(0, 0, W, H);
+  const resCol = r.result === "W" ? col.ok : r.result === "L" ? col.bad : col.dim;
+  const g = x.createRadialGradient(W, 0, 40, W, 0, 700); g.addColorStop(0, resCol + "33"); g.addColorStop(1, "transparent"); x.fillStyle = g; x.fillRect(0, 0, W, H);
+  x.fillStyle = col.accent; x.fillRect(0, 0, W, 6);
+  // header: map, mode and date; result and score on the right
+  const typeName = {CA: "Clan Arena", "1v1": "Duel", FFA: "Free for all", TDM: "Team deathmatch", CTF: "Capture the flag", FT: "Freeze Tag"}[r.type] || r.type || "";
+  text(r.map || "", 48, 82, {sz: 50, wt: 700, max: 720});
+  const dur = r.dur ? ` · ${Math.floor(r.dur / 60)}:${String(r.dur % 60).padStart(2, "0")}` : "";
+  text(`${typeName} · ${r.when || ""}${dur}`, 50, 116, {sz: 20, c: col.dim});
+  const resTxt = r.result === "W" ? "WIN" : r.result === "L" ? "LOSS" : r.result === "D" ? "DRAW" : "";
+  if (resTxt) { font(30, 800); const w = x.measureText(resTxt).width + 44; rr(W - 48 - w, 44, w, 50, 10, resCol + "2a", resCol); text(resTxt, W - 48 - w / 2, 80, {sz: 30, wt: 800, c: resCol, al: "center"}); }
+  if (r.first) text(r.first.join(" – "), W - 48, 126, {sz: 24, wt: 600, al: "right"});
+  // player line: name and place on the scoreboard
+  const ranked = (r.players || []).filter(p => p.team !== "spectator" && p.team !== "spectators").sort((a, b) => b.score - a.score);
+  const place = ranked.findIndex(p => p.sid === S.me) + 1, ord = n => n + (n % 100 >= 11 && n % 100 <= 13 ? "th" : ["th", "st", "nd", "rd"][n % 10] || "th");
+  const nw = text(me.name || "You", 48, 178, {sz: 28, wt: 700, c: col.accent, max: 600});
+  if (place && ranked.length > 2) text(`${ord(place)} of ${ranked.length} by score`, 48 + Math.min(nw, 600) + 16, 178, {sz: 20, c: col.dim});
+  // stat tiles
+  const kd = me.deaths ? (me.kills / me.deaths).toFixed(2) : String(me.kills || 0);
+  const tiles = [[me.score, "score"], [`${me.kills}/${me.deaths}`, `kills / deaths · ${kd}`], [fmtN(me.dmg || 0), "damage"], [`${me.acc}%`, "accuracy"],
+    [me.imp || 0, "impressives"], r.type === "CA" ? [`${r.fb || 0}/${r.fd || 0}`, "first bloods / deaths"] : [me.exc || 0, "excellents"]];
+  const tw = (W - 96 - 5 * 12) / 6;
+  tiles.forEach(([b, l], i) => { const px = 48 + i * (tw + 12); rr(px, 204, tw, 96, 10, col.panel, col.line);
+    text(b, px + 18, 252, {sz: 34, wt: 700, max: tw - 30}); text(l, px + 18, 282, {sz: 15, c: col.dim, max: tw - 30}); });
+  // weapons: accuracy bars with hits / shots and frags
+  const wacc = m.wacc || {}, fr = r.fragsW || {};
+  const ws = WORDER.filter(w => wacc[w] && WMIN[w] && wacc[w][0] >= WMIN[w]).slice(0, 5);
+  text("WEAPONS", 48, 344, {sz: 15, wt: 700, c: col.accent});
+  if (!ws.length) text("No per-weapon numbers for this game.", 48, 378, {sz: 17, c: col.dim});
+  ws.forEach((w, i) => { const py = 362 + i * 46, a = Math.min(100, 100 * wacc[w][1] / wacc[w][0]);
+    x.fillStyle = WCOL[w]; x.fillRect(48, py + 8, 12, 12);
+    text(w, 70, py + 20, {sz: 18, wt: 600});
+    rr(160, py + 6, 300, 16, 8, col.panel2); if (a > 0) rr(160, py + 6, Math.max(8, 3 * a), 16, 8, WCOL[w]);
+    text(`${Math.floor(a)}%`, 476, py + 21, {sz: 19, wt: 700});
+    text(`${wacc[w][1]}/${wacc[w][0]} · ${fr[w] || 0} frag${fr[w] === 1 ? "" : "s"}`, 536, py + 21, {sz: 16, c: col.dim}); });
+  // right column: highlights and who you fought most
+  const RX = 760;
+  text("HIGHLIGHTS", RX, 344, {sz: 15, wt: 700, c: col.accent});
+  const cnt = {}; (m.hl || []).filter(hlKeep).forEach(h => cnt[h[0]] = (cnt[h[0]] || 0) + 1);
+  const hl = Object.entries(cnt);
+  if (!hl.length) text(m.hl ? "None found" : "Not looked through yet", RX, 378, {sz: 17, c: col.dim});
+  let hx = RX, hy = 362;
+  hl.slice(0, 8).forEach(([k, n]) => { const t = hlName(k) + (n > 1 ? ` ×${n}` : ""); font(16, 600); const w = x.measureText(t).width + 26;
+    if (hx + w > W - 48) { hx = RX; hy += 40; } if (hy > 450) return;
+    rr(hx, hy, w, 30, 15, col.panel2, col.line); text(t, hx + 13, hy + 21, {sz: 16, wt: 600}); hx += w + 8; });
+  const names = r.names || {}, top = o => Object.entries(o || {}).sort((a, b) => b[1] - a[1])[0];
+  const vk = top(r.killed), kb = top(r.killedBy);
+  let fy = 520;
+  if (vk) { text("Killed most", RX, fy, {sz: 15, c: col.dim}); text(`${names[vk[0]] || pName(vk[0])} · ${vk[1]}`, RX + 118, fy, {sz: 17, wt: 600, max: W - 48 - RX - 118}); fy += 30; }
+  if (kb) { text("Killed you most", RX, fy, {sz: 15, c: col.dim}); text(`${names[kb[0]] || pName(kb[0])} · ${kb[1]}`, RX + 118, fy, {sz: 17, wt: 600, max: W - 48 - RX - 118}); }
+  // footer
+  x.fillStyle = col.line; x.fillRect(48, H - 52, W - 96, 1);
+  text("QL Highlights", W - 48, H - 22, {sz: 14, wt: 600, c: col.dim, al: "right"});
+  const url = c.toDataURL("image/png"), fname = `${(r.file || "game").replace(/\.dm_\d+$/, "")}-card.png`;
+  $("shImg").src = url; $("shMsg").textContent = "";
+  $("shareModal").classList.add("on");
+  $("shClose").onclick = () => $("shareModal").classList.remove("on");
+  $("shSave").onclick = () => { const a = document.createElement("a"); a.href = url; a.download = fname; a.click(); $("shMsg").textContent = `Saved as ${fname} in your Downloads folder.`; };
+  $("shCopy").onclick = () => c.toBlob(async b => {
+    try { await navigator.clipboard.write([new ClipboardItem({"image/png": b})]); $("shMsg").textContent = "Copied. Paste it into Discord with Ctrl+V."; }
+    catch (e) { $("shMsg").textContent = "Couldn't copy here: use Save PNG instead."; } }, "image/png");
+}
+
+// ---- head-to-head with the player picked (Rivals, or the Player filter)
+function drawH2H() {
+  const card = $("h2hCard");
+  if (!mtPlayer) { card.style.display = "none"; return; }
+  card.style.display = "";
+  const who = esc(pName(mtPlayer)), pct = (w, l) => w + l ? Math.round(100 * w / (w + l)) : null;
+  const A = {g: 0, w: 0, l: 0, d: 0, out: 0, sc: 0}, T = {g: 0, w: 0, l: 0, out: 0, sc: 0}, maps = {}, tmaps = {}, last = [], lastT = [];
+  let k = 0, d = 0, spec = 0, unknown = 0, left = 0;
+  MTF.forEach(m => {
+    Object.entries(m.killed || {}).forEach(([sid, n]) => { if (canon(sid) === mtPlayer) k += n; });
+    Object.entries(m.killedBy || {}).forEach(([sid, n]) => { if (canon(sid) === mtPlayer) d += n; });
+    const at = (m.ps || []).map((i, j) => canon(MT.pids[i]) === mtPlayer ? j : -1).filter(j => j >= 0);
+    if (!at.length) { left++; return; }
+    if (!m.pt) { unknown++; return; }
+    const rel = at.some(j => m.pt[j] === "o") ? "o" : at.some(j => m.pt[j] === "s") ? "s" : "x";
+    if (rel === "x") { spec++; return; }
+    if (rel === "s") {
+      T.g++; if (m.result === "W") T.w++; else if (m.result === "L") T.l++;
+      const theirs = Math.max(...at.filter(j => m.pt[j] === "s").map(j => (m.psc || [])[j] || 0)), o = m.me.score > theirs;
+      T.sc++; if (o) T.out++; T.my = (T.my || 0) + m.me.score; T.k = (T.k || 0) + m.me.kills; T.d = (T.d || 0) + m.me.deaths; T.their = (T.their || 0) + theirs;
+      const mp = tmaps[m.map] || (tmaps[m.map] = {g: 0, w: 0, l: 0, k: 0, d: 0});
+      mp.g++; if (m.result === "W") mp.w++; else if (m.result === "L") mp.l++; mp.k += o ? 1 : 0; mp.d += o ? 0 : 1;
+      lastT.push(m); return;
+    }
+    A.g++; if (m.result === "W") A.w++; else if (m.result === "L") A.l++; else A.d++;
+    const theirs = Math.max(...at.filter(j => m.pt[j] === "o").map(j => (m.psc || [])[j] || 0));
+    A.sc++; if (m.me.score > theirs) A.out++;
+    const mk = sid => Object.entries(m[sid] || {}).reduce((t, [s, n]) => t + (canon(s) === mtPlayer ? n : 0), 0);
+    const mp = maps[m.map] || (maps[m.map] = {g: 0, w: 0, l: 0, k: 0, d: 0});
+    const gk = mk("killed"), gd = mk("killedBy"); A.k = (A.k || 0) + gk; A.dd = (A.dd || 0) + gd;
+    mp.g++; if (m.result === "W") mp.w++; else if (m.result === "L") mp.l++; mp.k += gk; mp.d += gd;
+    last.push(m);
+  });
+  $("h2hTitle").textContent = "Head-to-head: " + pName(mtPlayer);
+  $("h2hSum").textContent = `${MTF.length} game${MTF.length === 1 ? "" : "s"} together in the current range and filters`;
+  if (h2hFor !== mtPlayer) { h2hFor = mtPlayer; h2hSide = !A.g && T.g ? "s" : "o"; }   // a new player: start on the side you've played
+  const tm = h2hSide === "s";
+  document.querySelectorAll("#h2hSide [data-s]").forEach(b => b.classList.toggle("on", b.dataset.s === h2hSide));
+  const wrA = pct(A.w, A.l), wrT = pct(T.w, T.l), both = MTF.length - spec;     // both: games you both played, on either side
+  const bw = mm => { const L = Object.entries(mm).filter(([, v]) => v.w + v.l >= 3).map(([n, v]) => [n, pct(v.w, v.l)]).sort((x, y) => y[1] - x[1]);
+    return L.length >= 2 && L[0][1] !== L.at(-1)[1] ? [L[0], L.at(-1)] : null; };
+  const tile = (b, l, sub = "") => `<div class="tile"><b>${b}</b><span>${l}</span>${sub ? `<small class="was">${sub}</small>` : ""}</div>`;
+  const signed = (v, txt) => `<b style="font-size:inherit;display:inline;color:var(--${v > 0 ? "ok" : v < 0 ? "bad" : "text"})">${v > 0 ? "+" : v < 0 ? "−" : ""}${txt}</b>`;
+  let head, tiles;
+  if (!tm) {                        // against them: record, kills each way, best and worst map
+    const bits = [];
+    if (A.g) bits.push(`Against ${who} you win <b class="${wrA >= 50 ? "up" : "down"}">${wrA == null ? "–" : wrA + "%"}</b> of games (${A.w}–${A.l}${A.d ? `, ${A.d} drawn` : ""})`);
+    const k = A.k || 0, d = A.dd || 0;
+    if (k || d) bits.push(!d ? `they haven't killed you once, you've killed them ${k} time${k === 1 ? "" : "s"}` : !k ? `you haven't killed them yet, they've killed you ${d} time${d === 1 ? "" : "s"}`
+      : k >= d ? `you kill them <b class="up">${(k / d).toFixed(1)} times</b> for each time they kill you` : `they kill you <b class="down">${(d / k).toFixed(1)} times</b> for each time you kill them`);
+    head = bits.length ? bits.join(", and ") + "." : `You haven't played against ${who} in this range.`;
+    const b = bw(maps); if (b) head += ` Best map against them: ${esc(b[0][0])} (${b[0][1]}%); worst: ${esc(b[1][0])} (${b[1][1]}%).`;
+    tiles = [
+      tile(A.g ? `${A.w}–${A.l}` : "–", "record against", wrA == null ? "" : `${wrA}% won`),
+      tile(fmtN(k), "your kills on them", A.g ? `${(k / A.g).toFixed(1)} a game` : ""),
+      tile(fmtN(d), "their kills on you", A.g ? `${(d / A.g).toFixed(1)} a game` : ""),
+      tile(d ? (k / d).toFixed(2) : k ? "∞" : "–", "K/D against them", k || d ? signed(k - d, Math.abs(k - d)) + " kills" : ""),
+      tile(A.sc ? `${Math.round(100 * A.out / A.sc)}%` : "–", "outscored them", A.sc ? `${A.out} of ${A.sc} games against` : ""),
+    ];
+  } else {                          // as teammates: record, against your record without them, scores side by side
+    const inGame = new Set(MTF.map(m => m.file));         // every game they were in, on either side
+    const woAll = (MTNP || []).filter(m => !inGame.has(m.file)), wo = woAll.filter(m => m.result === "W" || m.result === "L");
+    const woW = wo.filter(m => m.result === "W").length, wrW = wo.length ? Math.round(100 * woW / wo.length) : null;
+    const diff = wrT != null && wrW != null && !$("mtRes").value ? wrT - wrW : null;     // wins only against wins only says nothing
+    const myA = T.sc ? T.my / T.sc : 0, thA = T.sc ? T.their / T.sc : 0;
+    const woK = sum(woAll, m => m.me.kills), woD = sum(woAll, m => m.me.deaths);
+    const kdT = T.d ? T.k / T.d : (T.k || 0), kdW = woD ? woK / woD : woK;
+    if (!T.g) head = `You haven't played on ${who}'s team in this range.`;
+    else {
+      head = `With ${who} on your team you win <b class="${wrT >= 50 ? "up" : "down"}">${wrT == null ? "–" : wrT + "%"}</b> of games (${T.w}–${T.l})`;
+      if (diff != null && wo.length >= 5) head += Math.abs(diff) < 2 ? `, about the same as without them (${wrW}%)`
+        : `, <b class="${diff > 0 ? "up" : "down"}">${Math.abs(diff)} points ${diff > 0 ? "more" : "less"}</b> than without them (${wrW}%)`;
+      head += `. You outscored them in ${Math.round(100 * T.out / T.sc)}% of those games, averaging ${myA.toFixed(1)} points to their ${thA.toFixed(1)}.`;
+      const b = bw(tmaps); if (b) head += ` Best map together: ${esc(b[0][0])} (${b[0][1]}%); worst: ${esc(b[1][0])} (${b[1][1]}%).`;
+    }
+    tiles = [
+      tile(T.g ? `${T.w}–${T.l}` : "–", "record as teammates", wrT == null ? "" : `${wrT}% won`),
+      tile(wrW == null ? "–" : wrW + "%", "your win rate without them", wo.length ? `${fmtN(wo.length)} other games` : ""),
+      tile(diff == null ? "–" : signed(diff, Math.abs(diff) + " pts"), "win rate with them vs without", ""),
+      tile(T.g ? kdT.toFixed(2) : "–", "your K/D with them", woAll.length ? `${signed(kdT - kdW >= .005 ? 1 : kdT - kdW <= -.005 ? -1 : 0, Math.abs(kdT - kdW).toFixed(2))} vs ${kdW.toFixed(2)} without` : ""),
+      tile(T.sc ? `${myA.toFixed(1)} : ${thA.toFixed(1)}` : "–", "score / game, you : them", T.sc ? `${signed(myA - thA >= .05 ? 1 : myA - thA <= -.05 ? -1 : 0, Math.abs(myA - thA).toFixed(1))} a game` : ""),
+      tile(T.sc ? `${Math.round(100 * T.out / T.sc)}%` : "–", "outscored them", T.sc ? `${T.out} of ${T.sc} games together` : ""),
+    ];
+  }
+  const rf = $("mtRes").value;
+  if (rf) head += ` <span class="dim">Only ${rf === "W" ? "wins" : "losses"} are shown (the result filter), so the records count ${rf === "W" ? "wins" : "losses"} only.</span>`;
+  $("h2hHead").innerHTML = head;
+  $("h2hTiles").innerHTML = tiles.join("");
+  $("h2hMapsH").textContent = tm ? "By map, as teammates" : "By map, against them";
+  $("h2hLastH").textContent = tm ? "Latest games as teammates" : "Latest games against them";
+  $("h2hKH").textContent = tm ? "You outscored" : "Kills";
+  $("h2hKH").title = tm ? "Games where you scored more than them" : "Your kills on them, their kills on you";
+  const rows = Object.entries(tm ? tmaps : maps).sort((a, b) => b[1].g - a[1].g).slice(0, 8);
+  $("h2hMaps").innerHTML = rows.length ? rows.map(([n, v]) => { const w = pct(v.w, v.l);
+    return `<tr data-map="${esc(n)}" style="cursor:pointer"><td>${esc(n)}</td><td class="num">${v.g}</td><td class="num">${v.w}–${v.l}</td>` +
+      `<td><span class="bar"><i style="width:${w || 0}%"></i></span> ${w == null ? "–" : w + "%"}</td><td class="num">${tm ? `${v.k} (${Math.round(100 * v.k / v.g)}%)` : `${v.k} : ${v.d}`}</td></tr>`; }).join("")
+    : `<tr><td colspan="5" class="dim">No games ${tm ? "as teammates" : "against them"} in this range.</td></tr>`;
+  document.querySelectorAll("#h2hMaps tr[data-map]").forEach(tr => tr.onclick = () => { $("mtMap").value = tr.dataset.map; mtPage = 1; mtFilter(); });
+  const recent = (tm ? lastT : last).slice(-15).reverse();
+  $("h2hLast").innerHTML = recent.map(m => `<span class="res ${m.result || ""}" data-f="${esc(m.file)}" title="${esc(m.when)} · ${esc(m.map)} · you ${m.me.score}">${m.result || "–"}</span>`).join("") || '<span class="dim">None in this range.</span>';
+  $("h2hLastNote").textContent = recent.length ? "Newest first. Click one to open that game." : "";
+  document.querySelectorAll("#h2hLast [data-f]").forEach(el => el.onclick = () => openMatch(el.dataset.f));
+  const extra = [spec ? `${spec} game${spec === 1 ? "" : "s"} where one of you was spectating aren't in either record` : "",
+    left ? `${left} game${left === 1 ? "" : "s"} where one of you left before the end aren't counted (their side is unknown)` : "",
+    unknown ? `${unknown} older game${unknown === 1 ? "" : "s"} without team information aren't counted (their side is unknown)` : ""].filter(Boolean).join("; ");
+  $("h2hNote").textContent = `${h2hSide === "s" ? "K/D and scores count the games with them on your team; \"without them\" is every game in these filters they weren't in." : "Kills and K/D count the games against them."} Players are grouped by SteamID, so their alt accounts count too.${extra ? " " + extra.charAt(0).toUpperCase() + extra.slice(1) + "." : ""} Clear the player filter (✕ next to their name at the top) to go back.`;
+}
+
+// ---- progress: this period against the one before it
+function prevSpan(r, a, b) {       // the period to compare with: the calendar unit before, or as many days before
+  const add = (d, n) => { const x = new Date(d); x.setDate(x.getDate() + n); return x; };
+  switch (r) {
+    case "today": case "yesterday": return [add(a, -1), add(a, -1)];
+    case "this_week": case "last_week": return [add(a, -7), add(a, -1)];
+    case "this_month": case "last_month": return [new Date(a.getFullYear(), a.getMonth() - 1, 1, 12), add(a, -1)];
+    case "this_year": return [new Date(a.getFullYear() - 1, 0, 1, 12), add(a, -1)];
+  }
+  if (!a) return null;              // All, or a custom range with no start: compared by games instead
+  const t = new Date(); t.setHours(12, 0, 0, 0);
+  const end = b && b < t ? b : t, days = Math.round((end - a) / 864e5) + 1;
+  return [add(a, -days), add(a, -1)];
+}
+const pgDay = d => d.toLocaleDateString(undefined, {month: "short", day: "numeric", year: d.getFullYear() === new Date().getFullYear() ? undefined : "numeric"});
+function periodStats(L) {
+  const k = sum(L, m => m.me.kills), d = sum(L, m => m.me.deaths), n = L.length;
+  const dec = L.filter(m => m.result === "W" || m.result === "L"), w = dec.filter(m => m.result === "W").length;
+  const acc = {}; L.forEach(m => Object.entries(m.wacc || {}).forEach(([wp, [sh, h]]) => { const a = acc[wp] || (acc[wp] = [0, 0]); a[0] += sh; a[1] += h; }));
+  return {n, dec: dec.length, kd: d ? k / d : k, wr: dec.length ? 100 * w / dec.length : null,
+    dmg: n ? sum(L, m => m.me.dmg) / n : 0, score: n ? sum(L, m => m.me.score) / n : 0, imp: n ? sum(L, m => m.me.imp) / n : 0, acc};
+}
+// what's compared; pts: a change in percentage points, else a change relative to the old value. same: below this it's
+// "about the same", so a few games' noise doesn't read as progress
+const PG_STATS = [
+  {k: "kd", l: "K/D", f: v => v.toFixed(2), same: .02, rel: true},
+  {k: "wr", l: "Win rate", f: v => Math.round(v) + "%", pts: true, same: 2, need: s => s.dec >= 5},
+  {k: "dmg", l: "Damage / game", f: v => fmtN(Math.round(v)), same: .02, rel: true},
+  {k: "score", l: "Score / game", f: v => v.toFixed(1), same: .02, rel: true},
+  ...[["Rail", 30], ["LG", 400], ["Rocket", 50]].map(([w, min]) => ({k: "acc" + w, l: `${w === "Rail" ? "Rail" : w === "LG" ? "LG" : "Rocket"} accuracy`, w, pts: true, same: 1,
+    f: v => v.toFixed(1) + "%", need: s => (s.acc[w] || [0])[0] >= min})),
+  {k: "imp", l: "Impressives / game", f: v => v.toFixed(1), same: .02, rel: true},
+];
+function pgVal(st, s) { if (s.w) { const a = st.acc[s.w]; return a && a[0] ? 100 * a[1] / a[0] : null; } return st[s.k]; }
+function drawProgress() {
+  const card = $("pgCard"), MIN = 5;
+  let now = MTF, before = MTP, label, was;
+  if (mtN) {                        // Last N on the chart: those games against the N before them
+    now = MTF.slice(-mtN); before = MTF.slice(-2 * mtN, -mtN);
+    label = `Your last ${mtN} games`; was = `the ${before.length < mtN ? before.length : mtN} before them`;
+  } else if (!mtPrevSpan) {         // All / open custom range: the newer half of the games against the older half
+    const N = Math.floor(MTF.length / 2);
+    if (N < MIN) {
+      card.style.display = "";
+      $("pgSum").textContent = `${MTF.length} game${MTF.length === 1 ? "" : "s"}`;
+      $("pgHead").innerHTML = `<span class="dim">Not enough games to compare: it needs at least ${2 * MIN}, your latest games against the ones before them.</span>`;
+      $("pgTiles").innerHTML = ""; $("pgNote").textContent = ""; return;
+    }
+    now = MTF.slice(-N); before = MTF.slice(-2 * N, -N);
+    label = `Your newer ${fmtN(N)} games`; was = `the ${fmtN(N)} before them`;
+  } else {
+    const [a, b] = mtPrevSpan, days = Math.round((b - a) / 864e5) + 1;
+    const unit = {today: "Today", yesterday: "Yesterday", this_week: "This week", last_week: "Last week", this_month: "This month", last_month: "Last month", this_year: "This year"}[mtRange];
+    const prevUnit = {today: "yesterday", yesterday: "the day before", this_week: "last week", last_week: "the week before", this_month: "last month", last_month: "the month before", this_year: "last year"}[mtRange];
+    label = unit || (mtRange === "last_30" ? "The last 30 days" : mtRange === "last_90" ? "The last 3 months" : "This range");
+    was = `${prevUnit || (mtRange === "last_90" ? "the 3 months before" : `the ${days} days before`)} (${a.getTime() === b.getTime() ? pgDay(a) : `${pgDay(a)} – ${pgDay(b)}`})`;
+  }
+  card.style.display = "";
+  const games = n => `${fmtN(n)} game${n === 1 ? "" : "s"}`;
+  $("pgSum").textContent = label.startsWith("Your") ? `${label} against ${was}` : `${label} (${games(now.length)}) against ${was.replace(/ \(.*/, "")} (${games((before || []).length)})`;
+  if (now.length < MIN || !before || before.length < MIN) {
+    $("pgHead").innerHTML = `<span class="dim">Not enough games to compare: it needs at least ${MIN} in ${now.length < MIN ? label.toLowerCase().replace(/^your /, "your ") : was}. Try a longer range.</span>`;
+    $("pgTiles").innerHTML = ""; $("pgNote").textContent = ""; return;
+  }
+  const A = periodStats(now), B = periodStats(before), res = [];
+  PG_STATS.forEach(s => {
+    if (s.need && !(s.need(A) && s.need(B))) return;
+    if (s.k === "wr" && $("mtRes").value) return;        // filtered to wins or losses: 100% against 100% says nothing
+    const v = pgVal(A, s), o = pgVal(B, s);
+    if (v == null || o == null) return;
+    const dlt = v - o, size = s.pts ? Math.abs(dlt) : (o ? Math.abs(dlt) / o : (v ? 1 : 0));
+    res.push({s, v, o, dlt, dir: size < s.same ? 0 : Math.sign(dlt), size: s.pts ? Math.abs(dlt) / 10 : size});
+  });
+  const up = res.filter(r => r.dir > 0), down = res.filter(r => r.dir < 0), same = res.length - up.length - down.length;
+  const chg = r => r.s.pts ? `${r.dlt > 0 ? "+" : "−"}${Math.abs(r.dlt).toFixed(1)} pts`
+    : `${r.dlt > 0 ? "+" : "−"}${r.s.k === "kd" ? Math.abs(r.dlt).toFixed(2) : r.s.f(Math.abs(r.dlt))}${r.o ? ` (${Math.round(100 * Math.abs(r.dlt) / r.o)}%)` : ""}`;
+  const best = up.sort((x, y) => y.size - x.size)[0], worst = down.sort((x, y) => y.size - x.size)[0];
+  const parts = [];
+  if (up.length) parts.push(`<b class="up">better in ${up.length}</b>`);
+  if (down.length) parts.push(`<b class="down">worse in ${down.length}</b>`);
+  if (same) parts.push(`about the same in ${same}`);
+  let head = `Against ${was}: ${parts.join(", ")}.`;
+  if (best) head += ` Biggest gain: ${best.s.l} ${chg(best)}.`;
+  if (worst) head += ` Biggest drop: ${worst.s.l} ${chg(worst)}.`;
+  $("pgHead").innerHTML = head.charAt(0).toUpperCase() + head.slice(1);
+  $("pgTiles").innerHTML = res.map(r => `<div class="tile" title="${esc(r.s.l)}: ${r.s.f(r.v)} now, ${r.s.f(r.o)} before"><b>${r.s.f(r.v)}</b><span>${r.s.l}</span>` +
+    `<em class="${r.dir > 0 ? "up" : r.dir < 0 ? "down" : "same"}">${r.dir ? `${r.dir > 0 ? "▲" : "▼"} ${chg(r)}` : "≈ same"}</em><small class="was">was ${r.s.f(r.o)}</small></div>`).join("");
+  $("pgNote").textContent = `Changes under ${"1 point of accuracy, 2 points of win rate or 2% for the rest"} count as about the same. Fewer games means more luck in the numbers: ${games(now.length)} against ${games(before.length)} here.`;
+}
+
 // ---- trend chart
 $("mtMetric").innerHTML = METRICS.map(([k, l]) => `<button data-m="${k}">${l}</button>`).join("");
-$("mtN").innerHTML = [[20, "Last 20"], [50, "Last 50"], [100, "Last 100"], [0, "All in range"]].map(([n, l]) => `<button data-n="${n}">${l}</button>`).join("");
+document.querySelectorAll(".nSel").forEach(el => el.innerHTML = [[10, "Last 10"], [20, "Last 20"], [50, "Last 50"], [100, "Last 100"], [0, "All in range"]].map(([n, l]) => `<button data-n="${n}">${l}</button>`).join(""));
+let mtTrend = localStorage.mtTrend2 === "1";          // off by default: the games' own lines come first
+$("mtTrend").onclick = () => { mtTrend = !mtTrend; localStorage.mtTrend2 = mtTrend ? "1" : "0"; drawChart(); };
 document.querySelectorAll("#mtMetric button").forEach(b => b.onclick = () => { mtMetric = b.dataset.m; drawChart(); });
-document.querySelectorAll("#mtN button").forEach(b => b.onclick = () => { mtN = +b.dataset.n; drawChart(); });
+document.querySelectorAll(".nSel button").forEach(b => b.onclick = () => { mtN = +b.dataset.n; drawChart(); drawProgress(); });
 function seriesFor() {
   const games = mtN ? MTF.slice(-mtN) : MTF;
   if (mtMetric === "acc") {
@@ -1477,7 +1827,7 @@ function drawChart() {
   document.querySelectorAll("#mtMetric button").forEach(b => b.classList.toggle("on", b.dataset.m === mtMetric));
   // a "last N" that covers the whole range is the same as All: show it as All and grey those buttons out
   if (mtN && mtN >= MTF.length) mtN = 0;
-  document.querySelectorAll("#mtN button").forEach(b => { const n = +b.dataset.n;
+  document.querySelectorAll(".nSel button").forEach(b => { const n = +b.dataset.n;
     b.classList.toggle("on", n === mtN); b.disabled = n !== 0 && n >= MTF.length;
     b.title = b.disabled ? `This range only has ${MTF.length} game${MTF.length === 1 ? "" : "s"}` : ""; });
   const {games, ser, unit, max} = seriesFor(), multi = ser.length > 1 || ser[0].toggle;
@@ -1494,11 +1844,26 @@ function drawChart() {
          `<text x="${pl - 8}" y="${yy + 4}" text-anchor="end" fill="#8a919c" font-size="11">${+v.toFixed(v < 10 && top < 10 ? 1 : 0)}${unit}</text>`; }
   const step = Math.max(1, Math.ceil(n / Math.max(2, Math.floor(iw / 70))));
   games.forEach((m, i) => { if (i % step === 0 || i === n - 1) g += `<text x="${x(i)}" y="${H - 9}" text-anchor="middle" fill="#8a919c" font-size="11">${m.date.slice(5)}</text>`; });
+  // many games: each game's line goes faint and a thick line shows the average of the last `win` games, so the trend
+  // shows through game-to-game noise
+  const smooth = mtTrend && n > 8, win = Math.max(3, Math.min(200, Math.round(n / 15)));
+  $("mtTrend").classList.toggle("on", mtTrend); $("mtTrend").style.display = n > 8 ? "" : "none";
+  if (smooth) on.forEach(s => {        // running sum and count over the window: fast for thousands of games
+    let tot = 0, cnt = 0;
+    s.avg = s.vals.map((v, i) => {
+      if (v != null) { tot += v; cnt++; }
+      const out = s.vals[i - win]; if (i >= win && out != null) { tot -= out; cnt--; }
+      return cnt >= 3 ? tot / cnt : null; });
+  });
+  const line = (vals, attrs) => { let d = "", pen = false;
+    vals.forEach((v, i) => { if (v == null) { pen = false; return; } d += `${pen ? "L" : "M"}${x(i).toFixed(1)},${y(v).toFixed(1)}`; pen = true; });
+    return `<path d="${d}" fill="none" ${attrs} stroke-linejoin="round" stroke-linecap="round"/>`; };
+  on.forEach(s => {                    // with Trend on the games fade back, so the average reads even with thousands of them
+    g += line(s.vals, `stroke="${s.color}" stroke-width="${n > 1000 ? 1 : 2}"${smooth ? ` opacity="${n > 1000 ? .12 : .25}"` : ""}`);
+    if (n <= 60) s.vals.forEach((v, i) => { if (v != null) g += `<circle cx="${x(i)}" cy="${y(v)}" r="2.5" fill="${s.color}"${smooth ? ' opacity=".3"' : ""}/>`; });
+  });
+  if (smooth) on.forEach(s => { g += line(s.avg, `stroke="#111418" stroke-width="6" opacity=".85"`) + line(s.avg, `stroke="${s.color}" stroke-width="3"`); });
   on.forEach(s => {
-    let d = "", pen = false;
-    s.vals.forEach((v, i) => { if (v == null) { pen = false; return; } d += `${pen ? "L" : "M"}${x(i).toFixed(1)},${y(v).toFixed(1)}`; pen = true; });
-    g += `<path d="${d}" fill="none" stroke="${s.color}" stroke-width="2" stroke-linejoin="round" stroke-linecap="round"/>`;
-    if (n <= 60) s.vals.forEach((v, i) => { if (v != null) g += `<circle cx="${x(i)}" cy="${y(v)}" r="2.5" fill="${s.color}"/>`; });
     if (!multi) { const vs = s.vals.filter(v => v != null), avg = vs.reduce((a, b) => a + b, 0) / (vs.length || 1);
       g += `<line x1="${pl}" x2="${W - pr}" y1="${y(avg)}" y2="${y(avg)}" stroke="#e8a33d" stroke-width="1" stroke-dasharray="4 4" opacity=".8"/>` +
            `<text x="${W - pr}" y="${y(avg) - 6}" text-anchor="end" fill="#e8a33d" font-size="11">avg ${+avg.toFixed(mtMetric === "kd" ? 2 : 1)}</text>`; }
@@ -1507,11 +1872,12 @@ function drawChart() {
     `<g id="mtDots"></g><rect x="${pl}" y="0" width="${iw}" height="${H}" fill="transparent" id="mtHit" style="cursor:pointer"/></svg><div class="tip" id="mtTip"></div>`;
   $("mtChartNote").textContent = mtMetric === "acc" && ser[0].toggle
     ? `${games.length === MTF.length ? `All ${games.length} games in the range` : `The last ${games.length} of ${MTF.length} games in the range`}, oldest left. A game only counts for a weapon once you fired enough with it (3 rails, 5 rockets, 40 LG cells, 20 plasma or machine gun shots).` : `${games.length === MTF.length ? `All ${games.length} games in the range` : `The last ${games.length} of ${MTF.length} games in the range`}, oldest left.`;
+  if (smooth) $("mtChartNote").textContent += ` Trend: the bold line is the average of the last ${win} games at each point; the faded lines are the single games.`;
   const hit = $("mtHit"), idxAt = ev => { const r = hit.getBoundingClientRect(), px = (ev.clientX - r.left) / r.width * iw; return Math.max(0, Math.min(n - 1, Math.round(n <= 1 ? 0 : px / iw * (n - 1)))); };
   hit.onmousemove = ev => {
     const i = idxAt(ev), m = games[i], cx = x(i), cr = $("mtCross"); cr.setAttribute("x1", cx); cr.setAttribute("x2", cx); cr.setAttribute("visibility", "visible");
     $("mtDots").innerHTML = on.map(s => s.vals[i] == null ? "" : `<circle cx="${cx}" cy="${y(s.vals[i])}" r="4.5" fill="${s.color}" stroke="#1a1d23" stroke-width="2"/>`).join("");
-    const rows = on.map(s => `<div class="r"><i class="sw" style="background:${s.color}"></i>${s.key}<b>${s.vals[i] == null ? "–" : (+s.vals[i].toFixed(mtMetric === "kd" ? 2 : 0)) + unit}${s.sub && s.sub[i] ? ` <span class="dim">${s.sub[i]}</span>` : ""}</b></div>`).join("");
+    const rows = on.map(s => `<div class="r"><i class="sw" style="background:${s.color}"></i>${s.key}<b>${s.vals[i] == null ? "–" : (+s.vals[i].toFixed(mtMetric === "kd" ? 2 : 0)) + unit}${s.sub && s.sub[i] ? ` <span class="dim">${s.sub[i]}</span>` : ""}${s.avg && s.avg[i] != null ? ` <span class="dim">· avg ${+s.avg[i].toFixed(mtMetric === "kd" ? 2 : 0)}${unit}</span>` : ""}</b></div>`).join("");
     const tip = $("mtTip"); tip.innerHTML = `<div><b>${esc(m.map)}</b> <span class="dim">${esc(m.when)} · ${esc(m.type)}</span> ${m.result ? `<span class="res ${m.result}">${m.result}</span>` : ""}</div>${rows}`;
     tip.style.display = "block"; const box = $("mtChart").clientWidth, tw = tip.offsetWidth, px = cx / W * box;
     tip.style.left = (px + 14 + tw > box ? px - tw - 14 : px + 14) + "px"; tip.style.top = "8px";
@@ -1537,8 +1903,8 @@ $("wmDetailClose").onclick = () => { wmMap = ""; drawWeaponsByMap(); };
 function wAcc(m, w) { const a = (m.wacc || {})[w]; return a && a[0] >= (WMIN[w] || 1) ? Math.min(100, 100 * a[1] / a[0]) : null; }
 function drawView() {
   document.querySelectorAll("#mtView button").forEach(b => b.classList.toggle("on", b.dataset.v === mtViewSel));
+  $("mtViewNote").style.display = mtViewSel === "overview" ? "none" : "";     // Overview's Stat line shows the same line just below
   ["overview", "weapons", "maps"].forEach(v => $("mv" + v[0].toUpperCase() + v.slice(1)).classList.toggle("on", v === mtViewSel));
-  $("mtViewNote").textContent = `${MTF.length} game${MTF.length === 1 ? "" : "s"} in the current range and filters`;
   if (mtViewSel === "weapons") drawWeapons(); else if (mtViewSel === "maps") drawMaps(); else if (MTF.length) requestAnimationFrame(drawChart);
 }
 const WCOLS = ["LG", "Rail", "Rocket", "Plasma", "Shotgun", "Grenade", "HMG", "MG", "BFG", "Gauntlet"];
@@ -1983,6 +2349,7 @@ async function openMatch(file, go) {
       <span class="dim" id="mdMsg" style="margin-left:auto;font-size:13px"></span>
       <button class="btn" id="mdLogBtn" title="Kills, chat and rounds from the demo, and cutting your own clip">Event log</button>
       <button class="btn" id="mdWatch" title="Open the whole game in WolfcamQL to watch it">Watch demo</button>
+      <button class="btn" id="mdShare" title="Make a picture of this game to paste into Discord">Share card</button>
       <button class="btn" id="mdScan" title="Run every finder (except Kills on / Deaths from players) on this game with your settings and list what it finds here">Scan this game</button></div>`;
   $("mtModal").classList.add("on");
   $("mdClose").onclick = () => $("mtModal").classList.remove("on");
@@ -1990,13 +2357,18 @@ async function openMatch(file, go) {
   $("mdLogBtn").onclick = () => toggleLog(r.file);
   $("mdWatch").onclick = () => demoAct("/api/watch", {f: r.file}, "Opening WolfcamQL…");
   $("mdScan").onclick = () => scanGame(r.file);
+  $("mdShare").onclick = () => shareCard(r, m);
   if (go) {          // from a highlight badge: the Rounds tab with your results, highlights first
     evTab = "rounds"; evMineR = true; localStorage.setItem("qlhRoundsMine", "1"); evSort = "hl";
     await toggleLog(r.file);
   }
 }
 $("mtModal").onclick = ev => { if (ev.target.id === "mtModal") $("mtModal").classList.remove("on"); };
-document.addEventListener("keydown", ev => { if (ev.key === "Escape") { if ($("shotView").classList.contains("on")) $("shotView").classList.remove("on"); else $("mtModal").classList.remove("on"); } });
+document.addEventListener("keydown", ev => {       // Escape closes the window on top: picture, share card, render, game
+  if (ev.key !== "Escape") return;
+  const top = ["shotView", "shareModal", "rendModal", "mtModal"].find(id => $(id).classList.contains("on"));
+  if (top) $(top).classList.remove("on");
+});
 
 // ---- scoreboard preview on hover over any thumbnail; click for the full screenshot
 document.addEventListener("mouseover", ev => {
@@ -2707,9 +3079,15 @@ async function loadVideos() {
     <td class="dim" title="${esc(v.scan)}">${esc(v.scan)}</td><td class="dim num">${v.mb} MB</td>
     <td class="acts"><button class="icon-btn" title="Watch it here" data-play="${esc(v.name)}">${ICON.play}</button><button class="icon-btn" title="Show the video in its folder" data-open="${esc(v.name)}">${ICON.folder}</button><button class="icon-btn ${v.demo ? "" : "off"}" ${v.demo ? `title="Show the demo clip in its folder" data-open="${esc(v.demo)}"` : `disabled aria-hidden="true" tabindex="-1"`}>${ICON.demo}</button><button class="icon-btn del" title="Move to the ${BIN()}" data-delv="${esc(v.name)}">${ICON.del}</button></td></tr>`; }).join("");
   document.querySelectorAll("#vBody [data-open]").forEach(a => a.onclick = () => openPath({file: a.dataset.open}));
-  document.querySelectorAll("#vBody [data-play]").forEach(b => b.onclick = () => playVideo(b.dataset.play));
+  document.querySelectorAll("#vBody [data-play]").forEach(b => b.onclick = ev => { ev.stopPropagation();
+    if (VPLAY === b.dataset.play) { const vid = document.querySelector("#vBody tr.vplay video"); if (vid && vid.paused) { vid.play(); return; } }
+    playVideo(b.dataset.play); });
+  // clicking the row opens its details (how it was made, Re-render) without playing it; a second click closes them
+  document.querySelectorAll("#vBody tr[data-v]").forEach(r => r.onclick = ev => {
+    if (ev.target.closest("button, a, input, label")) return;
+    playVideo(r.dataset.v, false, false); });
   document.querySelectorAll("#vBody [data-match]").forEach(a => a.onclick = () => openVideoMatch(a.dataset.match));
-  if (VPLAY && VIDS[VPLAY]) playVideo(VPLAY, true); else VPLAY = null;
+  if (VPLAY && VIDS[VPLAY]) playVideo(VPLAY, true, false); else VPLAY = null;
   document.querySelectorAll("#vBody [data-delv]").forEach(b => b.onclick = () => deleteVideos([b.dataset.delv]));
   document.querySelectorAll("#vBody .vSel").forEach(c => c.onchange = vSelChanged);
   $("vAll").checked = false; vSelChanged();
@@ -2734,7 +3112,7 @@ function closePlayer() {
   document.querySelectorAll("#vBody tr.vplay video").forEach(v => { v.pause(); v.removeAttribute("src"); v.load(); });
   playVideo(VPLAY);                                  // same video again = close
 }
-function playVideo(name, keep) {
+function playVideo(name, keep, auto = true) {
   document.querySelectorAll("#vBody tr.vplay").forEach(r => r.remove());
   document.querySelectorAll("#vBody tr.vopen").forEach(r => r.classList.remove("vopen"));
   document.querySelectorAll("#vBody .icon-btn.playing").forEach(b => b.classList.remove("playing"));
@@ -2745,7 +3123,7 @@ function playVideo(name, keep) {
   const vs = vidSettings(v), src = `/api/video?k=${encodeURIComponent(KEY)}&f=${encodeURIComponent(name)}`;
   const dd = (k, x) => x ? `<dt>${k}</dt><dd>${esc(x)}</dd>` : "";
   row.insertAdjacentHTML("afterend", `<tr class="vplay"><td colspan="7"><div class="vplayer">
-    <video controls autoplay preload="metadata" src="${src}"></video>
+    <video controls ${auto ? "autoplay" : ""} preload="metadata" src="${src}"></video>
     <div class="vinfo"><div class="vhead"><div class="t"><h4>${esc(v.title || name)}</h4><div class="dim">${v.match
         ? `<a class="link" id="vMatch" title="Open this game's summary">${esc([v.map, v.date].filter(Boolean).join(" · "))}</a>` : esc([v.map, v.date].filter(Boolean).join(" · "))}</div></div>
       <div class="vacts">${v.redo ? `<button class="main btn sm" id="vRedo" title="Opens the render window with this clip and its settings, to change the preset, resolution, look or quality. The new video is saved beside this one.">Re-render…</button>`
