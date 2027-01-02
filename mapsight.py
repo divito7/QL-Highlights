@@ -5,7 +5,7 @@ Only solid, visible world brushes block sight. Not walls: clip brushes (not soli
 "surfaceparm trans"), see-through surfaces drawn with alphaFunc (grates, fences), all-invisible brushes, movers such as
 doors (not part of the world model) and curved patches (not brushes). When unsure a point counts as in sight, so a rail
 is called a pixel rail only when walls really hid most of the player."""
-import glob, math, os, re, struct, zipfile
+import glob, math, os, re, struct, time, zipfile
 
 CONTENTS_SOLID = 1
 CONTENTS_TRANSLUCENT = 0x20000000
@@ -95,7 +95,8 @@ class Map:
 
 
 # ---------- finding maps ----------
-_PAKS, _INDEX, _MAPS, _SEE, _FOUND = None, None, {}, {}, {}
+_PAKS, _INDEX, _MAPS, _SEE, _FOUND, _LOOKED = None, None, {}, {}, {}, {}
+_BASE_PAK = re.compile(r"(?i)pak\d+\.pk3")
 
 
 def paks(demo_folder):
@@ -116,7 +117,7 @@ def paks(demo_folder):
         out += sorted(glob.glob(os.path.join(r, "baseq3", "*.pk3")))
         steamapps = os.path.dirname(os.path.dirname(r))
         out += sorted(glob.glob(os.path.join(steamapps, "workshop", "content", "282440", "*", "*.pk3")))
-    _FOUND[demo_folder] = list(dict.fromkeys(out))
+    _FOUND[demo_folder] = list(dict.fromkeys(out)); _LOOKED[demo_folder] = time.time()
     return _FOUND[demo_folder]
 
 
@@ -138,6 +139,7 @@ def _index(demo_folder):
 
 
 _SHADER = re.compile(r"(?m)^\s*([\w/.-]+)\s*\{")
+_COMMENT = re.compile(r"//[^\n]*|/\*.*?\*/", re.S)     # both kinds; the leftmost wins, so "// /*" stays a line comment
 
 def _see_through(pak):
     """Shader names in a pk3's scripts whose drawing has see-through holes (alphaFunc: grates, fences, foliage)."""
@@ -147,7 +149,7 @@ def _see_through(pak):
         with zipfile.ZipFile(pak) as z:
             for n in z.namelist():
                 if not n.lower().startswith("scripts/") or not n.lower().endswith(".shader"): continue
-                text = re.sub(r"//[^\n]*", "", z.read(n).decode("latin-1"))
+                text = _COMMENT.sub(lambda c: "\n" * c.group().count("\n"), z.read(n).decode("latin-1"))
                 i, L = 0, len(text)
                 while True:
                     m = _SHADER.search(text, i)
@@ -165,13 +167,18 @@ def _see_through(pak):
 def maps_for(name, demo_folder):
     """Every version of a map found on this PC, as Map objects (loaded once per process)."""
     out = []
-    for pak, member in _index(demo_folder).get((name or "").lower(), []):
+    idx = _index(demo_folder)
+    if (name or "").lower() not in idx and time.time() - _LOOKED.get(demo_folder, 0) > 60:
+        _FOUND.pop(demo_folder, None); idx = _index(demo_folder)      # a Workshop map subscribed since: look again
+    for pak, member in idx.get((name or "").lower(), []):
         key = (pak, member)
         if key not in _MAPS:
             try:
                 with zipfile.ZipFile(pak) as z: data = z.read(member)
-                base = next((p for p in (_PAKS or []) if os.path.basename(p).lower() == "pak00.pk3"), None)
-                see = _see_through(pak) | (_see_through(base) if base else frozenset())
+                see = _see_through(pak)        # plus Quake Live's own pak00, pak01, …: maps use their base shaders
+                for base in (p for p in (_PAKS or []) if _BASE_PAK.fullmatch(os.path.basename(p))
+                             and os.path.basename(os.path.dirname(p)).lower() == "baseq3"):
+                    see |= _see_through(base)
                 _MAPS[key] = Map(data, see)
             except Exception:
                 _MAPS[key] = None

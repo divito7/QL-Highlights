@@ -75,6 +75,12 @@
   .finder .top { display: flex; align-items: center; gap: 10px; cursor: pointer; color: var(--text); font-weight: 600; font-size: 14px; }
   .finder .info { flex: 1; min-width: 0; }
   .finder .top .name { white-space: nowrap; }
+  .finder.wide { grid-column: 1 / -1; }
+  .ticks { display: flex; flex-wrap: wrap; gap: 6px 14px; font-size: 13px; }
+  .ticks a { color: var(--accent2); text-decoration: none; font-size: 12.5px; } .ticks a:hover { text-decoration: underline; }
+  .ticks label { display: inline-flex; align-items: center; gap: 5px; cursor: pointer; white-space: nowrap; }
+  .finder .ticks { display: flex; flex-wrap: wrap; gap: 6px 14px; margin: 8px 0 0 26px; font-size: 13px; }
+  .finder .ticks label { display: inline-flex; align-items: center; gap: 5px; cursor: pointer; white-space: nowrap; }
   .finder .desc { color: var(--dim); font-size: 12.5px; line-height: 1.45; margin: 3px 0 0 26px; }
   .finder .opts { display: flex; gap: 10px; flex-shrink: 0; padding-left: 16px; border-left: 1px dashed var(--line);
                   align-self: stretch; align-items: center; transition: opacity .15s; }
@@ -103,7 +109,7 @@
   .chips { display: flex; gap: 6px; flex-wrap: wrap; }
   .chips button { background: var(--panel2); border: 1px solid var(--line); color: var(--dim); border-radius: 14px; padding: 4px 11px; cursor: pointer; font: inherit; font-size: 12.5px; }
   .chips button.on { color: #1b1408; background: var(--accent); border-color: var(--accent); }
-  .k-custom { color: #7dd3c0; } .k-kills { color: var(--accent2); } .k-deaths { color: var(--bad); } .k-fragrun { color: #c69cf0; } .k-impressive { color: var(--info); } .k-clutch { color: #f0b35c; } .k-roundkills { color: #ef8f7a; }
+  .k-custom { color: #7dd3c0; } .k-kills, .k-weapons { color: var(--accent2); } .k-deaths { color: var(--bad); } .k-fragrun { color: #c69cf0; } .k-impressive { color: var(--info); } .k-clutch { color: #f0b35c; } .k-roundkills { color: #ef8f7a; }
   .k-flick, .k-midair, .k-multirail, .k-railstreak, .k-railkills, .k-pixelrail { color: var(--ok); } .k-directs { color: var(--warn, #e0a040); } .k-lgkills { color: var(--info); }
   .dim { color: var(--dim); } .ok { color: var(--ok); } .bad { color: var(--bad); }
   .sticky { position: sticky; bottom: 0; background: var(--panel); border-top: 1px solid var(--line); padding: 12px 0 0; margin-top: 10px; display: flex; gap: 12px; align-items: center; }
@@ -118,9 +124,13 @@
   .idchip button:hover, .pchip button:hover { background: var(--panel2); color: var(--bad); }
   .ids input { width: 190px; padding: 4px 9px; font-size: 12.5px; }
   /* player picker on the Scan tab */
-  .ppick { background: var(--panel2); border: 1px solid rgba(232, 163, 61, .6); border-radius: 10px; padding: 12px 16px; }
-  .ppick .lbl { font-size: 11px; letter-spacing: .4px; text-transform: uppercase; color: var(--dim); margin-bottom: 8px; display: block; }
-  .ppick .sel { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; }
+  .inpick { margin: 10px 0 0 26px; display: flex; flex-wrap: wrap; align-items: center; gap: 6px; }
+  .inpick .sel { display: contents; }
+  .inpick .psearch { min-width: 150px; }
+  .inpick .psearch input { padding: 5px 10px; font-size: 13px; }
+  .inpick .tl { font-size: 12px; color: var(--dim); white-space: nowrap; }
+  .inpick .tl a { color: var(--accent2); text-decoration: none; } .inpick .tl a:hover { text-decoration: underline; }
+  .finder:not(:has(.top input:checked)) .inpick { display: none; }
   .pchip { display: inline-flex; align-items: center; gap: 6px; background: var(--accent); color: #1b1408; border-radius: 999px; padding: 3px 4px 3px 11px; font-weight: 600; font-size: 13px; }
   .pchip small { font-weight: 400; opacity: .75; }
   .pchip button { color: #5a3f10; } .pchip button:hover { background: rgba(0,0,0,.12); color: #1b1408; }
@@ -530,9 +540,12 @@
     </div>
     <div class="card">
       <div class="card-head"><h2>What to look for</h2><span class="summary">
-        <button class="btn sm" id="fsUseDefaults" title="Load your scan defaults (Settings → Scan defaults) into every tab">Use my defaults</button>
-        <button class="btn sm" id="fsSaveDefaults" title="Make every tab's settings here your scan defaults">Save as my defaults</button>
-        <span class="dim" id="fsDefMsg" style="font-size:12.5px"></span></span></div>
+        <span class="dim" id="fsDefMsg" style="font-size:12.5px"></span>
+        <button class="btn sm" id="fsAll" title="Tick every finder on this tab (the weapons to look for are ticked in the Weapon kills card)">Tick all</button>
+        <button class="btn sm" id="fsNone" title="Untick every finder on this tab">Untick all</button>
+        <select id="fsProfile" style="width:auto;min-width:170px" title="Load a profile: every tab's finders and thresholds, and the players picked"></select>
+        <button class="btn sm" id="fsSaveProf" title="Save every tab's settings here, and the players picked, as a profile (or as your defaults)">Save as…</button>
+        <button class="btn sm" id="fsDelProf" title="Delete the selected profile" hidden>Delete</button></span></div>
       <div class="mtabs" id="modeTabs"></div>
       <div class="mnote" id="modeNote"></div>
       <div class="finders" id="finders"></div>
@@ -755,8 +768,9 @@
           <option value="0">Off</option><option value="4">Light (4 blended frames, a little slower)</option><option value="8">Strong (8 blended frames, slower)</option></select></label>
         <label class="field" id="discordField"><span class="lbl">Discord limit</span><span class="unit"><input type="number" id="discord_mb" min="5" max="1000"><em>MB</em></span></label>
         <label class="field"><span class="lbl">Frame rate</span><span class="unit"><input type="number" id="fps"><em>fps</em></span></label>
-        <label class="field" title="Field of view for Preview and every render (60–170). Leave it empty to use your WolfcamQL's own (cg_fov). Your WolfcamQL settings aren't changed."><span class="lbl">FOV</span><span class="unit"><input type="number" id="fov" min="60" max="170" placeholder="WolfcamQL's"><em>°</em></span></label>
+        <label class="field" title="Field of view for Preview and every render (60–170). It starts at your WolfcamQL's own (cg_fov); leave it there to keep following WolfcamQL, or empty it for the same. Your WolfcamQL settings aren't changed."><span class="lbl">FOV</span><span class="unit"><input type="number" id="fov" min="60" max="170" placeholder="WolfcamQL's"><em>°</em></span></label>
       </div>
+      <div class="field-row" style="align-items:flex-start;margin-top:12px" title="Ticked: changed in the video only. Unticked: as your WolfcamQL has it."><span class="lbl" style="padding-top:2px">On screen</span><div class="ticks" id="cleanBox"></div></div>
       <div class="help">These are the starting values: when you render, a window lets you pick a preset (or one of your own) for all the clips or each one. Every render uses 4× anti-aliasing and lossless capture. These settings only apply to QL Highlights; Wolf Whisperer keeps its own.</div>
       <div class="row" style="margin:14px 0 0"><label class="field"><span class="lbl">CPU use</span><select id="cpu_use">
           <option value="light">Light: a quarter of the cores (best while gaming)</option><option value="balanced">Balanced: half the cores</option><option value="full">Full: all but two cores (fastest)</option></select></label>
@@ -785,9 +799,35 @@
 
 <script nonce="__NONCE__">
 const KEY = "__KEY__";
+// On-screen options for renders and Preview (render.CLEAN): ticked ones are set for the video only, never in the user's WolfcamQL
+const CLEAN_OPTS = [["hud", "Hide HUD", "Nothing drawn over the game: no health, armor, scores, timer, crosshair, chat or medals. Frag messages stay unless you tick Hide frag messages too (the gun and teammate arrows have their own options)"],
+  ["gun", "Hide gun", "No weapon in view"], ["gunstill", "Still gun", "The weapon stays still instead of bobbing as you move"],
+  ["crosshair", "Hide crosshair", ""], ["chat", "Hide chat", "No chat or team chat lines"],
+  ["fragmsg", "Hide frag messages", "No text in the middle of the screen: \"You fragged …\", and also other messages shown there, such as round countdowns"],
+  ["medals", "Hide medals", "No Impressive, Excellent and other medal icons"], ["names", "Hide names", "No player name under the crosshair"],
+  ["arrows", "Hide teammate arrows", "No arrows over teammates' heads"], ["announcer", "Mute announcer", "No announcer voice (\"Impressive!\", round countdowns)"],
+  ["third", "Third person", "The camera follows behind the player instead of their eyes"]];
+// Hide gun and Still gun can't both be on: ticking one unticks the other (attr: the checkboxes' data attribute)
+function cleanPair(attr, el) {
+  const other = {gun: "gunstill", gunstill: "gun"}[el.getAttribute(attr)];
+  if (other && el.checked) { const o = document.querySelector(`[${attr}="${other}"]`); if (o) o.checked = false; }
+  cleanHud(attr);
+}
+// Hide HUD (cg_draw2D 0) already hides everything drawn over the picture: those options are greyed out while it's on
+const HUD_COVERS = ["crosshair", "chat", "medals", "names"];     // frag messages stay unless ticked too
+function cleanHud(attr) {
+  const hud = document.querySelector(`[${attr}="hud"]`), on = !!(hud && hud.checked);
+  HUD_COVERS.forEach(k => { const el = document.querySelector(`[${attr}="${k}"]`); if (!el) return;
+    el.disabled = on; el.parentNode.style.opacity = on ? .45 : "";
+    el.parentNode.title = on ? "Already hidden: Hide HUD hides everything drawn over the game" : (CLEAN_OPTS.find(o => o[0] === k)[2] || ""); });
+}
+const cleanTicks = (sel, attr) => CLEAN_OPTS.map(([k, l, tip]) => `<label title="${esc(tip)}"><input type="checkbox" ${attr}="${k}" ${sel.includes(k) ? "checked" : ""}>${l}</label>`).join("");
 const FINDERS = {
   kills:      {name: "Kills on players", desc: "Every time you killed one of the players you pick below.", opts: []},
   deaths:     {name: "Deaths from players", desc: "Every time one of the players you pick below killed you.", opts: []},
+  weapons:    {name: "Weapon kills", desc: "Every kill of yours with the weapons you pick, on anyone. Splash kills count for their weapon.", opts: [],
+    ticks: [["gauntlet", "Gauntlet"], ["mg", "Machine gun"], ["hmg", "Heavy MG"], ["sg", "Shotgun"], ["gl", "Grenade"], ["rl", "Rocket"],
+            ["lg", "Lightning"], ["rg", "Railgun"], ["pg", "Plasma"], ["bfg", "BFG"], ["cg", "Chaingun"], ["ng", "Nailgun"], ["pm", "Prox mine"]]},
   fragrun:    {name: "Frag runs", desc: "Several of your kills in quick succession.", opts: [["min", "Min kills", ""], ["gap", "Max gap", "s"]]},
   roundkills: {name: "Kills per round", desc: "Rounds where you got at least this many kills, from your first kill of the round to your last.", opts: [["min", "Min kills", ""]]},
   impressive: {name: "Impressive rounds", desc: "Clan Arena rounds with many Impressives, from the scoreboard.", opts: [["min", "Min Impressives", ""]]},
@@ -798,9 +838,9 @@ const FINDERS = {
   railstreak: {name: "Rail streaks", desc: "Rail hits in a row without a miss.", slow: "About 1 s per demo",
     opts: [["min", "Min hits", ""], ["split", "One life", "check", "End a streak when you die or respawn, or a new round starts, so it never runs across lives or rounds. Untick to let only a miss end it."]]},
   lgkills:    {name: "LG kills", desc: "Lightning gun kills with the accuracy of the burst that got the kill.", slow: "About 4 s per demo with LG kills, several demos at a time. Also adds accuracy to Kills on players.", opts: [["min", "Min accuracy", "%"], ["shots", "Min burst", "shots"]]},
-  railkills:  {name: "Rail kills", desc: "Rail kills with how many of your rails hit that player before they died.", slow: "About 4 s per demo with rail kills, several demos at a time. Also adds the count to Kills on players.", opts: [["min", "Min rails on them", ""]]},
-  directs:    {name: "Direct rockets", desc: "Rounds where your rockets hit players directly (100 damage, not splash) at least this many times. In modes without rounds, counted per life.", opts: [["min", "Min directs", ""]]},
-  pixelrail:  {name: "Pixel rails", desc: "Rail kills on a player who was mostly behind a wall: at most this much of them was in sight, checked against the map's walls.", slow: "About 4 s per demo with rail kills, several demos at a time. Needs the map on this PC: Quake Live's own maps and the Workshop maps you have.", opts: [["max", "Max in sight", "%"]]},
+  railkills:  {name: "Rail kills", desc: "Rail kills with how many of your rails hit that player before they died.", slow: "Under a second per demo with rail kills, several demos at a time. Also adds the count to Kills on players.", opts: [["min", "Min rails on them", ""]]},
+  directs:    {name: "Direct rockets", desc: "Rounds where your rockets hit players directly (100 damage, 300 with Quad; not splash) at least this many times. In modes without rounds, counted per life.", opts: [["min", "Min directs", ""]]},
+  pixelrail:  {name: "Pixel rails", desc: "Rail kills on a player who was mostly behind a wall: at most this much of them was in sight, checked against the map's walls.", slow: "Under a second per demo with rail kills, several demos at a time. Needs the map on this PC: Quake Live's own maps and the Workshop maps you have.", opts: [["max", "Max in sight", "%"]]},
 };
 let S = null, M = [], sortKey = "date", sortDir = -1, kindFilter = new Set(), selected = new Set(), lastJob = null;
 
@@ -829,7 +869,9 @@ const RANGES = [["today", "Today"], ["yesterday", "Yesterday"], ["this_week", "T
 let RANGE = "custom", MODE = "range", PICKED = new Set(), DEMOS = null;
 function fill() {
   FIELDS.forEach(f => $(f).value = S[f] ?? "");
-  if (!S.fov) $("fov").value = "";                  // 0 = WolfcamQL's own
+  if (!S.fov) $("fov").value = S.wolfcam_fov || "";   // 0 = WolfcamQL's own: shown as its value (cg_fov from the user's configs)
+  $("cleanBox").innerHTML = cleanTicks(S.clean || [], "data-clean");
+  document.querySelectorAll("[data-clean]").forEach(el => el.onchange = () => cleanPair("data-clean", el)); cleanHud("data-clean");
   showDiscord();
   RANGE = S.range || "custom"; MODE = S.demo_mode || "range"; PICKED = new Set(S.picked || []);
   drawRange();
@@ -842,7 +884,7 @@ function fill() {
   Object.keys(MODE_TABS).forEach(m => { if (m !== "ca") FS[m] = JSON.parse(JSON.stringify((S.mode_finders || {})[m] || S.finders)); });
   // "on" = picked for Kills on players, "don" = picked for Deaths from players (before 0.10 one list served both)
   PLAYERS = (S.players || []).map(p => ({label: p.label, steamid: p.steamid, alts: [...(p.alts || [])], on: p.on !== false, don: p.don ?? (p.on !== false)}));
-  drawFinders(); fillDefaults();
+  drawFinders(); fillDefaults(); drawProfiles();
 }
 // ---- Settings → Scan defaults: the same finders per mode, kept as your own starting values
 const clone = o => JSON.parse(JSON.stringify(o || {}));
@@ -862,7 +904,7 @@ function drawDefaults() {
   $("dmodeTabs").innerHTML = Object.entries(MODE_TABS).map(([m, name]) => `<button data-mode="${m}" class="${m === DTAB ? "on" : ""}">${name}</button>`).join("");
   document.querySelectorAll("#dmodeTabs button").forEach(b => b.onclick = () => { readDefaults(); DTAB = b.dataset.mode; drawDefaults(); });
   $("dmodeNote").textContent = MODE_NOTE[DTAB] + " Ticked: on when you load your defaults on the Scan tab. Hover a value to see the built-in one.";
-  $("dfinders").innerHTML = finderCards(DFS[DTAB], DTAB, builtinFor(DTAB));
+  $("dfinders").innerHTML = finderCards(DFS[DTAB], DTAB, builtinFor(DTAB)); initWPicks($("dfinders"));
   $("dfinders").querySelectorAll("input").forEach(el => el.addEventListener("input", () => { $("dfMsg").textContent = "Not saved yet."; }));
 }
 async function saveDefaults(src) {          // src: {ca, duel, ft}, each tab whole; returns an error or ""
@@ -878,12 +920,102 @@ $("dfSave").onclick = async () => {
   $("dfMsg").textContent = e || "Saved. Games whose highlights used other thresholds show as not checked on the Matches tab until they're scanned again.";
 };
 $("dfBuiltin").onclick = () => { DFS[DTAB] = builtinFor(DTAB); drawDefaults(); $("dfMsg").textContent = `Built-in values for ${MODE_TABS[DTAB]}: not saved yet.`; };
-$("fsUseDefaults").onclick = () => { FS = savedDefaults(); drawFinders(); $("fsDefMsg").textContent = "Your defaults are loaded."; setTimeout(() => $("fsDefMsg").textContent = "", 3000); };
-$("fsSaveDefaults").onclick = async () => {
+// ---- scan profiles: "My defaults" (Settings → Scan defaults) and your own named ones
+const DEF_PROFILE = "My defaults";
+let PROFILE = "";                  // the profile last loaded or saved ("" = none), shown in the list
+const fsMsg = t => { $("fsDefMsg").textContent = t; clearTimeout(fsMsg.t); fsMsg.t = setTimeout(() => $("fsDefMsg").textContent = "", 3500); };
+function drawProfiles() {
+  const own = S.scan_profiles || [];
+  if (PROFILE && PROFILE !== DEF_PROFILE && !own.some(p => p.name === PROFILE)) PROFILE = "";
+  $("fsProfile").innerHTML = `<option value="" ${PROFILE ? "" : "selected"} disabled>Profile…</option>
+    <option value="${DEF_PROFILE}" ${PROFILE === DEF_PROFILE ? "selected" : ""}>${DEF_PROFILE}</option>` +
+    (own.length ? '<option disabled>──────────</option>' + own.map(p => `<option value="${esc(p.name)}" ${p.name === PROFILE ? "selected" : ""}>${esc(p.name)}</option>`).join("") : "");
+  $("fsDelProf").hidden = !PROFILE || PROFILE === DEF_PROFILE;
+}
+function loadProfile(name) {
+  if (name === DEF_PROFILE) { FS = savedDefaults(); }
+  else {
+    const p = (S.scan_profiles || []).find(x => x.name === name); if (!p) return;
+    FS = {}; Object.keys(MODE_TABS).forEach(m => {      // over the built-in values, so finders added since are there (off)
+      const b = builtinFor(m), src = p.finders[m] || p.finders.ca || {};
+      FS[m] = Object.fromEntries(Object.keys(b).map(k => [k, Object.assign({}, b[k], {on: false}, src[k] || {})]));
+    });
+    PLAYERS.forEach(pl => { pl.on = p.on.includes(pl.steamid); pl.don = p.don.includes(pl.steamid); });
+    playersChanged();
+  }
+  PROFILE = name; drawFinders(); drawProfiles(); fsMsg(`Loaded "${name}".`);
+}
+$("fsProfile").onchange = ev => loadProfile(ev.target.value);
+$("fsSaveProf").onclick = async () => {
   readFinders();
-  const e = await saveDefaults(FS);
-  $("fsDefMsg").textContent = e || "Saved as your defaults."; if (!e) setTimeout(() => $("fsDefMsg").textContent = "", 3000);
+  const name = (prompt(`Name for this profile (every tab's finders and thresholds, and the players picked).\nType "${DEF_PROFILE}" to make them your scan defaults.`, PROFILE || "") || "").trim().slice(0, 60);
+  if (!name) return;
+  if (name.toLowerCase() === DEF_PROFILE.toLowerCase()) {
+    const e = await saveDefaults(FS); if (e) return alert(e);
+    PROFILE = DEF_PROFILE; drawProfiles(); return fsMsg("Saved as your defaults.");
+  }
+  const own = S.scan_profiles || [], old = own.find(p => p.name.toLowerCase() === name.toLowerCase());
+  if (old && old.name !== PROFILE && !confirm(`Replace your profile "${old.name}"?`)) return;
+  const pl = readPlayers().filter(p => p.label && p.steamid);
+  const prof = {name, finders: clone(FS), on: pl.filter(p => p.on).map(p => p.steamid), don: pl.filter(p => p.don).map(p => p.steamid)};
+  const list = own.filter(p => p !== old).concat([prof]).sort((a, b) => a.name.localeCompare(b.name));
+  const r = await api("/api/settings", {scan_profiles: list}); if (r.error) return alert(r.error);
+  S.scan_profiles = (await api("/api/state")).settings.scan_profiles || list;
+  PROFILE = name; drawProfiles(); fsMsg(`Saved "${name}".`);
 };
+$("fsDelProf").onclick = async () => {
+  if (!PROFILE || PROFILE === DEF_PROFILE || !confirm(`Delete your profile "${PROFILE}"? The Scan page stays as it is.`)) return;
+  const list = (S.scan_profiles || []).filter(p => p.name !== PROFILE);
+  const r = await api("/api/settings", {scan_profiles: list}); if (r.error) return alert(r.error);
+  S.scan_profiles = list; fsMsg(`Deleted "${PROFILE}".`); PROFILE = ""; drawProfiles();
+};
+// ---- the Weapon kills picker: chips for the weapons picked, a search field listing the rest. The picks live in
+// hidden checkboxes (data-f / data-o), so reading, saving, profiles and defaults work as for any other option.
+const WLABEL = o => (FINDERS.weapons.ticks.find(t => t[0] === o) || [o, o])[1];
+function wSet(box, o, on) { const el = box.querySelector(`input[data-o="${o}"]`); if (!el) return;
+  el.checked = on; el.dispatchEvent(new Event("input", {bubbles: true})); }
+function drawWChips(box) {
+  const on = [...box.querySelectorAll("input[data-o]:checked")].map(el => el.dataset.o);
+  box.querySelector(".wchips").innerHTML = on.map(o => `<span class="pchip">${esc(WLABEL(o))}<button data-woff="${o}" title="Stop looking for ${esc(WLABEL(o))} kills">×</button></span>`).join("");
+}
+function drawWDrop(box) {
+  const inp = box.querySelector(".wsearch"), dd = box.querySelector(".pdrop"), q = inp.value.trim().toLowerCase();
+  const opts = FINDERS.weapons.ticks.filter(([o, l]) => !box.querySelector(`input[data-o="${o}"]`).checked && (!q || l.toLowerCase().includes(q) || o.includes(q)));
+  box._sel = Math.min(box._sel || 0, Math.max(0, opts.length - 1)); box._opts = opts.map(t => t[0]);
+  dd.innerHTML = opts.map(([o, l], i) => `<div class="opt ${i === box._sel ? "hl" : ""}" data-wo="${o}"><b>${esc(l)}</b></div>`).join("")
+    || `<div class="head">${q ? "No weapon by that name" : "Every weapon is picked"}</div>`;
+  dd.classList.add("on");
+}
+function wPick(box, o) { wSet(box, o, true); box.querySelector(".wsearch").value = ""; box._sel = 0; drawWChips(box); drawWDrop(box); box.querySelector(".wsearch").focus(); }
+function initWPicks(root) { root.querySelectorAll(".wpick").forEach(drawWChips); }
+document.addEventListener("focusin", ev => { if (ev.target.classList.contains("wsearch")) { const b = ev.target.closest(".wpick"); b._sel = 0; drawWDrop(b); } });
+document.addEventListener("input", ev => { if (ev.target.classList.contains("wsearch")) drawWDrop(ev.target.closest(".wpick")); });
+document.addEventListener("keydown", ev => {
+  if (!ev.target.classList.contains("wsearch")) return;
+  const b = ev.target.closest(".wpick"), n = (b._opts || []).length;
+  if (ev.key === "ArrowDown") { b._sel = Math.min(n - 1, (b._sel || 0) + 1); drawWDrop(b); ev.preventDefault(); }
+  else if (ev.key === "ArrowUp") { b._sel = Math.max(0, (b._sel || 0) - 1); drawWDrop(b); ev.preventDefault(); }
+  else if (ev.key === "Enter" && n) { wPick(b, b._opts[b._sel || 0]); ev.preventDefault(); }
+  else if (ev.key === "Backspace" && !ev.target.value) {          // empty field: Backspace removes the last weapon
+    const last = [...b.querySelectorAll("input[data-o]:checked")].pop(); if (last) { wSet(b, last.dataset.o, false); drawWChips(b); drawWDrop(b); } }
+  else if (ev.key === "Escape") b.querySelector(".pdrop").classList.remove("on");
+});
+document.addEventListener("mousedown", ev => { const o = ev.target.closest(".wpick .opt[data-wo]"); if (!o) return;
+  ev.preventDefault(); wPick(o.closest(".wpick"), o.dataset.wo); });
+document.addEventListener("click", ev => {
+  const x = ev.target.closest("[data-woff]");
+  if (x) { const b = x.closest(".wpick"); wSet(b, x.dataset.woff, false); drawWChips(b); if (b.querySelector(".pdrop.on")) drawWDrop(b); return; }
+  const a = ev.target.closest("[data-tickall]"); if (!a) return; ev.preventDefault();
+  const b = a.closest(".wpick"); b.querySelectorAll("input[data-o]").forEach(el => wSet(b, el.dataset.o, a.dataset.tickall === "1"));
+  drawWChips(b); b.querySelector(".pdrop").classList.remove("on");
+});
+function tickAll(on) {
+  readFinders();
+  Object.keys(FINDERS).filter(k => FTAB === "ca" || !CA_ONLY.has(k)).forEach(k => { FS[FTAB][k] = Object.assign({}, FS[FTAB][k], {on}); });
+  drawFinders(); fsMsg(`${on ? "Ticked" : "Unticked"} every finder on the ${MODE_TABS[FTAB]} tab.`);
+}
+$("fsAll").onclick = () => tickAll(true);
+$("fsNone").onclick = () => tickAll(false);
 document.addEventListener("click", ev => { if (!ev.target.closest(".psearch")) document.querySelectorAll(".pdrop").forEach(d => d.classList.remove("on")); });
 // ---- the Scan page's mode tabs: each game is scanned with its own mode's finders
 const MODE_TABS = {ca: "Clan Arena", duel: "Duel", ft: "Freeze Tag"};
@@ -911,10 +1043,13 @@ function finderCards(fs, tab, builtin) {     // the finder cards for one mode ta
   return Object.entries(FINDERS).filter(([k]) => tab === "ca" || !CA_ONLY.has(k)).map(([k, f]) => {
     const c = fs[k] || {}, b = (builtin || {})[k] || {};
     const bt = o => builtin && b[o] !== undefined ? ` title="Built-in: ${b[o] === true ? "on" : b[o] === false ? "off" : b[o]}${c[o] !== undefined && c[o] !== b[o] ? " (yours differs)" : ""}"` : "";
-    return `<div class="finder"><div class="info">
+    return `<div class="finder${f.wide ? " wide" : ""}"><div class="info">
       <label class="top"><input type="checkbox" data-f="${k}" ${c.on ? "checked" : ""}><span class="name">${f.name}</span>
         ${f.slow ? `<span class="badge" title="${esc(f.slow)}">Slow</span>` : ""}</label>
-      <div class="desc">${f.desc}</div></div>
+      <div class="desc">${f.desc}</div>
+      ${f.ticks ? `<div class="inpick wpick">${f.ticks.map(([o]) => `<input type="checkbox" style="display:none" data-f="${k}" data-o="${o}" ${c[o] === true ? "checked" : ""}>`).join("")}
+        <span class="sel wchips"></span><div class="psearch"><input type="text" class="wsearch" placeholder="Type a weapon…" autocomplete="off"><div class="pdrop"></div></div>
+        <span class="tl"><a href="#" data-tickall="1">All</a> · <a href="#" data-tickall="0">None</a></span></div>` : ""}</div>
       ${f.opts.length ? `<div class="opts">${f.opts.map(([o, label, unit, tip]) => unit === "check"
         ? `<label class="field" title="${esc(tip || "")}"><span class="lbl">${label}</span>
         <span class="optchk"><input type="checkbox" data-f="${k}" data-o="${o}" ${c[o] !== false ? "checked" : ""}></span></label>`
@@ -926,10 +1061,10 @@ function finderCards(fs, tab, builtin) {     // the finder cards for one mode ta
 function drawFinders() {
   drawModeTabs();
   $("finders").innerHTML = finderCards(FS[FTAB], FTAB);
-  const deaths = document.querySelector('#finders [data-f="deaths"]').closest(".finder");
-  deaths.insertAdjacentHTML("afterend", Object.entries(ROLES).map(([r, R]) => `<div class="ppick" id="ppick-${r}" style="grid-column:${R.col}">
-    <span class="lbl">${R.title}</span>
-    <div class="sel"><span id="pchips-${r}" class="sel"></span><div class="psearch"><input type="text" id="psearch-${r}" data-role="${r}" placeholder="Type a name or SteamID…" autocomplete="off"><div class="pdrop" id="pdrop-${r}"></div></div></div></div>`).join(""));
+  Object.entries(ROLES).forEach(([r, R]) => document.querySelector(`#finders [data-f="${R.finder}"]`).closest(".finder").querySelector(".info")
+    .insertAdjacentHTML("beforeend", `<div class="inpick" id="ppick-${r}" title="${R.title}">
+    <span id="pchips-${r}" class="sel"></span><div class="psearch"><input type="text" id="psearch-${r}" data-role="${r}" placeholder="Type a name or SteamID…" autocomplete="off"><div class="pdrop" id="pdrop-${r}"></div></div></div>`));
+  initWPicks($("finders"));
   document.querySelectorAll('#finders [data-f="kills"], #finders [data-f="deaths"]').forEach(el => el.addEventListener("change", showPick));
   Object.keys(ROLES).forEach(r => {
     const s = $("psearch-" + r);
@@ -1028,6 +1163,8 @@ function form() {
   o.keep_demo_clips = $("keep_demo_clips").checked;
   o.watch_ww = $("watch_ww").checked; o.fast_render = $("fast_render").checked;
   o.cpu_use = $("cpu_use").value;
+  if (!S.fov && o.fov === S.wolfcam_fov) o.fov = 0;   // left at WolfcamQL's own value: keep following it
+  o.clean = [...document.querySelectorAll("[data-clean]:checked")].map(x => x.dataset.clean);
   readFinders();
   o.finders = FS.ca;
   o.mode_finders = Object.fromEntries(Object.keys(MODE_TABS).filter(m => m !== "ca").map(m => [m, FS[m]]));
@@ -2268,7 +2405,7 @@ function drawMoments(status) {
 async function openMomentMatch(id) {       // the game a moment is from: its summary, with the moment's highlight marked
   const m = M.find(x => x.id === id); if (!m || !m.match) return;
   if (!MT) await loadMatches();             // weapon accuracy comes with the Matches tab's list
-  openMatch(m.demo, m.finder && !["kills", "deaths", "custom"].includes(m.finder) ? {kind: m.finder} : undefined);
+  openMatch(m.demo, m.finder && !["kills", "deaths", "weapons", "custom"].includes(m.finder) ? {kind: m.finder} : undefined);
 }
 async function preview(id) {
   if (lastJob && lastJob.running) { alert("Wait for the current job to finish (or press Stop)."); return; }
@@ -2293,7 +2430,8 @@ document.querySelectorAll("th[data-sort]").forEach(th => th.onclick = () => {
 $("renderBtn").onclick = () => openRender([...selected]);
 
 // ---------------------------------------------------------------- render window: video settings per render
-const VKEYS = ["look", "render_res", "quality", "blur", "discord_mb", "fps"];
+const VKEYS = ["look", "render_res", "quality", "blur", "discord_mb", "fps", "fov", "clean"];   // fov "" = the FOV on the Settings tab
+const cleanOf = c => CLEAN_OPTS.map(([k]) => k).filter(k => (Array.isArray(c) ? c : S.clean || []).includes(k));   // in a fixed order, so they compare
 const BUILTIN = [
   {name: "Discord clip", look: "sharp", render_res: "1080", quality: "discord", blur: 0, discord_mb: 20, fps: 60, tip: "Your look with sharp textures, 1080p, sized to fit Discord"},
   {name: "Movie / editing", look: "cinematic", render_res: "1440to1080", quality: "editing", blur: 0, discord_mb: 20, fps: 60, tip: "Cinematic look, rendered at 1440p and scaled to 1080p, editing quality"},
@@ -2301,28 +2439,30 @@ const BUILTIN = [
 const SETTINGS_NAME = "Settings defaults";
 function allPresets() {
   const mine = (S.video_presets || []).map(p => Object.assign({}, p, {own: true}));
-  const def = Object.assign({name: SETTINGS_NAME, tip: "The video settings on the Settings tab"}, ...VKEYS.map(k => ({[k]: S[k]})));
-  return [def, ...BUILTIN, ...mine];
+  const def = Object.assign({name: SETTINGS_NAME, tip: "The video settings on the Settings tab"}, ...VKEYS.map(k => ({[k]: S[k]})), {fov: ""});
+  return [def, ...BUILTIN, ...mine].map(p => Object.assign({}, p, {fov: +p.fov || "", clean: cleanOf(p.clean)}));   // no FOV or screen options of its own: Settings
 }
 const presetOf = name => allPresets().find(p => p.name === name);
 const vSummary = v => [($("look").querySelector(`option[value="${v.look}"]`) || {}).textContent?.split(" (")[0],
   {"1080": "1080p", "1440to1080": "1440p → 1080p", "1440": "1440p"}[v.render_res],
   v.quality === "discord" ? `Discord ${v.discord_mb} MB` : v.quality === "editing" ? "Editing CRF 12" : "Sharing CRF 18",
-  +v.blur ? `blur ${v.blur}` : "", `${v.fps} fps`].filter(Boolean).join(" · ");
+  +v.blur ? `blur ${v.blur}` : "", `${v.fps} fps`, +v.fov ? `FOV ${v.fov}` : "",
+  ...cleanOf(v.clean).map(k => CLEAN_OPTS.find(o => o[0] === k)[1].toLowerCase())].filter(Boolean).join(" · ");
 let GPU;                 // the GPU encoder found ("AMD", "NVIDIA", "Intel"), "" for none, undefined until asked
 let RW = null;           // the open render window: {ids, all: {...settings, preset}, per: {id: preset name or ""}}
 function openRender(ids, opt) {
   const rv = opt && opt.video;          // Re-render on the Videos tab: that video's moment, starting from its own settings
   let start = presetOf(S.last_preset) || presetOf(SETTINGS_NAME);
-  if (rv && rv.v && rv.v.quality) start = Object.assign({}, rv.v, {name: presetOf(rv.preset) && VKEYS.every(k => String(presetOf(rv.preset)[k]) === String(rv.v[k])) ? rv.preset : ""});
+  if (rv && rv.v && rv.v.quality) start = Object.assign({}, rv.v, {name: presetOf(rv.preset) && VKEYS.every(k => String(presetOf(rv.preset)[k]) === String(k === "fov" ? +rv.v[k] || "" : k === "clean" ? cleanOf(rv.v[k]) : rv.v[k])) ? rv.preset : ""});
   else if (rv && presetOf(rv.preset)) start = presetOf(rv.preset);
-  RW = {ids: rv ? [rv.name] : ids, all: Object.assign({}, ...VKEYS.map(k => ({[k]: start[k]})), {preset: start.name}), per: {}, front: !!S.render_front,
-        enc: S.encoder || "auto", gpu: GPU, video: rv || null};
+  RW = {ids: rv ? [rv.name] : ids, all: Object.assign({}, ...VKEYS.map(k => ({[k]: start[k]})), {fov: +start.fov || "", clean: cleanOf(start.clean), preset: start.name}), per: {}, front: !!S.render_front,
+        enc: S.encoder || "auto", gpu: GPU, video: rv || null, trim: rv && Array.isArray(rv.trim) ? rv.trim.map(Number) : [0, 0]};
   if (GPU === undefined) api("/api/gpu", {}).then(r => { GPU = r.gpu || ""; if (RW && $("rendModal").classList.contains("on")) { RW.gpu = GPU; drawRender(); } });
   drawRender(); $("rendModal").classList.add("on");
 }
 function drawRender() {
-  const P = allPresets(), list = RW.video ? [{id: RW.video.name, title: RW.video.title || RW.video.name, map: RW.video.map, date: RW.video.date, len: RW.video.len}]
+  const vt = RW.video && (RW.video.trim || [0, 0]), tlen = RW.video && RW.video.len ? Math.max(1, RW.video.len - (RW.trim[0] - vt[0]) + (RW.trim[1] - vt[1])) : 0;
+  const P = allPresets(), list = RW.video ? [{id: RW.video.name, title: RW.video.title || RW.video.name, map: RW.video.map, date: RW.video.date, len: tlen}]
     : RW.ids.map(id => M.find(m => m.id === id)).filter(Boolean);
   const opts = (sel, extra) => (extra || "") + P.map((p, i) => `${i === 1 || (p.own && !P[i - 1].own) ? '<option disabled>──────────</option>' : ""}
       <option value="${esc(p.name)}" ${p.name === sel ? "selected" : ""} title="${esc(p.tip || "")}">${esc(p.name)}${p.own ? " (yours)" : ""}</option>`).join("");
@@ -2340,7 +2480,18 @@ function drawRender() {
       <label class="field"><span class="lbl">Quality</span><select id="rw_quality">${$("quality").innerHTML}</select></label>
       <label class="field"><span class="lbl">Motion blur</span><select id="rw_blur">${$("blur").innerHTML}</select></label>
       <label class="field" style="${a.quality === "discord" ? "" : "display:none"}"><span class="lbl">Discord limit</span><span class="unit"><input type="number" id="rw_discord_mb" min="5" max="1000"><em>MB</em></span></label>
-      <label class="field"><span class="lbl">Frame rate</span><span class="unit"><input type="number" id="rw_fps" min="24" max="240"><em>fps</em></span></label></div>
+      <label class="field"><span class="lbl">Frame rate</span><span class="unit"><input type="number" id="rw_fps" min="24" max="240"><em>fps</em></span></label>
+      <label class="field" title="Field of view for these clips (60–170). Empty: the FOV on the Settings tab${+S.fov ? ` (${S.fov})` : ", which is your WolfcamQL's own"}."><span class="lbl">FOV</span><span class="unit"><input type="number" id="rw_fov" min="60" max="170" placeholder="${+S.fov ? `Settings (${S.fov})` : "WolfcamQL's"}"><em>°</em></span></label></div>
+    <div class="row" style="gap:10px;margin-top:8px;align-items:flex-start"><span class="lbl" style="padding-top:2px;white-space:nowrap">On screen</span><div class="ticks">${cleanTicks(a.clean, "data-rwclean")}</div></div>
+    ${RW.video ? `<div class="h3" style="margin-top:14px">Trim</div>
+    <div class="row" style="gap:8px;margin:4px 0 2px;flex-wrap:wrap">
+      ${["Start", "End"].map((lb, i) => `<span class="lbl" style="margin-left:${i ? 14 : 0}px">${lb}</span>
+        <button class="btn sm" data-trim="${i}" data-d="-1" title="${lb} 1 s earlier">−1 s</button>
+        <span class="unit"><input type="number" id="rwT${i}" step="0.1" min="-60" max="60" value="${RW.trim[i]}" style="width:70px"><em>s</em></span>
+        <button class="btn sm" data-trim="${i}" data-d="1" title="${lb} 1 s later">+1 s</button>`).join("")}
+      <button class="btn sm" id="rwTrim0" style="margin-left:14px" ${RW.trim[0] || RW.trim[1] ? "" : "disabled"}>Reset</button></div>
+    <div class="dim" style="font-size:13px">Minus moves the start or end earlier, plus later (the clip started too late: start −2 s; it ends too soon: end +2 s).
+      ${tlen ? `Length <b>${Math.round(tlen)} s</b> (this video: ${Math.round(RW.video.len)} s).` : ""}</div>` : ""}
     <div class="h3" style="margin-top:14px">Clips</div>
     <div class="evbox" style="max-height:min(36vh,360px)"><table><thead><tr><th>Moment</th><th>Map</th><th>Date</th><th class="num">Length</th><th>Settings</th></tr></thead><tbody>${
       list.map(m => { const pr = RW.per[m.id] || "", v = pr ? presetOf(pr) : a;
@@ -2354,12 +2505,22 @@ function drawRender() {
     ${FAST.state === "missing" ? `<div class="row" style="margin-top:8px"><span class="dim">Renders can be about twice as fast with WolfcamQL-Fast (${esc(FAST.text)}).</span><button class="btn sm" id="rwFast">Download it</button></div>` : ""}
     <div class="row" style="margin-top:10px;gap:8px"><span class="dim" style="font-size:13px">Clips set to "Same as above" use the settings at the top. Your choices are remembered for next time.</span>
       <button class="btn" id="rwClose" style="margin-left:auto">Cancel</button><button class="main btn" id="rwGo">Render ${list.length} clip${list.length === 1 ? "" : "s"}</button></div>`;
-  VKEYS.forEach(k => { const el = $("rw_" + k); el.value = a[k];
-    el.onchange = () => { a[k] = el.type === "number" ? Number(el.value) : el.value; drawRender(); }; });
+  document.querySelectorAll("[data-rwclean]").forEach(el => el.onchange = () => { cleanPair("data-rwclean", el);
+    a.clean = cleanOf([...document.querySelectorAll("[data-rwclean]:checked")].map(x => x.dataset.rwclean)); drawRender(); });
+  cleanHud("data-rwclean");
+  const fovDef = +S.fov || S.wolfcam_fov || "";    // what a clip with no FOV of its own gets: Settings', else WolfcamQL's
+  VKEYS.filter(k => k !== "clean").forEach(k => { const el = $("rw_" + k); el.value = k === "fov" ? a.fov || fovDef : a[k];
+    el.onchange = () => { a[k] = k === "fov" ? (+el.value ? Math.min(170, Math.max(60, Math.round(+el.value))) : "") : el.type === "number" ? Number(el.value) : el.value;
+      if (k === "fov" && a.fov === fovDef) a.fov = "";   // the default again: follow it, so presets still match
+      drawRender(); }; });
   $("rwPreset").onchange = ev => { const p = presetOf(ev.target.value); if (!p) return;
     VKEYS.forEach(k => a[k] = p[k]); a.preset = p.name; drawRender(); };
   document.querySelectorAll("[data-rwc]").forEach(s => s.onchange = () => { RW.per[s.dataset.rwc] = s.value; drawRender(); });
   $("rwClose").onclick = () => $("rendModal").classList.remove("on");
+  document.querySelectorAll("[data-trim]").forEach(b => b.onclick = () => { const i = +b.dataset.trim;
+    RW.trim[i] = Math.min(60, Math.max(-60, Math.round((RW.trim[i] + +b.dataset.d) * 10) / 10)); drawRender(); });
+  [0, 1].forEach(i => { const el = $("rwT" + i); if (el) el.onchange = () => { RW.trim[i] = Math.min(60, Math.max(-60, Math.round((+el.value || 0) * 10) / 10)); drawRender(); }; });
+  if ($("rwTrim0")) $("rwTrim0").onclick = () => { RW.trim = [0, 0]; drawRender(); };
   $("rwFront").onchange = ev => { RW.front = ev.target.checked; };
   if ($("rwFast")) $("rwFast").onclick = async ev => { const r = await api("/api/fast/install", {}); FAST = r.fast || FAST; ev.target.parentNode.innerHTML = '<span class="dim">Downloading WolfcamQL-Fast: the next renders use it once it\'s installed (progress in Settings).</span>'; };
   $("rwEnc").value = RW.enc; $("rwEnc").onchange = ev => { RW.enc = ev.target.value; };
@@ -2379,6 +2540,8 @@ function drawRender() {
     S.video_presets = mine; Object.keys(RW.per).forEach(id => { if (RW.per[id] === a.preset) RW.per[id] = ""; });
     const d = presetOf(SETTINGS_NAME); VKEYS.forEach(k => a[k] = d[k]); a.preset = d.name; drawRender(); };
   $("rwGo").onclick = async () => {
+    if (RW.video && RW.video.len && RW.video.len - (RW.trim[0] - vt[0]) + (RW.trim[1] - vt[1]) < 1)
+      return alert("That trim leaves less than a second of video: move the start earlier or the end later.");
     const custom = !presetOf(a.preset) || VKEYS.some(k => String(presetOf(a.preset)[k]) !== String(a[k]));
     const allV = Object.assign({}, ...VKEYS.map(k => ({[k]: a[k]})), {preset: custom ? "Custom" : a.preset});
     const video = {}; RW.ids.forEach(id => { const p = RW.per[id] && presetOf(RW.per[id]);
@@ -2387,7 +2550,7 @@ function drawRender() {
     $("rendModal").classList.remove("on");
     S.render_front = RW.front; S.encoder = RW.enc;
     const rv = RW.video;
-    const body = rv ? {ids: [], videos: [rv.name], video: {[rv.mid || ""]: video[rv.name]}} : {ids: RW.ids, video};
+    const body = rv ? {ids: [], videos: [rv.name], video: {[rv.mid || ""]: video[rv.name]}, trim: RW.trim} : {ids: RW.ids, video};
     const r = await api("/api/render", Object.assign(body, {front: RW.front, encoder: RW.enc}, custom ? {} : {last_preset: a.preset}));
     if (r.error) alert(r.error); else if (!r.ok) alert("Something is already running.");
     else { rqHidden = 0; $("mtModal").classList.remove("on"); closePlayer(); tab("videos"); window.scrollTo(0, 0); } };   // the progress card is at the top of Videos; an open player (Re-render) closes instead of reopening and playing
@@ -2501,8 +2664,12 @@ function drawScans() {
     const d = (s.updated || "").slice(0, 10);
     if (d !== day) { day = d; html += `<div class="s-day">${esc(dayLabel(d))}</div>`; }
     const kinds = Object.entries(s.kinds || {}).sort((a, b) => b[1] - a[1]);
-    const ons = Object.entries((s.settings || {}).finders || {}).filter(([, c]) => c.on).map(([k]) => k);
-    const tags = (ons.length ? ons : kinds.map(([k]) => k)).map(k => `<span class="tag"><b class="k-${k}">${esc(FINDERS[k]?.name || k)}</b> ${(s.kinds || {})[k] || 0}</span>`).join("");
+    const caF = (s.settings || {}).finders || {}, modeF = Object.values((s.settings || {}).mode_finders || {}).map(f => f || {});
+    // a finder counts when it's on in Clan Arena or in a mode tab (those hold only what differs from Clan Arena)
+    const ons = [...new Set([...Object.keys(caF), ...modeF.flatMap(Object.keys)])].filter(k => [caF, ...modeF].some(f => ({...caF[k], ...f[k]}).on));
+    const wk = {}; [caF, ...modeF].map(f => ({...caF.weapons, ...f.weapons})).filter(w => w.on).forEach(w => Object.keys(w).forEach(o => { if (w[o]) wk[o] = true; }));
+    const wnames = FINDERS.weapons.ticks.filter(([o]) => wk[o]).map(([, l]) => l).join(", ");
+    const tags = (ons.length ? ons : kinds.map(([k]) => k)).map(k => `<span class="tag"><b class="k-${k}">${esc(FINDERS[k]?.name || k)}</b>${k === "weapons" && wnames ? ` (${esc(wnames)})` : ""} ${(s.kinds || {})[k] || 0}</span>`).join("");
     const players = [...new Set([...((s.settings || {}).players || []), ...((s.settings || {}).death_players || [])].filter(p => p.on !== false && p.label).map(p => p.label))];
     html += `<div class="scan ${s.id === r.open ? "open" : ""}">
       <div style="min-width:0"><div class="ttl"><span class="n" title="${esc(s.name)}">${esc(s.name)}</span>${s.id === r.open ? '<span class="now">Showing</span>' : ""}</div>
@@ -2560,7 +2727,7 @@ async function openVideoMatch(name) {      // the game a video came from: its su
   const v = VIDS[name]; if (!v || !v.match) return;
   const vid = document.querySelector("#vBody tr.vplay video"); if (vid) vid.pause();
   if (!MT) await loadMatches();             // weapon accuracy comes with the Matches tab's list
-  openMatch(v.match, v.finder && !["kills", "deaths"].includes(v.finder) ? {kind: v.finder} : undefined);
+  openMatch(v.match, v.finder && !["kills", "deaths", "weapons"].includes(v.finder) ? {kind: v.finder} : undefined);
 }
 function closePlayer() {
   if (!VPLAY) return;

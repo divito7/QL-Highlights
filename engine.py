@@ -3,6 +3,7 @@
 Finders (all keyed on SteamIDs, so in-game aliases don't matter):
   kills     - your kills on chosen players
   deaths    - chosen players killing you
+  weapons   - your kills with the weapons ticked (any victim)
   fragrun   - N+ of your kills with at most G seconds between them
   impressive- Clan Arena rounds with N+ Impressives (from the scoreboard)
   flick / midair / multirail - UDT's own pattern analyzers, run for the demo taker
@@ -19,10 +20,10 @@ import impressives as _imp                                           # noqa: E40
 
 CS_PLAYERS, CS_ROUND = 529, 661
 DEMO_EXT = (".dm_91", ".dm_90", ".dm_73")
-ENGINE_VERSION = 6   # 6: freeze tag thaws no longer count as kills; 2: weapon + opponents on every moment; 3: whole opponent names (0.10.8), Last standing; 4: Last standing roster fix; 5: rail kills start at the first hit
-FINDERS = ("kills", "deaths", "fragrun", "roundkills", "impressive", "clutch", "flick", "midair", "multirail", "railstreak", "lgkills", "railkills", "pixelrail", "directs")
+ENGINE_VERSION = 7   # 7: Quad Damage splash no longer counts as a direct rocket; 6: freeze tag thaws no longer count as kills; 2: weapon + opponents on every moment; 3: whole opponent names (0.10.8), Last standing; 4: Last standing roster fix; 5: rail kills start at the first hit
+FINDERS = ("kills", "deaths", "weapons", "fragrun", "roundkills", "impressive", "clutch", "flick", "midair", "multirail", "railstreak", "lgkills", "railkills", "pixelrail", "directs")
 WEAPON_FINDERS = ("lgkills", "railkills", "pixelrail")   # need weaponstats (snapshot entities, ~4 s per demo)
-NEW_FINDERS = ("pixelrail", "directs")   # left out of cache signatures while off, so adding them didn't make every scan start over
+NEW_FINDERS = ("pixelrail", "directs", "weapons")   # left out of cache signatures while off, so adding them didn't make every scan start over
 
 
 def sig_cfg(cfg):
@@ -166,10 +167,11 @@ _PNAME = re.compile(r"(?:^|\\)n\\([^\\]*)")
 
 
 def direct_rockets(rec, me):
-    """Your direct rocket hits (100 damage: splash never does more than 84), grouped by round, or by life in modes
-    without rounds: [(gs, round, [(t, victim sid or None, victim name, killed)])]. A demo holds everyone's damage
-    numbers (gs, t, player shown, attacker, damage, weapon) but not who was hit: a direct that killed names its victim."""
-    hits = sorted(x for x in rec.get("dmg", []) if x[5] == 5 and x[4] >= 100 and x[2] == x[3])
+    """Your direct rocket hits (exactly 100 damage, 300 with Quad Damage: splash stays under 100 without Quad and is
+    105-252 with it), grouped by round, or by life in modes without rounds: [(gs, round, [(t, victim sid or None,
+    victim name, killed)])]. A demo holds everyone's damage numbers (gs, t, player shown, attacker, damage, weapon)
+    but not who was hit: a direct that killed names its victim. (Directs on a Battle Suit, 50, are left out.)"""
+    hits = sorted(x for x in rec.get("dmg", []) if x[5] == 5 and (x[4] == 100 or x[4] >= 300) and x[2] == x[3])
     if not hits: return []
     ev = _cs_events(rec)
     kills = {(o[0], o[1], o[2]): (o[3], o[6]) for o in rec["obits"] if o[4] == "rocket"}      # (gs, t, attacker) -> victim
@@ -215,6 +217,13 @@ def _timeline(rec):
             if a != v:
                 out.append((gs, t, slots.get(a), slots.get(v), mod, rnd, an, vn, a, v))
     return out
+
+
+# Weapon kills: the finder's option for each weapon -> the kill feed's means of death (splash counts as the weapon)
+WEAPON_MODS = {"gauntlet": ("gauntlet",), "mg": ("machine gun",), "hmg": ("heavy machine gun",), "sg": ("shotgun",),
+               "gl": ("grenade", "grenade splash"), "rl": ("rocket", "rocket splash"), "lg": ("lightning", "lightning discharge"),
+               "rg": ("railgun",), "pg": ("plasma", "plasma splash"), "bfg": ("bfg", "bfg splash"), "cg": ("chaingun",),
+               "ng": ("nailgun",), "pm": ("proximity mine",)}
 
 
 def weapon_name(mod):
@@ -446,11 +455,12 @@ def weapon_moments(demo, rec, tl, ws, cfg, moments, folder=None):
         if mod == "railgun" and px.get("on") and folder:
             r = pixel_share(g, vslot, t, maps, gs, folder)
             if r is not None and r * 100 <= px.get("max", 25):
-                pct = max(1, round(r * 100))
+                pct = max(1, round(r * 100))       # in the id too: kept at 1 minimum so earlier renders still match
+                shown = f"{pct}%" if round(r * 100) >= 1 else "under 1%"
                 out.append(dict(id=mid(demo, "pixelrail", gs, t, f"px{pct}"), finder="pixelrail", demo=demo, date=demo_date(demo),
-                                map=demo_map(demo), gs=gs, t0=t, t1=t, round=rnd, title=f"Pixel rail · {pct}% in sight",
+                                map=demo_map(demo), gs=gs, t0=t, t1=t, round=rnd, title=f"Pixel rail · {shown} in sight",
                                 who=f"px{pct}", detail="", score=100 - pct, weapon=weapon_name(mod), opponents=opp, kills=1,
-                                stat=f"{pct}% of them in sight", statval=pct))
+                                stat=f"{shown} of them in sight", statval=pct))
     return out
 
 
@@ -477,6 +487,15 @@ def find(demo, rec, pats, cfg, tl=None):
                 if v == me and a in dplayers:
                     add("deaths", gs, t, t, f"Killed by {dplayers[a]}", "by-" + dplayers[a].lower(), "", rnd,
                         weapon=weapon_name(mod), opponents=player_name(a, an, dplayers))
+        wk = cfg.get("weapons") or {}
+        if wk.get("on"):
+            mods = {x: w for w, ms in WEAPON_MODS.items() if wk.get(w) for x in ms}
+            for gs, t, a, v, mod, rnd, an, vn, *_ in tl:
+                w = mods.get(mod.strip().lower())
+                if a == me and w and v != me:
+                    who, splash = player_name(v, vn, players), mod.strip().lower().endswith("splash")
+                    add("weapons", gs, t, t, f"{weapon_name(mod.replace(' splash', ''))} kill{' (splash)' if splash else ''} · {who}",
+                        f"{w}-{(players.get(v) or vn or 'kill').lower()}", "", rnd, weapon=weapon_name(mod), opponents=who)
         if cfg["fragrun"]["on"]:
             n, gap = cfg["fragrun"]["min"], cfg["fragrun"]["gap"] * 1000
             mine = [(gs, t, mod, rnd) for gs, t, a, v, mod, rnd, an, vn, *_ in tl if a == me]

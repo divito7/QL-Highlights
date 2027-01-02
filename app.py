@@ -8,7 +8,7 @@ HERE = os.path.dirname(os.path.abspath(__file__))
 sys.path.insert(0, HERE)
 import engine, render, demoindex, setup_tools, updates, plat           # noqa: E402
 
-VERSION = "0.10.25"
+VERSION = "0.10.26"
 FROZEN = getattr(sys, "frozen", False)                  # running as the packaged QL Highlights.exe
 LAUNCHER = os.environ.get("QLH_LAUNCHER", "")           # the Linux download's launcher (ql-highlights.py), when started by it
 PACKAGED = FROZEN or bool(LAUNCHER)                     # a download (updates, restart, quits once its window is gone)
@@ -34,7 +34,7 @@ THUMBS = os.path.join(DATA, "cache", "thumbs")
 render.WORK = os.path.join(DATA, "work")
 SCAN_ID = re.compile(r"^\d{8}-\d{6}$")
 VIDEO_ID = re.compile(r"-([0-9a-f]{6})(?:-\d+)?\.mp4$")   # moment id at the end of video names (0.5+)
-FINDER_NAMES = {"kills": "Kills on", "deaths": "Deaths from", "fragrun": "Frag runs", "roundkills": "Kills per round", "impressive": "Impressives", "clutch": "Last standing",
+FINDER_NAMES = {"kills": "Kills on", "deaths": "Deaths from", "weapons": "Weapon kills", "fragrun": "Frag runs", "roundkills": "Kills per round", "impressive": "Impressives", "clutch": "Last standing",
                 "midair": "Mid-airs", "multirail": "Multi-rails", "flick": "Flicks", "railstreak": "Rail streaks",
                 "lgkills": "LG kills", "railkills": "Rail kills", "pixelrail": "Pixel rails", "directs": "Direct rockets"}
 MIN_KEY = {"fragrun": "min", "roundkills": "min", "impressive": "min", "clutch": "min", "multirail": "min", "railstreak": "min", "lgkills": "min", "railkills": "min", "directs": "min"}
@@ -55,7 +55,8 @@ DEFAULTS = {
     "picked": [],
     "me": "",
     "players": [],
-    "finders": {"kills": {"on": True}, "deaths": {"on": False}, "fragrun": {"on": True, "min": 3, "gap": 3}, "roundkills": {"on": False, "min": 4},
+    "finders": {"kills": {"on": True}, "deaths": {"on": False},
+                "weapons": {"on": False, **{w: False for w in engine.WEAPON_MODS}}, "fragrun": {"on": True, "min": 3, "gap": 3}, "roundkills": {"on": False, "min": 4},
                 "impressive": {"on": True, "min": 4}, "clutch": {"on": False, "min": 1}, "flick": {"on": False, "speed": 800, "angle": 40},
                 "midair": {"on": True, "distance": 300, "airms": 300}, "multirail": {"on": True, "min": 2},
                 "railstreak": {"on": False, "min": 5, "split": True},
@@ -66,6 +67,9 @@ DEFAULTS = {
     # this game, Scan these games, the Matches tab's highlights and the Rounds view use; their on/off is where the
     # Scan page starts when you reset it. Empty until the first start, which copies your Scan page settings.
     "default_finders": {}, "default_mode_finders": {},
+    # Scan profiles (the Scan page's Profile list): [{name, finders: {mode: finder settings, each tab whole},
+    # on: [SteamIDs for Kills on players], don: [SteamIDs for Deaths from players]}]
+    "scan_profiles": [],
     "lead": 5, "tail": 5, "handle": 2,
     "output_dir": os.path.join(os.path.expanduser("~"), "Videos", "Wolfcam", "highlights"),
     "udt_dll": BUNDLED_UDT,
@@ -80,6 +84,7 @@ DEFAULTS = {
     "fast_declined": False,     # "Don't ask again" on the startup offer to download WolfcamQL-Fast (Settings still offers it)
     "cpu_use": "balanced",
     "fov": 0,                   # field of view for Preview and renders; 0 = WolfcamQL's own cg_fov
+    "clean": [],                # on-screen options (render.CLEAN keys) for Preview and renders
     "look": "mine", "render_res": "1080", "quality": "sharing", "blur": 0, "aa": 4, "discord_mb": 20,
 }
 
@@ -108,7 +113,7 @@ def resolve_range(s, today=None):
     return s.get("date_from", ""), s.get("date_to", "")
 
 
-VIDEO_KEYS = ("look", "render_res", "quality", "blur", "discord_mb", "fps", "fov")
+VIDEO_KEYS = ("look", "render_res", "quality", "blur", "discord_mb", "fps", "fov", "clean")
 
 
 def mmss_s(s):
@@ -121,11 +126,14 @@ def clean_video(v):
     if v.get("look") in render.LOOKS: out["look"] = v["look"]
     if v.get("render_res") in ("1080", "1440to1080", "1440"): out["render_res"] = v["render_res"]
     if v.get("quality") in ("discord", "sharing", "editing"): out["quality"] = v["quality"]
-    try:
-        if int(v.get("blur", -1)) in (0, 4, 8): out["blur"] = int(v["blur"])
-        if 5 <= float(v.get("discord_mb", 0)) <= 1000: out["discord_mb"] = float(v["discord_mb"])
-        if 24 <= int(v.get("fps", 0)) <= 240: out["fps"] = int(v["fps"])
-    except (TypeError, ValueError): pass
+    lo_fov, hi_fov = render.FOV_RANGE
+    for k, conv, ok in (("blur", int, lambda x: x in (0, 4, 8)), ("discord_mb", float, lambda x: 5 <= x <= 1000),
+                        ("fps", int, lambda x: 24 <= x <= 240), ("fov", int, lambda x: lo_fov <= x <= hi_fov)):
+        try:                                          # each on its own: one bad value doesn't drop the rest
+            x = conv(v[k])
+            if ok(x): out[k] = x
+        except (KeyError, TypeError, ValueError): pass
+    if isinstance(v.get("clean"), list): out["clean"] = [k for k in render.CLEAN if k in v["clean"]]
     if isinstance(v.get("preset"), str): out["preset"] = v["preset"][:60]
     return out
 
@@ -692,7 +700,8 @@ class State:
         """Every finder a game's mode has except Kills on / Deaths from players, with that mode's thresholds: what
         Scan this game, the event log's rounds and the Matches tab's Highlights column look for."""
         s = self.settings
-        fs = {k: dict(v, on=k not in ("kills", "deaths") and (mode == "ca" or k not in CA_ONLY)) for k, v in self.defaults_for(mode).items()}
+        fs = {k: dict(v, on=k not in ("kills", "deaths") and (mode == "ca" or k not in CA_ONLY)) for k, v in self.defaults_for(mode).items()
+              if k != "weapons"}       # every kill with a weapon isn't a highlight
         return dict(fs, me=s["me"], players=[], death_players=[])
 
     def rail_kills_count(self, mode="ca"):
@@ -772,7 +781,7 @@ class State:
         s = self.settings; p = self.demo_path(b.get("f")); f = os.path.basename(p)
         t0, t1, gs = int(b["t0"]), int(b["t1"]), int(b.get("gs", 0))
         # a highlight picked in a round keeps its finder (colour, filters) and gets the usual lead-in and lead-out
-        hl = b.get("finder") if b.get("finder") in engine.FINDERS and b.get("finder") not in ("kills", "deaths") else ""
+        hl = b.get("finder") if b.get("finder") in engine.FINDERS and b.get("finder") not in ("kills", "deaths", "weapons") else ""
         if hl and t1 < t0: raise RuntimeError("That highlight has no time.")
         if not hl and t1 - t0 < 1000: raise RuntimeError("The end has to be at least a second after the start.")
         if t1 - t0 > 10 * 60 * 1000: raise RuntimeError("That's over 10 minutes; pick a shorter part to render.")
@@ -1074,7 +1083,9 @@ class State:
                                           "demo": f"demo-clips/{demo}" if os.path.isfile(os.path.join(self.settings["output_dir"], "demo-clips", demo)) else ""}
                     v = (video or {}).get(mid_) or {}          # the clip's settings; any not given came from Settings
                     self.vids[file] = dict(self.renders[mid_], mid=mid_, folder=folder, len=rq_by[mid_]["len"],
-                                           v={k: v.get(k, self.settings.get(k)) for k in VIDEO_KEYS}, moment={k: x for k, x in m.items() if k not in ("file", "_scan")},
+                                           # fov "": the clip followed Settings' FOV, so Re-render keeps following it
+                                           v={k: v.get(k, "" if k == "fov" else self.settings.get(k)) for k in VIDEO_KEYS},
+                                           moment={k: x for k, x in m.items() if k not in ("file", "_scan")},
                                            took=round(time.time() - rq_by[mid_]["started"]) if rq_by[mid_]["started"] else None)
                 self.save_renders(); self.save_videos()
             if state == "done" or state.startswith("failed"):
@@ -1181,6 +1192,7 @@ class State:
                         "len": ln, "took": r.get("took"), "redo": isinstance(r.get("moment"), dict) and os.path.isfile(os.path.join(r.get("folder") or "", r["moment"].get("demo", ""))),
                         "gone": isinstance(r.get("moment"), dict) and not os.path.isfile(os.path.join(r.get("folder") or "", r["moment"].get("demo", ""))),
                         "mid": r.get("mid", ""),
+                        "trim": [round((r.get("moment") or {}).get(k, 0) / 1000, 1) for k in ("trim0", "trim1")] if isinstance(r.get("moment"), dict) else [0, 0],
                         # the game it came from, for the match summary (only demos in the demo folder are indexed)
                         "match": (r["moment"].get("demo", "") if isinstance(r.get("moment"), dict) and os.path.normcase(r.get("folder") or "")
                                   == os.path.normcase(self.settings["demo_dir"]) and os.path.isfile(os.path.join(self.settings["demo_dir"], r["moment"].get("demo", ""))) else ""),
@@ -1308,6 +1320,16 @@ def mode_of_type(t):
     return "duel" if t in ("1V1", "DUEL") else "ft" if t in ("FT", "FREEZE", "FREEZETAG") else "ca"
 
 
+WEAPON_LABELS = {"gauntlet": "Gauntlet", "mg": "MG", "hmg": "HMG", "sg": "SG", "gl": "GL", "rl": "RL", "lg": "LG", "rg": "RG",
+                 "pg": "PG", "bfg": "BFG", "cg": "CG", "ng": "NG", "pm": "PM"}
+
+
+def weapons_label(f):
+    """Weapon kills with the weapons ticked: "GL, RL kills"."""
+    ws = [WEAPON_LABELS[w] for w in engine.WEAPON_MODS if f.get(w)]
+    return f"{', '.join(ws)} kills" if ws else "Weapon kills (none ticked)"
+
+
 def auto_name(snap):
     """A readable name for a scan, e.g. "2026-11-23 → today · Kills on Alice, Bob · Frag runs 3+"."""
     rng = f"{snap['date_from'] or 'all'} → {snap['date_to'] or 'today'}" if snap["date_from"] or snap["date_to"] else "All demos"
@@ -1320,17 +1342,20 @@ def auto_name(snap):
         f = snap["finders"].get(k, {})
         if not f.get("on"): continue
         if k in ("kills", "deaths"): parts.append(f"{label} {who if k == 'kills' else dwho}")
+        elif k == "weapons": parts.append(weapons_label(f))
         elif k in MIN_KEY: parts.append(f"{label} {f.get(MIN_KEY[k])}+")
         elif k in MAX_KEY: parts.append(f"{label} ≤{f.get(MAX_KEY[k])}%")
         else: parts.append(label)
     def label_of(k, f):
+        if k == "weapons": return weapons_label(f)
         if k in MAX_KEY: return f"{FINDER_NAMES[k]} ≤{f.get(MAX_KEY[k])}%"
         return f"{FINDER_NAMES[k]} {f.get(MIN_KEY[k])}+" if k in MIN_KEY else FINDER_NAMES[k] + (" players" if k in ("kills", "deaths") else "")
     ca = {k: f for k, f in snap["finders"].items() if f.get("on") and k in FINDER_NAMES and k not in CA_ONLY}
     for mode, fs in (snap.get("mode_finders") or {}).items():
         own = {k: f for k, f in fs.items() if f.get("on") and k in FINDER_NAMES and k not in CA_ONLY}
         def lab(k, f):
-            extra = [f"{o} {x}" for o, x in f.items() if o not in ("on", MIN_KEY.get(k), MAX_KEY.get(k)) and (ca.get(k) or {}).get(o) != x]
+            extra = [f"{o} {x}" for o, x in f.items() if o not in ("on", MIN_KEY.get(k), MAX_KEY.get(k)) and (ca.get(k) or {}).get(o) != x
+                     and k != "weapons"]
             return label_of(k, f) + (f" ({', '.join(extra)})" if extra else "")
         if own != ca: parts.append(f"{MODES.get(mode, mode)}: " + (", ".join(lab(k, f) for k, f in own.items()) or "nothing"))
     return " · ".join([rng] + (parts or ["no finders"]))
@@ -1415,8 +1440,10 @@ def clean_settings(body, current):
         if k in body:
             try:
                 v = float(body[k]) if k == "discord_mb" else int(body[k])
+                if k == "fov" and v: v = min(max(v, render.FOV_RANGE[0]), render.FOV_RANGE[1])   # 1-59 would be ignored by renders
                 if lo <= v <= hi: out[k] = v
             except (TypeError, ValueError): pass
+    if isinstance(body.get("clean"), list): out["clean"] = [k for k in render.CLEAN if k in body["clean"]]
     for k, allowed in _SETTING_ENUM.items():
         if k in body:
             v = body[k]
@@ -1449,6 +1476,17 @@ def clean_settings(body, current):
         if fk in body and isinstance(body[fk], dict):
             fs = clean_finders(body[fk])
             if fs: out[fk] = fs
+    if "scan_profiles" in body and isinstance(body["scan_profiles"], list):
+        sid_ok = lambda x: isinstance(x, str) and re.fullmatch(r"7656119\d{10}", x)
+        profs, seen = [], set()
+        for sp in body["scan_profiles"][:50]:
+            if not isinstance(sp, dict) or not isinstance(sp.get("finders"), dict): continue
+            nm = (_clean_str(sp.get("name", ""), 60) or "").strip()
+            if not nm or nm.lower() in seen or nm.lower() == "my defaults": continue
+            seen.add(nm.lower())
+            profs.append({"name": nm, "finders": {m: clean_finders(v) for m, v in sp["finders"].items() if m in MODES and isinstance(v, dict)},
+                          "on": [x for x in (sp.get("on") or [])[:200] if sid_ok(x)], "don": [x for x in (sp.get("don") or [])[:200] if sid_ok(x)]})
+        out["scan_profiles"] = profs
     if "video_presets" in body and isinstance(body["video_presets"], list):
         vps = []
         for vp in body["video_presets"][:100]:
@@ -1550,7 +1588,7 @@ def handler(st, key, port):
             if u.path == "/api/update": return self._send(200, st.update_info(parse_qs(u.query).get("force") == ["1"]))
             if u.path == "/api/state":
                 ww = bool(render.wolf_whisperer(st.settings.get("wolfcam_exe")))     # the Watch-in-Wolf-Whisperer option
-                return self._send(200, {"settings": dict(st.settings, mode_finders={m: st.finders_for(m) for m in MODES if m != "ca"}, default_mode_finders={m: st.defaults_for(m) for m in MODES if m != "ca"}, builtin_finders=DEFAULTS["finders"], has_ww=ww, has_fast=bool(render.fast_wolfcam(dict(st.settings, fast_render=True)))), "job": st.job_snapshot(), "fast": st.fast_status(), "rq": st.rq_snapshot(), "problems": st.check(),
+                return self._send(200, {"settings": dict(st.settings, mode_finders={m: st.finders_for(m) for m in MODES if m != "ca"}, default_mode_finders={m: st.defaults_for(m) for m in MODES if m != "ca"}, builtin_finders=DEFAULTS["finders"], has_ww=ww, wolfcam_fov=render.user_fov(st.settings.get("wolfcam_exe")), has_fast=bool(render.fast_wolfcam(dict(st.settings, fast_render=True)))), "job": st.job_snapshot(), "fast": st.fast_status(), "rq": st.rq_snapshot(), "problems": st.check(),
                                         "platform": plat.NAME, "no_render": st.no_render(),
                                         "counts": {"moments": len(st.moments["list"]), "scanned": st.moments.get("scanned", 0)}})
             if u.path == "/api/moments": return self._send(200, st.with_files())
@@ -1667,6 +1705,15 @@ def handler(st, key, port):
                     except RuntimeError as ex: return self._send(400, {"error": str(ex)})
                     if not moments: return self._send(400, {"error": "Those videos were made before 0.10.18, so the app doesn't know their moment. Render them from the Moments tab."})
                     ids = [m["id"] for m in moments]
+                    tr = body.get("trim")
+                    if isinstance(tr, list) and len(tr) == 2:      # Re-render's trim: seconds to move the start and the end
+                        try: t0, t1 = (int(round(min(60, max(-60, float(x))) * 1000)) for x in tr)
+                        except (TypeError, ValueError): t0 = t1 = 0
+                        for m in moments:
+                            m["trim0"], m["trim1"] = 0, 0
+                            a, b = render.clip_window(m, st.settings)
+                            if (b + t1) - (a + t0) < 1000: return self._send(400, {"error": "That trim leaves less than a second of video."})
+                            m["trim0"], m["trim1"] = t0, t1
                 if not ids: return self._send(400, {"error": "Pick some moments first."})
                 video = {i: clean_video(v) for i, v in (body.get("video") or {}).items() if i in ids and isinstance(v, dict)}
                 if isinstance(body.get("front"), bool): st.settings["render_front"] = body["front"]
@@ -1683,6 +1730,7 @@ def handler(st, key, port):
                 return self._send(200, {"ok": st.start("render", st.render, ids, video, moments, folder)})
             if p == "/api/gpu":
                 exe = st.settings.get("ffmpeg_exe", "")
+                if exe and os.path.isfile(exe): exe = render.gpu_ffmpeg(exe)   # Linux: the FFmpeg renders really encode with
                 enc = render.gpu_encoder(exe) if exe and os.path.isfile(exe) else None
                 return self._send(200, {"gpu": render.gpu_label(exe, enc) if enc else ""})
             if p == "/api/preview":

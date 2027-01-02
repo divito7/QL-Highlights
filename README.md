@@ -7,13 +7,16 @@ Finds your best moments in **Quake Live** demos and turns them into video clips.
 ## What it does
 
 - **Scan** your demos for moments, with settings per game mode (Clan Arena, Duel, Freeze Tag):
-  - kills on, or deaths from, players you pick;
+  - kills on, or deaths from, players you pick, and your kills with the weapons you pick;
   - frag runs and kills per round;
   - Clan Arena rounds with many Impressives, and Last standing (winning a round as the last one alive);
   - mid-airs, multi-kill rails, flick rails and rail streaks;
-  - LG kills with burst accuracy, and rail kills with hits on the victim.
-- **Moments**: filter, sort, preview, and render the ones you like to MP4. The render window asks which preset to use for each clip: Discord-sized, Sharing, Movie / editing, or presets of your own.
-- **Videos**: play your clips inside the app, open the game they came from, or render one again with other settings.
+  - LG kills with burst accuracy, and rail kills with hits on the victim;
+  - pixel rails (rail kills on a player mostly behind a wall) and direct rocket hits.
+
+  Save the finders and players you use often as profiles and load them from a list.
+- **Moments**: filter, sort, preview, and render the ones you like to MP4. The render window asks which preset to use for each clip: Discord-sized, Sharing, Movie / editing, or presets of your own, with FOV and what shows on screen (HUD, gun, crosshair, chat, frag messages and more).
+- **Videos**: play your clips inside the app, open the game they came from, or render one again with other settings, starting or ending it earlier or later.
 - **Matches**: every game with its end-of-match scoreboard and your stats, plus:
   - highlight badges and filters;
   - a round-by-round view with your damage and kills;

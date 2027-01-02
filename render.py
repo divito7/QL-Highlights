@@ -19,15 +19,37 @@ LOOKS = {
                   "+set", "r_subdivisions", "1", "+set", "r_lodCurveError", "10000"),
 }
 FOV_RANGE = (60, 170)
+# On-screen options (Settings and the render window): what WolfcamQL shows in the video. Ticked ones are set for the
+# render only; unticked, the user's own WolfcamQL setting stays.
+CLEAN = {"hud": (("cg_draw2D", "0"),), "gun": (("cg_drawGun", "0"),), "gunstill": (("cg_drawGun", "2"),),
+         "crosshair": (("cg_drawCrosshair", "0"),), "chat": (("cg_chatLines", "0"), ("cg_teamChatHeight", "0")),
+         "fragmsg": (("cg_drawCenterPrint", "0"),), "medals": (("cg_drawRewards", "0"),),
+         "names": (("cg_drawCrosshairNames", "0"),), "arrows": (("cg_drawFriend", "0"),),
+         "announcer": (("s_announcerVolume", "0"),), "third": (("cg_thirdPerson", "1"),)}
+# Hide HUD while frag messages stay: cg_draw2D 0 would hide those too (WolfcamQL's CG_Draw2D stops before drawing
+# anything), so everything but the centre text is turned off on its own. cg_drawStatus 0 = the Quake Live HUD itself.
+HUD_PARTS = (("cg_drawStatus", "0"), ("cg_drawCrosshair", "0"), ("cg_drawCrosshairNames", "0"),
+             ("cg_drawCrosshairTeammateHealth", "0"), ("cg_weaponBar", "0"), ("cg_drawTimer", "0"), ("cg_lagometer", "0"),
+             ("cg_drawRewards", "0"), ("cg_drawAttacker", "0"), ("cg_drawItemPickups", "0"), ("cg_drawFollowing", "0"),
+             ("cg_drawClientItemTimer", "0"), ("cg_drawVote", "0"), ("cg_drawTeamVote", "0"), ("cg_drawAmmoWarning", "0"),
+             ("cg_drawJumpSpeeds", "0"), ("cg_chatLines", "0"), ("cg_teamChatHeight", "0"), ("cg_drawFPS", "0"), ("cg_drawSpeed", "0"))
 
 
 def look_args(s):
-    """The look's "+set" arguments, plus the field of view when one is set (0 or blank: WolfcamQL's own cg_fov). They
+    """The look's "+set" arguments, plus the field of view when one is set (0 or blank: WolfcamQL's own cg_fov) and the
+    on-screen options ticked (CLEAN). They
     only ever go into the render home's autoexec.cfg, never the user's WolfcamQL files."""
     out = tuple(LOOKS.get(s.get("look", "mine"), ()))
     try: fov = int(s.get("fov") or 0)
     except (TypeError, ValueError): fov = 0
     if FOV_RANGE[0] <= fov <= FOV_RANGE[1]: out += ("+set", "cg_fov", str(fov))
+    on = [k for k in CLEAN if k in (s.get("clean") or ())]
+    if "gun" in on and "gunstill" in on: on.remove("gunstill")        # hidden wins
+    if "hud" in on and "fragmsg" not in on:     # the HUD goes, frag messages stay: each part off instead of all 2D
+        on.remove("hud")
+        for cv, val in HUD_PARTS: out += ("+set", cv, val)
+    for k in on:
+        for cv, val in CLEAN[k]: out += ("+set", cv, val)
     return out
 
 
@@ -252,12 +274,15 @@ def video_seconds(ffmpeg, path):
 
 def clip_window(m, s):
     """(start_ms, end_ms) of the clip for a moment: lead-in, lead-out, plus handles for transitions. A clip picked by
-    hand in the event log ("exact") keeps its own start and end: only the handles are added."""
+    hand in the event log ("exact") keeps its own start and end: only the handles are added. A trim set on Re-render
+    moves either end."""
     if m.get("exact"):
-        return int(m["t0"] - s["handle"] * 1000), int(m["t1"] + s["handle"] * 1000)
-    pre = (s["lead"] + s["handle"]) * 1000
-    post = (s["tail"] + s["handle"]) * 1000
-    return int(m["t0"] - pre), int(m["t1"] + post)
+        a, b = m["t0"] - s["handle"] * 1000, m["t1"] + s["handle"] * 1000
+    else:
+        a, b = m["t0"] - (s["lead"] + s["handle"]) * 1000, m["t1"] + (s["tail"] + s["handle"]) * 1000
+    # Trim from Re-render (Videos tab): ms to move the start and the end (negative = earlier); never under a second
+    a += m.get("trim0", 0); b = max(b + m.get("trim1", 0), a + 1000)
+    return int(a), int(b)
 
 
 def old_base(m):
@@ -320,6 +345,23 @@ def wolfcam_home(exe):
     if os.path.isfile(os.path.join(appdata, "wolfcam-ql", "q3config.cfg")): return appdata
     if any(os.path.isfile(os.path.join(wq, "wolfcam-ql", f)) for f in ("q3config.cfg", "autoexec.cfg")): return wq   # run portable
     return appdata
+
+
+_FOV_LINE = re.compile(r'^\s*(?:seta?\s+)?cg_fov\s+"?(\d+(?:\.\d+)?)"?', re.I | re.M)
+
+
+def user_fov(exe):
+    """The FOV the user's WolfcamQL plays demos with (cg_fov), read the way it loads its configs: q3config.cfg, then
+    Wolf Whisperer's look, then autoexec.cfg (the last one wins). 0 when it can't be found. A demo doesn't hold the
+    player's FOV (cg_fov stays on their PC), so this is what the FOV fields show when no FOV is set."""
+    if not exe: return 0
+    wqd = os.path.join(wolfcam_home(exe), "wolfcam-ql"); fov = 0
+    for f in ("q3config.cfg", "defaultwolfwhisperer.cfg", "autoexec.cfg"):
+        try:
+            with open(os.path.join(wqd, f), encoding="latin-1") as fh: found = _FOV_LINE.findall(fh.read())
+        except OSError: continue
+        if found: fov = int(float(found[-1]))
+    return fov if FOV_RANGE[0] <= fov <= FOV_RANGE[1] else 0
 
 
 def render_home():
@@ -1048,19 +1090,22 @@ class Renderer:
         def worker():
             while True:
                 item = jobs.get()
-                if item is None: return
-                i, m, s, mp4, clip, name, clip_s = item
-                w = copy.copy(self); w.s = s; w.on_pct = None; w.idle = True; ok = False
-                try:
-                    if not cancel(): ok = w.finish_fast(mp4, clip_s, os.path.join(s["output_dir"], name), m["id"], cancel)
-                except Exception as e:
-                    self.log(f"{name}: encoding failed: {e}")
-                finally:
-                    if os.path.exists(mp4): os.remove(mp4)
-                try: n = self._post(i, m, ok, clip, name, clip_s, s, progress, cancel, getattr(w, "encoder_used", ""))
-                except Exception as e:
-                    self.log(f"{name}: {e}"); n = 0
-                with done_lock: done[0] += n
+                if item is None: jobs.task_done(); return
+                try: encode_one(*item)
+                finally: jobs.task_done()
+
+        def encode_one(i, m, s, mp4, clip, name, clip_s):
+            w = copy.copy(self); w.s = s; w.on_pct = None; w.idle = True; ok = False
+            try:
+                if not cancel(): ok = w.finish_fast(mp4, clip_s, os.path.join(s["output_dir"], name), m["id"], cancel)
+            except Exception as e:
+                self.log(f"{name}: encoding failed: {e}")
+            finally:
+                if os.path.exists(mp4): os.remove(mp4)
+            try: n = self._post(i, m, ok, clip, name, clip_s, s, progress, cancel, getattr(w, "encoder_used", ""))
+            except Exception as e:
+                self.log(f"{name}: {e}"); n = 0
+            with done_lock: done[0] += n
         th = threading.Thread(target=worker, daemon=True); th.start()
 
         def clear_tmp():
@@ -1089,7 +1134,7 @@ class Renderer:
                         cap = float(self.s.get("discord_mb", 20)) * 1e6
                         if self.two_pass() or (self.s.get("quality") == "discord" and os.path.getsize(mp4) > cap):
                             held = os.path.join(work, f"enc_{m['id']}.mp4")     # out of the way of the next recording
-                            os.replace(mp4, held)
+                            shutil.move(mp4, held)      # a rename when both are on one drive
                             progress(i, m["id"], "encoding", "")
                             jobs.put((i, m, dict(self.s), held, clip, name, clip_s))
                             continue
@@ -1114,6 +1159,7 @@ class Renderer:
                         self.cleanup_wolfcam(clip)
                         progress(i, m["id"], "failed: WolfcamQL made no video", ""); continue
                     progress(i, m["id"], "encoding", "")
+                    jobs.join()             # an earlier clip's two-pass encode finishes first: not two x264s at once
                     ok = self.encode(avis, clip_s, os.path.join(out_dir, name), m["id"], cancel=cancel)
                 if not ok and cancel():
                     clear_tmp(); self.cleanup_wolfcam(clip); break

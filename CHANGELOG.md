@@ -1,5 +1,23 @@
 # Changelog
 
+## 0.10.26
+
+**The first scan after updating takes longer:** direct rocket results changed, so every demo is checked again once.
+
+- **New finder: Weapon kills.** Every kill of yours with the weapons you pick, on anyone: "all my grenade kills yesterday". Pick weapons the way you pick players: click the field for the list, or type a name. Splash kills count for their weapon.
+- **Scan profiles.** The Scan page's Profile list loads every tab's finders and thresholds and the players picked, in one click. "Save as…" makes a new profile or replaces one; "My defaults" is your scan defaults, as before.
+- **Tick all / Untick all** for the finders on the open tab.
+- **Player picks sit inside their cards.** Kills on players and Deaths from players have their picker under the description, not in a box of its own.
+- **On screen (Settings → Video and the render window):** Hide HUD, Hide gun, Still gun, Hide crosshair, Hide chat, Hide frag messages, Hide medals, Hide names, Hide teammate arrows, Mute announcer, Third person. They're set for the video only; your WolfcamQL settings aren't changed.
+  - Hide HUD keeps frag messages unless you tick Hide frag messages too.
+- **FOV per render.** The render window has a FOV field, and your presets keep it. Empty fields now show the FOV that will be used: Settings', or your WolfcamQL's own (read from its configs; a demo doesn't hold the player's FOV).
+- **Trim on Re-render.** The Videos tab's Re-render window can start or end a clip earlier or later (−1 s / +1 s buttons or a value), without scanning again.
+- **Fixed: Quad Damage splash counted as direct rockets.** A direct does 100 damage, or 300 with Quad; splash with Quad does 105–252. Checked on 60 FFA, TDM and CTF demos.
+- **Fixed: Pixel rails only knew see-through surfaces from pak00.pk3.** All of Quake Live's pak files are read, block comments in shader files are skipped, and a Workshop map subscribed while the app runs is found.
+- **Fixed: the render window said "No GPU encoder" on Linux** when renders would use the GPU through the app's own FFmpeg.
+- **Fixed:** a FOV of 1–59 was saved but ignored (it's now raised to 60); one bad value in a clip's video settings dropped the rest; moving a recording between drives failed; a clip falling back to stock WolfcamQL encoded at the same time as the previous clip.
+- Rail kills and Pixel rails say how fast they really are (under a second per demo with rail kills).
+
 ## 0.10.25
 
 - **FOV setting.** Settings → Video has a field of view (60–170) for Preview and every render. Leave it empty to keep using your WolfcamQL's own. It goes only into the app's render folder, never your WolfcamQL settings.
